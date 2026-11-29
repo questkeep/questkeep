@@ -464,6 +464,10 @@
   --qk-details-logo-height-sm: 64px;
   --qk-details-logo-height: 96px;
   --qk-details-logo-height-lg: 150px;
+  /* A logo that hardly shows on the page gets a halo instead of the shadow: light behind it on a
+     dark background, dark on a light one (picked by the background's brightness, not the scheme). */
+  --qk-details-logo-halo-on-dark: drop-shadow(0 0 1px #ffffffb3) drop-shadow(0 0 8px #ffffff66);
+  --qk-details-logo-halo-on-light: drop-shadow(0 0 1px #000000b3) drop-shadow(0 0 8px #00000059);
   /* Trailer card: a 16:9 stage no taller than this share of the window. */
   --qk-trailer-max-height: 60vh;
   --qk-trailer-backdrop: #000000;

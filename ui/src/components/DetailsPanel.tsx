@@ -57,6 +57,7 @@ import {
 import { copiesOf, copyLabel, launcherPageCopies, playCopy } from "../lib/copies";
 import { chipsThatFit } from "../lib/gamePage";
 import { type ActionWidths, planActionRow } from "../lib/actionRow";
+import { cssColorLuminance, haloOn, logoLegibility } from "../lib/logoContrast";
 import { logoFrame as measureLogo } from "../lib/logoFrame";
 import {
   formatDate,
@@ -378,6 +379,35 @@ export function DetailsPanel(props: DetailsPanelProps) {
   const logoUrl = () => (logoFailed() ? null : store.logoUrl(props.game));
   /** Where the logo's solid artwork sits; it is sized by that and its glow spills around. */
   const [logoFrame] = createResource(logoUrl, measureLogo);
+  let detailsRoot: HTMLElement | undefined;
+  /** Changes when the theme or scheme does (attributes on <html>), and once the panel is in place. */
+  const [themeChange, setThemeChange] = createSignal(0);
+  onMount(() => {
+    setThemeChange((n) => n + 1);
+    const observer = new MutationObserver(() => setThemeChange((n) => n + 1));
+    observer.observe(document.documentElement, { attributes: true });
+    onCleanup(() => observer.disconnect());
+  });
+  /**
+   * A logo that hardly shows on the page gets a halo, or the title as text if nearly invisible.
+   * Judged against the color the hero fades into, read again when the theme changes.
+   */
+  const logoLook = createMemo(() => {
+    themeChange();
+    const measured = logoFrame.state === "ready" ? logoFrame() : null;
+    const surface = measured
+      ? getComputedStyle(detailsRoot ?? document.documentElement).getPropertyValue(
+          "--qk-color-surface",
+        )
+      : "";
+    const background = measured ? cssColorLuminance(surface) : null;
+    if (!measured || background === null)
+      return { legibility: "ok" as const, haloOn: "dark" as const };
+    return {
+      legibility: logoLegibility(measured.brightness, background),
+      haloOn: haloOn(background),
+    };
+  });
 
   /** Folds the tool buttons into "…" when, with all of them, they would wrap onto a line alone. */
   /**
@@ -821,6 +851,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
 
   return (
     <aside
+      ref={(el) => (detailsRoot = el)}
       class="details"
       classList={{
         "details--split": props.split === true,
@@ -868,7 +899,10 @@ export function DetailsPanel(props: DetailsPanelProps) {
             <Cover game={props.game} />
           </div>
           <div class="details__intro">
-            <Show when={logoUrl()} fallback={<h2 class="details__title">{props.game.name}</h2>}>
+            <Show
+              when={logoLook().legibility === "text" ? null : logoUrl()}
+              fallback={<h2 class="details__title">{props.game.name}</h2>}
+            >
               {(src) => {
                 // Width / height of the loaded image, for logos without a frame (WebP).
                 const [natural, setNatural] = createSignal<number>();
@@ -879,7 +913,13 @@ export function DetailsPanel(props: DetailsPanelProps) {
                     <span class="visually-hidden">{props.game.name}</span>
                     <span
                       class="details__logo"
-                      classList={{ "details__logo--ready": logoFrame.state === "ready" }}
+                      classList={{
+                        "details__logo--ready": logoFrame.state === "ready",
+                        "details__logo--halo-dark":
+                          logoLook().legibility === "halo" && logoLook().haloOn === "dark",
+                        "details__logo--halo-light":
+                          logoLook().legibility === "halo" && logoLook().haloOn === "light",
+                      }}
                       style={{
                         "--qk-logo-aspect": aspect()?.toFixed(4),
                         "--qk-logo-left": frame()?.left.toFixed(4),

@@ -132,6 +132,10 @@ popup's More menu, and hidden games in Explore.
 - Command line `qk` (separate binary, installed with the app and put on PATH): the library's games, playing, syncing, categories, duplicates, play sessions, metadata and views from a terminal, `--json` for scripts and agents, `qk watch` for live events, `qk mcp` as an MCP server for AI agents (stdio, MCP 2026-07-28 and the 2025 handshake, `--read-only`). It talks to the running app over a local pipe per data folder (`questkeep-ipc`) and shows as "Command line" in the activity log.
 - One Questkeep per library: the pipe is also a lock, so a second copy on the same data folder (a dev build next to the installed app) says which copy has it and closes. Start errors (also a library from a newer version, with Download update) are shown in a message box instead of the app silently not opening.
 
+## Done in the next release
+
+- Game logos that would hardly show on the page's background get a light or dark glow; one in practically the background's own color is replaced by the name.
+
 ## Next
 
 - **Verify on Linux**: Heroic Amazon (Nile) and sideloaded games, owned games from Heroic/Lutris.

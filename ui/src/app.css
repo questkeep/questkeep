@@ -1444,6 +1444,14 @@ ul {
   pointer-events: none;
   filter: var(--qk-details-logo-shadow);
 }
+/* A logo that hardly shows on the background (logoContrast.ts) gets a halo in the contrasting
+   color instead of the shadow; its own colors stay. */
+.details__logo--halo-dark img {
+  filter: var(--qk-details-logo-halo-on-dark);
+}
+.details__logo--halo-light img {
+  filter: var(--qk-details-logo-halo-on-light);
+}
 .details__subtitle {
   color: var(--qk-color-text-muted);
 }

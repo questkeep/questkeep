@@ -1,3 +1,5 @@
+import { brightnessHistogram } from "./logoContrast";
+
 /**
  * Where a logo's solid artwork sits in its image, as shares of the image's width and height, with
  * the solid part's own aspect ratio. The game page sizes the logo by this part and lets glow,
@@ -11,6 +13,11 @@ export interface LogoFrame {
   height: number;
   /** Width / height of the solid part in pixels. */
   aspect: number;
+}
+
+/** A measured logo: its frame and how bright its solid pixels are (see logoContrast.ts). */
+export interface LogoMeasure extends LogoFrame {
+  brightness: number[];
 }
 
 /** Alpha from which a pixel counts as solid artwork rather than glow or shadow. */
@@ -57,13 +64,13 @@ export function solidFrame(rgba: ArrayLike<number>, width: number, height: numbe
   };
 }
 
-const frames = new Map<string, Promise<LogoFrame | null>>();
+const frames = new Map<string, Promise<LogoMeasure | null>>();
 
 /**
- * The frame of the logo at `url` (remembered per URL). `null` when the image cannot be read: it
- * failed to load, or its pixels are not readable.
+ * The frame and brightness of the logo at `url` (remembered per URL). `null` when the image
+ * cannot be read: it failed to load, or its pixels are not readable.
  */
-export function logoFrame(url: string): Promise<LogoFrame | null> {
+export function logoFrame(url: string): Promise<LogoMeasure | null> {
   let frame = frames.get(url);
   if (!frame) {
     frame = measure(url).catch(() => null);
@@ -72,7 +79,7 @@ export function logoFrame(url: string): Promise<LogoFrame | null> {
   return frame;
 }
 
-async function measure(url: string): Promise<LogoFrame | null> {
+async function measure(url: string): Promise<LogoMeasure | null> {
   const image = new Image();
   // The asset protocol allows the window's origin, so the canvas stays readable.
   image.crossOrigin = "anonymous";
@@ -89,7 +96,12 @@ async function measure(url: string): Promise<LogoFrame | null> {
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return null;
   context.drawImage(image, 0, 0, width, height);
-  const frame = solidFrame(context.getImageData(0, 0, width, height).data, width, height);
-  // The aspect from the scaled pixels, corrected to the real image's.
-  return { ...frame, aspect: (frame.width * w) / (frame.height * h) };
+  const { data } = context.getImageData(0, 0, width, height);
+  const frame = solidFrame(data, width, height);
+  return {
+    ...frame,
+    // The aspect from the scaled pixels, corrected to the real image's.
+    aspect: (frame.width * w) / (frame.height * h),
+    brightness: brightnessHistogram(data, SOLID_ALPHA),
+  };
 }
