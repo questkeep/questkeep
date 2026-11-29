@@ -62,3 +62,23 @@ machines, documented exit codes, no prompts that block a script.
 
 Table layouts of the human output, the exact flag names of `game edit`, progress output of long
 commands.
+
+## MCP server (`qk mcp`)
+
+- **Why:** AI agents (Claude Desktop/Code and other MCP clients) manage the library through typed
+  tools instead of parsing `qk` output.
+- **Where:** a subcommand of `qk`, stdio transport. It is a client of the running app like every
+  other `qk` command (same pipe, same data folder rule, `--data-dir` works); no HTTP server in the
+  app. Questkeep not running is a tool error, not a failed server start, so the client can show it.
+- **Protocol:** hand-written (no SDK, `qk` stays synchronous and small). Both eras: 2026-07-28
+  (stateless: `server/discover`, protocol version in each request's `_meta`, `resultType`,
+  `ttlMs`/`cacheScope` on lists, unsupported version -32022) and the 2025 handshake (`initialize`,
+  `notifications/initialized`, `ping`) for older clients.
+- **Tools:** one per library action of `qk`, snake_case (`list_games`, `play_game`,
+  `set_game_categories`, ...), JSON Schema inputs, `structuredContent` always an object, the same
+  JSON as text too. Annotations mark read-only and destructive tools; the client asks the user,
+  so no `--yes`. `list_games` returns compact entries (id, name, stores, installed, running time,
+  last played, favorite, categories, status) and at most `limit` (default 50) with the total;
+  `get_game` returns everything. `qk mcp --read-only` offers only the read-only tools.
+- **Not in v1:** `watch` (no subscriptions), opening folders (a window on the user's desktop),
+  resources and prompts.

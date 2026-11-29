@@ -71,6 +71,7 @@ pub fn run(ctx: &mut Context, command: Command) -> Result<(), Fail> {
             Ok(())
         }
         Command::Where => where_(ctx),
+        Command::Mcp { .. } => Err(Fail::usage("qk mcp runs on its own")),
     }
 }
 
@@ -249,7 +250,7 @@ fn update_is_empty(params: &Value) -> bool {
 }
 
 /// `--status`: a status by name or id, or "none".
-fn completion_status(ctx: &mut Context, status: &str) -> Result<Value, Fail> {
+pub(crate) fn completion_status(ctx: &mut Context, status: &str) -> Result<Value, Fail> {
     if status.eq_ignore_ascii_case("none") {
         return Ok(Value::Null);
     }
@@ -273,7 +274,7 @@ fn completion_status(ctx: &mut Context, status: &str) -> Result<Value, Fail> {
 }
 
 /// The library query for `filters`, starting from a view's when `--view` is given.
-fn query(ctx: &mut Context, filters: &Filters) -> Result<Value, Fail> {
+pub(crate) fn query(ctx: &mut Context, filters: &Filters) -> Result<Value, Fail> {
     let mut query = match &filters.view {
         Some(name) => find_view(ctx, name)?["query"].clone(),
         None => json!({}),

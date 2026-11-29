@@ -96,8 +96,9 @@ examples/plugins/              example plugins, each its own cargo project (not 
 crates/questkeep-ipc/          the pipe between the app and `qk`: data folder rule (paths.rs),
                                endpoint per data folder, Listener (= the instance lock) and
                                Client, protocol.rs (internal; only `qk --json` is a contract)
-crates/questkeep-cli/          `qk`: clap grammar (cli.rs), commands.rs, text output; talks only
-                               to the running app, never opens the library
+crates/questkeep-cli/          `qk`: clap grammar (cli.rs), commands.rs, text output; mcp/ (`qk mcp`:
+                               MCP server on stdio, mod.rs protocol, tools.rs); talks only to the
+                               running app, never opens the library
 crates/questkeep-imaging/      icon decoding and scaling (core and tray popup)
 crates/questkeep-tray-popup/   Windows tray popup (Win32 + Direct2D: layout, render, window, a11y);
                                own input types, no core dependency

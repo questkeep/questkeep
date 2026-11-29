@@ -883,3 +883,11 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   `[Environment]::GetEnvironmentVariable` would expand and freeze entries like `%USERPROFILE%\bin`.
   The MSI doesn't touch PATH. Portable and AppImage users get `qk` as a zip / tar.gz asset (the
   archive keeps the name `qk`, the executable bit and the license files).
+- **The MCP server is `qk mcp`, hand-written, both protocol eras.** On stdio inside `qk` it reuses
+  the pipe, the data folder rule and the commands' logic; the app gets no HTTP server. No SDK: the
+  official Rust one is async (tokio) and tools-only stdio is a small JSON-RPC loop. It answers
+  2026-07-28 requests (stateless: `server/discover`, the version in `_meta`, -32022 for unknown
+  versions) and the `initialize` handshake of 2025 clients, which most clients still send.
+  Questkeep not running is a tool error (`isError`), so the agent can tell the user, instead of a
+  server that fails to start. `list_games` answers compact entries with a default limit of 50 and
+  the total: a full `Game` per entry would fill an agent's context with metadata.

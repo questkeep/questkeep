@@ -5,6 +5,7 @@
 
 mod cli;
 mod commands;
+mod mcp;
 mod output;
 
 use std::io::IsTerminal;
@@ -157,7 +158,16 @@ impl Context {
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, Fail> {
-        Ok(self.client()?.call(method, params)?)
+        match self.client()?.call(method, params) {
+            Ok(value) => Ok(value),
+            Err(err) => {
+                // A broken connection (Questkeep restarted): the next call connects again.
+                if matches!(err, CallError::Io(_)) {
+                    self.client = None;
+                }
+                Err(err.into())
+            }
+        }
     }
 
     /// Asks before something destructive. Without a terminal it needs `--yes`.
@@ -217,7 +227,11 @@ fn main() -> ExitCode {
         found_by,
         client: None,
     };
-    match commands::run(&mut context, cli.command) {
+    let result = match cli.command {
+        cli::Command::Mcp { read_only } => mcp::serve(&mut context, read_only),
+        command => commands::run(&mut context, command),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(fail) => {
             fail.print(context.json);

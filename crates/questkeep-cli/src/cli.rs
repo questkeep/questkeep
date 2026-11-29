@@ -79,6 +79,12 @@ pub enum Command {
     Info,
     /// Which Questkeep qk talks to, and whether it runs (works without it).
     Where,
+    /// Serve the library to AI agents as an MCP server on stdin/stdout (for MCP clients to start).
+    Mcp {
+        /// Only the tools that read (no changes, no starting games).
+        #[arg(long)]
+        read_only: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
