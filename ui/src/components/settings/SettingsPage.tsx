@@ -1,5 +1,13 @@
 import SearchIcon from "lucide-solid/icons/search";
-import { createEffect, createMemo, createSignal, For, Show, type Component } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  type Component,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { translator } from "../../i18n";
 import { settingsPage } from "../../i18n/settingsPage";
@@ -263,13 +271,18 @@ export function SettingsPage() {
   ]);
   const results = createMemo(() => searchEntries(entries(), query()));
 
+  /** Waits for the page to render before flashing the found setting; dropped with the page. */
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(highlightTimer));
+
   /** Opens a search result: its page, scrolled to the setting, which flashes. */
   function open(entry: SearchEntry) {
     setQuery("");
     setListOpen(false);
     show(entry.part ?? entry.page);
     if (entry.id.startsWith("page:")) return;
-    setTimeout(() => highlight(entry.label), 60);
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => highlight(entry.label), 60);
   }
 
   const showList = () => listOpen() && query().trim() !== "";
