@@ -536,9 +536,10 @@ pub fn current_version(conn: &Connection) -> Result<u32> {
 pub fn migrate(conn: &mut Connection) -> Result<u32> {
     let mut version = current_version(conn)?;
     if version > LATEST_VERSION {
-        return Err(crate::CoreError::Invalid(format!(
-            "The library database was created by a newer Questkeep (schema {version}, this build supports {LATEST_VERSION}). Please update Questkeep."
-        )));
+        return Err(crate::CoreError::NewerLibrary {
+            found: version,
+            supported: LATEST_VERSION,
+        });
     }
     let created = version == 0;
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
@@ -716,6 +717,9 @@ mod tests {
         migrate(&mut conn).unwrap();
         conn.execute("UPDATE schema_version SET version = 999", [])
             .unwrap();
-        assert!(migrate(&mut conn).is_err());
+        assert!(matches!(
+            migrate(&mut conn),
+            Err(crate::CoreError::NewerLibrary { found: 999, .. })
+        ));
     }
 }

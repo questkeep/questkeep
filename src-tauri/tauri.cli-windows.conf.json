@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "binaries/qk.exe": "bin/qk.exe"
+    }
+  }
+}

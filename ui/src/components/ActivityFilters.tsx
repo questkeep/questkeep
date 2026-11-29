@@ -39,6 +39,7 @@ export function whoOptions(): SelectItem<string>[] {
   return [
     { value: "everyone", label: tr("everyone") },
     { value: "user", label: tr("you") },
+    { value: "cli", label: tr("commandLine") },
     { value: "app", label: tr("questkeep") },
     ...(stores.length > 0
       ? [

@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 questkeep-imaging = { path = "../questkeep-imaging" }
+questkeep-ipc = { path = "../questkeep-ipc" }
 questkeep-store-api = { path = "../questkeep-store-api" }
 questkeep-system = { path = "../questkeep-system" }
 base64 = "0.23.1"

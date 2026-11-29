@@ -129,6 +129,8 @@ popup's More menu, and hidden games in Explore.
 - Tools: programs and links next to Play on the game page (a config tool, a mod manager, a wiki), set up in Edit > Launch and started without tracking. Launch profiles can open a link.
 - Desktop and Start menu shortcuts: "Create shortcut" in the game menus and "Create shortcuts" for a selection start the game through Questkeep; Settings > General can create them for newly installed games (removed again on uninstall).
 - Game logos (Steam, SteamGridDB, or your own in Edit > Images) replace the title on the game page; a Trailer card plays Steam trailers and IGDB's YouTube videos after a click.
+- Command line `qk` (separate binary, installed with the app and put on PATH): the library's games, playing, syncing, categories, duplicates, play sessions, metadata and views from a terminal, `--json` for scripts and agents, `qk watch` for live events. It talks to the running app over a local pipe per data folder (`questkeep-ipc`) and shows as "Command line" in the activity log.
+- One Questkeep per library: the pipe is also a lock, so a second copy on the same data folder (a dev build next to the installed app) says which copy has it and closes. Start errors (also a library from a newer version, with Download update) are shown in a message box instead of the app silently not opening.
 
 ## Next
 

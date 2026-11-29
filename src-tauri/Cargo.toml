@@ -17,6 +17,7 @@ tauri-build = { version = "2.7.3", features = [] }
 
 [dependencies]
 questkeep-core = { path = "../crates/questkeep-core" }
+questkeep-ipc = { path = "../crates/questkeep-ipc" }
 questkeep-plugins = { path = "../crates/questkeep-plugins" }
 questkeep-stores = { path = "../crates/questkeep-stores" }
 tauri = { version = "2.12.4", features = ["protocol-asset", "tray-icon", "image-png"] }
@@ -33,11 +34,16 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing-appender = "0.2.5"
 uuid = "1.28.0"
+# Message boxes before there is a window (start errors); the version tauri-plugin-dialog uses.
+rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Console", "Win32_System_Registry"] }
 questkeep-tray-popup = { path = "../crates/questkeep-tray-popup" }
 winreg = "0.56.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.17.2", default-features = false, features = ["gtk3"] }
 
 [lints]
 workspace = true

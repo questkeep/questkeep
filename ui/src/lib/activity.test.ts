@@ -105,6 +105,7 @@ describe("actors", () => {
   it("names each kind of actor", () => {
     expect(actorLabel({ kind: "user" }, names)).toBe("You");
     expect(actorLabel({ kind: "app" }, names)).toBe("Questkeep");
+    expect(actorLabel({ kind: "cli" }, names)).toBe("Command line");
     expect(actorLabel({ kind: "store", id: "steam" }, names)).toBe("Steam");
     expect(actorLabel({ kind: "store" }, names)).toBe("Stores");
     expect(actorLabel({ kind: "plugin", id: "bsm" }, names)).toBe("BSManager plugin");
@@ -507,6 +508,7 @@ describe("filters", () => {
   it("maps Who to actors", () => {
     expect(whoActors("everyone")).toEqual([]);
     expect(whoActors("user")).toEqual([{ kind: "user" }]);
+    expect(whoActors("cli")).toEqual([{ kind: "cli" }]);
     expect(whoActors("app")).toEqual([{ kind: "app" }]);
     expect(whoActors("store:steam")).toEqual([{ kind: "store", id: "steam" }]);
     expect(whoActors("plugin:a:b")).toEqual([{ kind: "plugin", id: "a:b" }]);

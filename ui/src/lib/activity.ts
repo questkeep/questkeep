@@ -78,7 +78,7 @@ const num = (value: unknown): number | null =>
 // ---------------------------------------------------------------------------------------------
 // Who
 
-/** A key for an actor, also the value of the "Who" filter: `user`, `app`, `store:x`, `plugin:x`. */
+/** A key for an actor, also the value of the "Who" filter: `user`, `cli`, `app`, `store:x`, `plugin:x`. */
 export function actorKey(actor: Actor): string {
   return actor.kind === "store" || actor.kind === "plugin"
     ? `${actor.kind}:${actor.id ?? ""}`
@@ -92,6 +92,8 @@ export function actorLabel(actor: Actor, names: ActivityNames): string {
       return tr("you");
     case "app":
       return tr("questkeep");
+    case "cli":
+      return tr("commandLine");
     case "store":
       return actor.id ? names.store(actor.id) : tr("stores");
     case "plugin":
@@ -646,14 +648,14 @@ export function appendPage<T>(
 // ---------------------------------------------------------------------------------------------
 // Filters → queries
 
-/** "everyone", "user", "app", "store:<id>" or "plugin:<id>". */
+/** "everyone", "user", "cli", "app", "store:<id>" or "plugin:<id>". */
 export type Who = string;
 export type When = "all" | "today" | "7d" | "30d" | "90d";
 export const WHEN_OPTIONS: readonly When[] = ["all", "today", "7d", "30d", "90d"];
 
 /** The "Who" filter as the query's actor list. */
 export function whoActors(who: Who): ActivityActorFilter[] {
-  if (who === "user" || who === "app") return [{ kind: who }];
+  if (who === "user" || who === "cli" || who === "app") return [{ kind: who }];
   const [kind, ...rest] = who.split(":");
   const id = rest.join(":");
   if ((kind === "store" || kind === "plugin") && id !== "") return [{ kind, id }];

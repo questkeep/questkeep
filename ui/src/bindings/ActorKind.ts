@@ -3,4 +3,4 @@
 /**
  * Who made a change.
  */
-export type ActorKind = "user" | "store" | "plugin" | "app";
+export type ActorKind = "user" | "store" | "plugin" | "app" | "cli";

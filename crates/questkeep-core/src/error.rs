@@ -19,6 +19,11 @@ pub enum CoreError {
     Launch(String),
     #[error("Network error: {0}")]
     Network(String),
+    /// The library was last opened by a newer Questkeep (a newer database schema).
+    #[error(
+        "This library was created by a newer version of Questkeep (schema {found}, this version supports {supported}). Please update Questkeep."
+    )]
+    NewerLibrary { found: u32, supported: u32 },
     #[error("{0}")]
     Invalid(String),
 }

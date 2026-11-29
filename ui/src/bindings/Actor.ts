@@ -6,6 +6,6 @@ import type { ActorKind } from "./ActorKind";
  */
 export type Actor = { kind: ActorKind, 
 /**
- * Store or plugin id; absent for the user and Questkeep.
+ * Store or plugin id; absent for the user, the command line and Questkeep.
  */
 id?: string, };

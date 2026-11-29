@@ -3,6 +3,7 @@
 mod activity_layer;
 mod autostart;
 mod backups;
+mod cli_server;
 mod commands;
 mod console;
 mod external;
@@ -12,6 +13,7 @@ mod install_kind;
 mod plugin_files;
 mod protocol;
 mod signin;
+mod startup;
 mod tray;
 mod tray_theme;
 mod updates;
@@ -168,16 +170,32 @@ fn init_logging(paths: &DataPaths) -> Option<WorkerGuard> {
     guard
 }
 
-fn build_state(app: &tauri::AppHandle) -> Result<(AppState, Option<WorkerGuard>), String> {
-    let paths = DataPaths::resolve().map_err(|e| e.to_string())?;
-    paths.ensure_dirs().map_err(|e| e.to_string())?;
+/// What setup builds: the state and the library's pipe (the lock on the data folder, served
+/// for the command line).
+struct Started {
+    state: AppState,
+    pipe: questkeep_ipc::Listener,
+}
+
+/// The data folder, with logging into it set up (the guard keeps the log writer alive).
+fn open_data_folder() -> Result<(DataPaths, Option<WorkerGuard>), startup::StartError> {
+    let paths = DataPaths::resolve()?;
+    paths
+        .ensure_dirs()
+        .map_err(|e| startup::StartError::Other(e.to_string()))?;
     let guard = init_logging(&paths);
+    Ok((paths, guard))
+}
+
+fn build_state(app: &tauri::AppHandle, paths: DataPaths) -> Result<Started, startup::StartError> {
     tracing::info!(
         version = questkeep_core::app_version(),
         data_dir = %paths.root().display(),
         portable = paths.is_portable(),
         "starting Questkeep"
     );
+    // Before anything touches the library: a second process on the same data folder stops here.
+    let pipe = startup::claim_library(&paths)?;
 
     // Only the images folder is reachable through the asset protocol.
     if let Err(err) = app
@@ -236,8 +254,7 @@ fn build_state(app: &tauri::AppHandle) -> Result<(AppState, Option<WorkerGuard>)
         secrets: keyring.clone(),
         web: Some(web_session),
     });
-    let library = Library::open(paths, providers.clone(), events.clone(), keyring)
-        .map_err(|e| e.to_string())?;
+    let library = Library::open(paths, providers.clone(), events.clone(), keyring)?;
     activity_layer::sink().attach(library.activity().clone());
     match library.database().recover_open_sessions() {
         Ok(ids) if !ids.is_empty() => {
@@ -274,16 +291,16 @@ fn build_state(app: &tauri::AppHandle) -> Result<(AppState, Option<WorkerGuard>)
         library.resolver().clone(),
         METADATA_INTERVAL,
     );
-    Ok((
-        AppState {
+    Ok(Started {
+        state: AppState {
             library,
             launcher,
             covers,
             metadata,
             plugins,
         },
-        guard,
-    ))
+        pipe,
+    })
 }
 
 /// Startup work that must not delay the window: provider scans and image/metadata downloads.
@@ -477,13 +494,19 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol(plugin_files::SCHEME, plugin_files::serve)
         .setup(|app| {
-            let (state, guard) = build_state(app.handle())?;
-            let state = Arc::new(state);
-            app.manage(state.clone());
-            if let Some(guard) = guard {
+            let (paths, log_guard) =
+                open_data_folder().unwrap_or_else(|err| startup::abort(&err, None));
+            let started = match build_state(app.handle(), paths) {
+                Ok(started) => started,
+                Err(err) => startup::abort(&err, log_guard),
+            };
+            if let Some(guard) = log_guard {
                 // Keep the log writer alive for the whole process.
                 app.manage(guard);
             }
+            let state = Arc::new(started.state);
+            app.manage(state.clone());
+            cli_server::spawn(started.pipe, state.clone(), app.handle().clone());
             app.manage(window::Lifecycle::default());
             app.manage(game_window::GameWindow::default());
             app.manage(updates::Updates::default());
@@ -713,7 +736,7 @@ pub fn run() {
     let app = match app {
         Ok(app) => app,
         Err(err) => {
-            tracing::error!("failed to start Questkeep: {err}");
+            startup::report(&startup::StartError::Other(err.to_string()));
             std::process::exit(1);
         }
     };

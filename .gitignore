@@ -12,6 +12,8 @@ coverage/
 # Tauri
 src-tauri/gen/schemas/
 src-tauri/target/
+# qk for the bundle (scripts/build-cli.mjs)
+src-tauri/binaries/
 
 # Local data (portable mode / dev)
 portable.txt

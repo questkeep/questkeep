@@ -57,6 +57,8 @@ pub enum ActorKind {
     Plugin,
     /// Questkeep itself: background downloads, auto categories, startup work.
     App,
+    /// The user (or their script or agent) through the command line, `qk`.
+    Cli,
 }
 
 impl ActorKind {
@@ -66,6 +68,7 @@ impl ActorKind {
             Self::Store => "store",
             Self::Plugin => "plugin",
             Self::App => "app",
+            Self::Cli => "cli",
         }
     }
 
@@ -75,6 +78,7 @@ impl ActorKind {
             "store" => Self::Store,
             "plugin" => Self::Plugin,
             "app" => Self::App,
+            "cli" => Self::Cli,
             _ => return None,
         })
     }
@@ -86,7 +90,7 @@ impl ActorKind {
 #[ts(export)]
 pub struct Actor {
     pub kind: ActorKind,
-    /// Store or plugin id; absent for the user and Questkeep.
+    /// Store or plugin id; absent for the user, the command line and Questkeep.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub id: Option<String>,
@@ -103,6 +107,13 @@ impl Actor {
     pub fn app() -> Self {
         Self {
             kind: ActorKind::App,
+            id: None,
+        }
+    }
+
+    pub fn cli() -> Self {
+        Self {
+            kind: ActorKind::Cli,
             id: None,
         }
     }

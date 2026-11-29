@@ -317,7 +317,7 @@ fn default_kind(change: &Change, changes: &[FieldChange]) -> EntryKind {
         EntryKind::Metadata
             if matches!(
                 change.actor.kind,
-                super::ActorKind::User | super::ActorKind::Plugin
+                super::ActorKind::User | super::ActorKind::Cli | super::ActorKind::Plugin
             ) && ![
                 super::reason::SYNC,
                 super::reason::AUTO_SYNC,

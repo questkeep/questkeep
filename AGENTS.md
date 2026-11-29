@@ -16,6 +16,7 @@ Guide for humans and coding agents working on Questkeep.
 | Remove stale build output from `target/` (needs `cargo install cargo-sweep`) | `pnpm clean:stale` |
 | Add a changeset (every user-visible PR) | `pnpm changeset add <major\|minor\|patch> "summary" --slug <words>` |
 | Show version, pending changesets, next version | `pnpm changeset status` |
+| Run the command line against a dev instance (`portable.txt` next to it: `target/debug/data`) | `cargo run -p questkeep-cli -- <args>` (or `target/debug/qk.exe`); `qk where` shows which Questkeep it reaches |
 | List installed Steam games (dev tool) | `cargo run -p questkeep-store-steam --example scan_steam` |
 | Build the example store plugin (needs `rustup target add wasm32-wasip2`) | `examples/plugins/example-store/build.ps1` |
 | List the programs Add game offers on this PC (dev tool) | `cargo run -p questkeep-core --example installed_programs` |
@@ -92,6 +93,11 @@ crates/questkeep-plugins/      plugin host: manifest.rs (plugin.json), install.r
                                wasmtime: WASI mounts, host http/log, deadlines, memory cap)
 examples/plugins/              example plugins, each its own cargo project (not in the workspace);
                                example-store is loaded by the plugin tests
+crates/questkeep-ipc/          the pipe between the app and `qk`: data folder rule (paths.rs),
+                               endpoint per data folder, Listener (= the instance lock) and
+                               Client, protocol.rs (internal; only `qk --json` is a contract)
+crates/questkeep-cli/          `qk`: clap grammar (cli.rs), commands.rs, text output; talks only
+                               to the running app, never opens the library
 crates/questkeep-imaging/      icon decoding and scaling (core and tray popup)
 crates/questkeep-tray-popup/   Windows tray popup (Win32 + Direct2D: layout, render, window, a11y);
                                own input types, no core dependency
@@ -136,6 +142,9 @@ src-tauri/src/                 thin shell: commands.rs (one wrapper per command)
   protocol.rs                  registers questkeep:// for the current user at start (release builds)
   game_window.rs               minimizing/hiding the window while a game runs, bringing it back,
                                system notifications while the window is in the background
+  startup.rs                   start errors (message box), claiming the library's pipe (lock)
+  cli_server.rs                serves the pipe for `qk`: one library call per method, as the
+                               "Command line" actor; `events.watch` streams core events
   updates.rs                   update check after start, the found update, installing it
                                (debug builds: QUESTKEEP_FAKE_UPDATE=<version> pretends one exists)
 ui/src/

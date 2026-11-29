@@ -848,3 +848,38 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
 - **"Update all" leaves out updates that ask for more (`changes.needsReview`):** the user agreed to the installed version's permissions, not to a new web host, readable folder, folder request, extension or extra store. Such an update is compared with the *installed* manifest on the backend (the UI cannot see it) and stays in the list with its own Update button, which opens the normal install dialog showing the permissions. The rest is installed after one confirmation without a `folders` argument, so earlier folder choices stay. Fewer permissions never need review.
 - **Folders are chosen in the install dialog, not after the load:** a plugin whose default folder is missing would fail its first scan, so `install_plugin`/`install_registry_plugin` take the choices, check them like `set_plugin_folder` before anything changes and save them with the install; the UI skips the first scan (and says where to choose) when a folder is still unset with a missing default.
 - **The bell badge stays for pending plugin updates:** opening the bell marks entries read, so a one-time notice would vanish after one look while the updates are still pending. The badge counts unread entries plus one for an already-read plugin-updates entry (never twice) and goes when the updates are installed or the entry is dismissed; the label then says "need attention", not "unread".
+
+## Command line (qk)
+
+- **`qk` is its own binary, a client of the running app**, not a mode of `questkeep.exe` and not
+  a second process on the database: release builds of the app are GUI-subsystem (no usable console,
+  broken pipes and exit codes when attaching to the parent's), single instance hands every start to
+  the running app, and launches need the app (playtime tracking, webview store sessions). Writes from
+  a second process would also bypass the app's events. `qk` never starts Questkeep (exit code 3).
+- **One local pipe per data folder** (`\\.\pipe\questkeep-<FNV-1a of the canonical lowercased
+  folder>`, `<data>/questkeep.sock` on Unix), not localhost TCP: no port, no firewall, no browser
+  reach (CSRF, DNS rebinding). The pipe's DACL allows only the current user and SYSTEM (the default
+  lets every account read), remote clients are rejected. The name depends on the folder only, no
+  dev/release suffix: a dev build on the installed app's folder must be refused, not run beside it.
+- **The pipe is the instance lock.** `FILE_FLAG_FIRST_PIPE_INSTANCE` makes claiming and checking
+  one step; the listener always keeps one instance waiting so the name never lapses; the OS frees it
+  with the process (a crash too; a client still connected doesn't hold it, tested). The app claims it
+  before opening the database and waits up to 10 s, since a restart (update, restore) starts the new
+  process while the old one closes. Another user could squat the name (pipe names are global): that
+  only makes Questkeep refuse to start, which the message explains.
+- **Start errors exit from setup with a message box (rfd)**: Tauri panics on an Err from setup
+  instead of returning it from `build()`, so the old `exit(1)` branch never ran and a failed start
+  just didn't open. The box is native because there is no window yet; hidden test instances only log.
+- **The protocol is internal; `qk --json` is the contract.** Newline-delimited JSON requests with ids,
+  a `hello` with a protocol number first (a mismatch is exit code 4), method answers are the same
+  serde types the UI gets. `qk` and the app ship together at one version, so neither side keeps old
+  protocol versions working. The CLI works on `serde_json::Value` and doesn't depend on core.
+- **Games are named by id or exact name (case-insensitive)**, never by substring: a typo must not
+  remove or start another game. No match lists substring candidates, several list the ids.
+- **Destructive commands need `--yes` without a terminal** (exit code 7) and ask in one, so an agent
+  never blocks on a prompt and never deletes by accident.
+- **Only `<install>\bin` goes on PATH** (Windows): the install folder also holds `uninstall.exe`.
+  The NSIS hook edits `HKCU\Environment\Path` unexpanded and writes it back as REG_EXPAND_SZ, since
+  `[Environment]::GetEnvironmentVariable` would expand and freeze entries like `%USERPROFILE%\bin`.
+  The MSI doesn't touch PATH. Portable and AppImage users get `qk` as a zip / tar.gz asset (the
+  archive keeps the name `qk`, the executable bit and the license files).

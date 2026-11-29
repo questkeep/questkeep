@@ -233,6 +233,128 @@ pub fn popup_texts(lang: Lang) -> questkeep_tray_popup::PopupTexts {
     }
 }
 
+/// Texts of the message box shown when Questkeep cannot start.
+#[derive(Debug, Clone, Copy)]
+pub struct StartTexts {
+    /// `{version}`, `{path}` and `{folder}` are replaced.
+    pub in_use: &'static str,
+    /// `{folder}` is replaced.
+    pub in_use_unknown: &'static str,
+    /// `{found}` and `{supported}` are replaced.
+    pub newer_library: &'static str,
+    /// `{error}` is replaced.
+    pub failed: &'static str,
+    pub download_update: &'static str,
+    pub close: &'static str,
+}
+
+pub fn start_texts(lang: Lang) -> StartTexts {
+    match lang {
+        Lang::En => StartTexts {
+            in_use: "Questkeep {version} ({path}) is already using this library:
+{folder}
+
+Close it first.",
+            in_use_unknown: "Another Questkeep is already using this library:
+{folder}
+
+Close it first.",
+            newer_library: "This library was last used by a newer version of Questkeep (library version {found}, this Questkeep supports {supported}).
+
+Update Questkeep to open it.",
+            failed: "Questkeep could not start:
+{error}",
+            download_update: "Download update",
+            close: "Close",
+        },
+        Lang::De => StartTexts {
+            in_use: "Questkeep {version} ({path}) verwendet diese Bibliothek bereits:
+{folder}
+
+Schließe es zuerst.",
+            in_use_unknown: "Ein anderes Questkeep verwendet diese Bibliothek bereits:
+{folder}
+
+Schließe es zuerst.",
+            newer_library: "Diese Bibliothek wurde zuletzt von einer neueren Questkeep-Version verwendet (Bibliotheksversion {found}, dieses Questkeep unterstützt {supported}).
+
+Aktualisiere Questkeep, um sie zu öffnen.",
+            failed: "Questkeep konnte nicht starten:
+{error}",
+            download_update: "Update herunterladen",
+            close: "Schließen",
+        },
+        Lang::Fr => StartTexts {
+            in_use: "Questkeep {version} ({path}) utilise déjà cette bibliothèque :
+{folder}
+
+Fermez-le d'abord.",
+            in_use_unknown: "Un autre Questkeep utilise déjà cette bibliothèque :
+{folder}
+
+Fermez-le d'abord.",
+            newer_library: "Cette bibliothèque a été utilisée en dernier par une version plus récente de Questkeep (version de bibliothèque {found}, ce Questkeep prend en charge {supported}).
+
+Mettez Questkeep à jour pour l'ouvrir.",
+            failed: "Questkeep n'a pas pu démarrer :
+{error}",
+            download_update: "Télécharger la mise à jour",
+            close: "Fermer",
+        },
+        Lang::It => StartTexts {
+            in_use: "Questkeep {version} ({path}) sta già usando questa libreria:
+{folder}
+
+Chiudilo prima.",
+            in_use_unknown: "Un altro Questkeep sta già usando questa libreria:
+{folder}
+
+Chiudilo prima.",
+            newer_library: "Questa libreria è stata usata l'ultima volta da una versione più recente di Questkeep (versione della libreria {found}, questo Questkeep supporta {supported}).
+
+Aggiorna Questkeep per aprirla.",
+            failed: "Impossibile avviare Questkeep:
+{error}",
+            download_update: "Scarica l'aggiornamento",
+            close: "Chiudi",
+        },
+        Lang::Es => StartTexts {
+            in_use: "Questkeep {version} ({path}) ya está usando esta biblioteca:
+{folder}
+
+Ciérralo primero.",
+            in_use_unknown: "Otro Questkeep ya está usando esta biblioteca:
+{folder}
+
+Ciérralo primero.",
+            newer_library: "Esta biblioteca la usó por última vez una versión más reciente de Questkeep (versión de biblioteca {found}, este Questkeep admite {supported}).
+
+Actualiza Questkeep para abrirla.",
+            failed: "Questkeep no pudo iniciarse:
+{error}",
+            download_update: "Descargar actualización",
+            close: "Cerrar",
+        },
+        Lang::Pt => StartTexts {
+            in_use: "O Questkeep {version} ({path}) já está usando esta biblioteca:
+{folder}
+
+Feche-o primeiro.",
+            in_use_unknown: "Outro Questkeep já está usando esta biblioteca:
+{folder}
+
+Feche-o primeiro.",
+            newer_library: "Esta biblioteca foi usada por último por uma versão mais recente do Questkeep (versão da biblioteca {found}, este Questkeep suporta {supported}).
+
+Atualize o Questkeep para abri-la.",
+            failed: "Não foi possível iniciar o Questkeep:
+{error}",
+            download_update: "Baixar atualização",
+            close: "Fechar",
+        },
+    }
+}
+
 /// The user's preferred display languages, most preferred first.
 #[cfg(windows)]
 fn system_languages() -> Vec<String> {
@@ -364,6 +486,20 @@ mod tests {
             assert!(texts.open_launcher.contains("{name}"), "{lang:?}");
             assert!(texts.play_with.contains("{name}"), "{lang:?}");
             assert!(menu_texts(lang).update.contains("{version}"), "{lang:?}");
+        }
+    }
+
+    #[test]
+    fn start_texts_keep_their_placeholders() {
+        for lang in [Lang::En, Lang::De, Lang::Fr, Lang::It, Lang::Es, Lang::Pt] {
+            let texts = start_texts(lang);
+            for key in ["{version}", "{path}", "{folder}"] {
+                assert!(texts.in_use.contains(key), "{lang:?} {key}");
+            }
+            assert!(texts.in_use_unknown.contains("{folder}"), "{lang:?}");
+            assert!(texts.newer_library.contains("{found}"), "{lang:?}");
+            assert!(texts.newer_library.contains("{supported}"), "{lang:?}");
+            assert!(texts.failed.contains("{error}"), "{lang:?}");
         }
     }
 }
