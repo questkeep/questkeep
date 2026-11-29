@@ -1,8 +1,8 @@
 // Builds `qk` (release) and puts it where the bundle configs expect it, before `tauri build`:
 //  - Windows: src-tauri/binaries/qk.exe, installed as <install>\bin\qk.exe (tauri.cli-windows.conf.json)
 //  - Linux:   src-tauri/binaries/qk-<target triple>, installed as /usr/bin/qk (tauri.cli-linux.conf.json)
-// Also writes the archive for portable and AppImage users (qk_<version>_x64.zip or
-// qk_<version>_x86_64.tar.gz) into target/release/bundle/cli when --archive <version> is given.
+// Also writes the archive for portable and AppImage users (qk_<version>_windows_x64.zip or
+// qk_<version>_linux_x86_64.tar.gz) into target/release/bundle/cli when --archive <version> is given.
 //
 //   node scripts/build-cli.mjs [--archive <version>]
 
@@ -54,11 +54,11 @@ if (version) {
   }
   const files = [exe, "LICENSE", "THIRD_PARTY_NOTICES.md"];
   if (windows) {
-    const zip = join(out, `qk_${version}_x64.zip`);
+    const zip = join(out, `qk_${version}_windows_x64.zip`);
     run("tar", ["-a", "-c", "-f", zip, ...files], { cwd: stage });
     console.log(`archive: ${zip}`);
   } else {
-    const tgz = join(out, `qk_${version}_x86_64.tar.gz`);
+    const tgz = join(out, `qk_${version}_linux_x86_64.tar.gz`);
     run("tar", ["-czf", tgz, ...files], { cwd: stage });
     console.log(`archive: ${tgz}`);
   }

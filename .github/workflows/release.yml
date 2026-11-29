@@ -305,7 +305,7 @@ jobs:
 
           ### Command line (qk)
 
-          The installers include `qk` and put it on your PATH (Windows: the user's PATH; Linux deb/rpm: `/usr/bin/qk`). For a portable copy, unpack `qk.exe` from `qk_<version>_x64.zip` next to the portable exe; for the AppImage, use `qk_<version>_x86_64.tar.gz`. Questkeep must be running: see the wiki page "Command line".
+          The installers include `qk` and put it on your PATH (Windows: the user's PATH; Linux deb/rpm: `/usr/bin/qk`). For a portable copy, unpack `qk.exe` from `qk_<version>_windows_x64.zip` next to the portable exe; for the AppImage, use `qk_<version>_linux_x86_64.tar.gz`. Questkeep must be running: see the wiki page "Command line".
           EOF
 
       - name: Create GitHub release
