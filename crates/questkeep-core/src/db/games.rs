@@ -1070,13 +1070,24 @@ impl Database {
         Ok(())
     }
 
-    /// Makes games of `source` that have no description eligible for a metadata fetch again
-    /// (used after signing in to a store whose metadata needs the account). Returns the count.
+    /// Makes games of `source` for which the store had no data eligible for a metadata fetch
+    /// again, and forgets those "no data" answers so the store is really asked (used after
+    /// signing in to a store whose metadata needs the account). Returns the count.
     pub fn reset_metadata_checked(&self, source: &str) -> Result<usize> {
-        Ok(self.conn().execute(
-            "UPDATE games SET metadata_updated_at = NULL WHERE source = ?1 AND description IS NULL",
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let reset = tx.execute(
+            "UPDATE games SET metadata_updated_at = NULL WHERE source = ?1 \
+             AND NOT EXISTS (SELECT 1 FROM metadata_sources m \
+                 WHERE m.game_id = games.id AND m.source = ?1 AND m.data IS NOT NULL)",
             params![source],
-        )?)
+        )?;
+        tx.execute(
+            "DELETE FROM metadata_sources WHERE source = ?1 AND data IS NULL",
+            params![source],
+        )?;
+        tx.commit()?;
+        Ok(reset)
     }
 
     /// Sets (or clears) the background path, stored relative to the data dir.

@@ -707,11 +707,23 @@ fn fetch_metadata(shared: &MetadataShared, job: &MetadataJob, last_request: &mut
     let unread = |game_id: Uuid, source: &str| {
         job.force || !matches!(shared.db.source_checked(game_id, source), Ok(Some(_)))
     };
-    let store = job
+    let known = job
         .source_game_id
         .as_deref()
-        .and_then(|id| shared.providers.get(&job.source).map(|p| (p, id)))
-        .filter(|(provider, _)| unread(job.game_id, provider.id()));
+        .and_then(|id| shared.providers.get(&job.source).map(|p| (p, id)));
+    let already_read = known
+        .as_ref()
+        .is_some_and(|(provider, _)| !unread(job.game_id, provider.id()));
+    let store = known.filter(|_| !already_read);
+    if already_read {
+        // The store answered before, but the game was queued as never fetched (its marker was
+        // cleared without the answer): mark it, or it is queued again on every sync.
+        let own_store =
+            matches!(shared.db.find_game(job.game_id), Ok(Some(g)) if g.source == job.source);
+        if own_store && let Err(err) = shared.db.mark_metadata_checked(job.game_id, Utc::now()) {
+            tracing::warn!(game = %job.game_id, %err, "could not mark metadata as checked");
+        }
+    }
     let mut changed = false;
     if let Some((provider, source_id)) = &store {
         if let Some(elapsed) = last_request.map(|t| t.elapsed())
@@ -1510,6 +1522,20 @@ mod tests {
         fetcher.enqueue([job(false)]);
         wait_for(1);
         assert_eq!(asked(), 1, "the store's answer (none) is remembered");
+
+        // The game's marker was cleared although the store's answer is kept (libraries from
+        // before sign-in also dropped the answer): the skipped job marks the game checked, so it
+        // is not queued again on every sync.
+        db.conn()
+            .execute("UPDATE games SET metadata_updated_at = NULL", [])
+            .unwrap();
+        fetcher.enqueue([job(false)]);
+        wait_for(1);
+        assert_eq!(asked(), 1);
+        assert!(
+            db.get_game(game.id).unwrap().metadata_updated_at.is_some(),
+            "marked checked again"
+        );
 
         fetcher.enqueue([job(true)]);
         wait_for(2);

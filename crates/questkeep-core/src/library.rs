@@ -4080,12 +4080,18 @@ mod tests {
         let (lib, _) = library(tmp.path(), providers);
         lib.scan("acct").unwrap();
         let id = lib.missing_metadata_jobs().unwrap()[0].game_id;
-        lib.database()
-            .mark_metadata_checked(id, Utc::now())
-            .unwrap();
+        // Signed out, the store answered "no data".
+        {
+            let _setup = crate::activity::Scope::enter();
+            lib.database()
+                .set_source_metadata(id, "acct", None, Utc::now())
+                .unwrap();
+        }
         assert!(lib.missing_metadata_jobs().unwrap().is_empty());
         lib.sign_in_with_code("acct", "good-code-1234").unwrap();
         assert_eq!(lib.missing_metadata_jobs().unwrap().len(), 2);
+        // The store is really asked again: its old answer would make the job skip it.
+        assert_eq!(lib.database().source_checked(id, "acct").unwrap(), None);
     }
 
     #[test]
