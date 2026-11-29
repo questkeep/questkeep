@@ -2402,7 +2402,10 @@ impl Library {
     /// Checks the stores with watched installs (their installed games only, which is cheap). A
     /// store with a finished install is synced, and each finished game announced as
     /// `InstallFinished`. Call it every few seconds while [`Self::has_install_watches`].
-    pub fn poll_installs(&self) {
+    /// Returns whether a store was synced: the caller then queues the new games' artwork and
+    /// metadata, as after any other sync.
+    pub fn poll_installs(&self) -> bool {
+        let mut synced = false;
         for (source, ids) in self.installs.due(std::time::Instant::now()) {
             let Some(provider) = self.providers.get(&source) else {
                 ids.iter().for_each(|id| self.installs.finish(&source, id));
@@ -2427,6 +2430,7 @@ impl Library {
                 tracing::warn!(%source, %err, "install watch: sync failed");
                 continue;
             }
+            synced = true;
             for id in done {
                 self.installs.finish(&source, id);
                 match self.find_store_game(&source, id) {
@@ -2436,6 +2440,7 @@ impl Library {
                 }
             }
         }
+        synced
     }
 
     /// Everything the statistics page shows but the playtime chart (reads this PC's hardware).
@@ -2486,16 +2491,19 @@ impl Library {
     /// synced; a new folder is checked against its store's installed games, and once a game is
     /// installed in it the store is synced and the game announced as `InstallFinished`. Call it
     /// every few seconds; it checks each new folder only every
-    /// [`crate::install_folders::CHECK_EVERY`].
-    pub fn poll_install_folders(&self) {
-        self.poll_install_folders_at(std::time::Instant::now());
+    /// [`crate::install_folders::CHECK_EVERY`]. Returns whether a store was synced: the caller
+    /// then queues the new games' artwork and metadata, as after any other sync.
+    pub fn poll_install_folders(&self) -> bool {
+        self.poll_install_folders_at(std::time::Instant::now())
     }
 
-    fn poll_install_folders_at(&self, now: std::time::Instant) {
+    fn poll_install_folders_at(&self, now: std::time::Instant) -> bool {
         let due = self.folders.due(now);
+        let mut synced = false;
         for store in &due.removed {
-            if let Err(err) = self.sync(store, SyncTrigger::InstallFolder) {
-                tracing::warn!(%store, %err, "sync after an uninstall failed");
+            match self.sync(store, SyncTrigger::InstallFolder) {
+                Ok(_) => synced = true,
+                Err(err) => tracing::warn!(%store, %err, "sync after an uninstall failed"),
             }
         }
         for (store, folders) in due.new_folders {
@@ -2534,6 +2542,7 @@ impl Library {
                 tracing::warn!(%store, %err, "sync after an install failed");
                 continue;
             }
+            synced = true;
             for (folder, id) in found {
                 self.folders.finish(folder);
                 // Questkeep may be watching it too (installed from here).
@@ -2545,6 +2554,7 @@ impl Library {
                 }
             }
         }
+        synced
     }
 
     /// The store action that uninstalls an installed game (a store URI or the game's own
@@ -3647,14 +3657,17 @@ mod tests {
             start,
         );
         let round = |n: u32| start + crate::install_folders::CHECK_EVERY * n;
-        lib.poll_install_folders_at(round(1));
+        assert!(!lib.poll_install_folders_at(round(1)), "nothing synced yet");
         assert!(
             lib.find_store_game("dialog", "2").unwrap().is_none(),
             "downloading"
         );
 
         store.0.lock().unwrap().push(in_dir("2", "New", &new_dir));
-        lib.poll_install_folders_at(round(2));
+        assert!(
+            lib.poll_install_folders_at(round(2)),
+            "synced: the caller queues artwork and metadata"
+        );
         let game = lib.find_store_game("dialog", "2").unwrap().unwrap();
         assert!(lib.get_game(game).unwrap().installed);
         let events = seen.lock().unwrap();
@@ -3704,7 +3717,7 @@ mod tests {
         lib.scan("dialog").unwrap();
 
         lib.watch_install("dialog", "2");
-        lib.poll_installs();
+        assert!(!lib.poll_installs(), "nothing synced yet");
         assert!(lib.has_install_watches(), "still downloading");
 
         store
@@ -3712,7 +3725,10 @@ mod tests {
             .lock()
             .unwrap()
             .push(ImportedGame::installed("2", "Bought"));
-        lib.poll_installs();
+        assert!(
+            lib.poll_installs(),
+            "synced: the caller queues artwork and metadata"
+        );
         assert!(!lib.has_install_watches());
         let game = lib.find_store_game("dialog", "2").unwrap().unwrap();
         assert!(

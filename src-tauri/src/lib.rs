@@ -356,14 +356,17 @@ fn spawn_startup_tasks(state: Arc<AppState>) {
             std::thread::sleep(BACKGROUND_POLL);
             let library = &watcher.library;
             // Installs handed to a store client: checked until they finish (cheap while none are).
-            if library.has_install_watches() {
-                library.poll_installs();
+            // A sync here can add games: their artwork and metadata are queued like after any sync.
+            if library.has_install_watches() && library.poll_installs() {
+                watcher.queue_downloads();
             }
             // The rest reads every store, which can cost a playing game a few frames: it waits.
             if !watcher.launcher.running().is_empty() {
                 continue;
             }
-            library.poll_install_folders();
+            if library.poll_install_folders() {
+                watcher.queue_downloads();
+            }
             // Retention of the activity log (at most hourly).
             library.activity().prune_if_due();
             let settings = library.settings();
