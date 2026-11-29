@@ -326,8 +326,9 @@ fn install_bytes(
     bytes: &[u8],
 ) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
+    // A hidden console of its own. Not DETACHED_PROCESS: powershell.exe without any console
+    // quits right after starting, so the installer never ran.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
 
     let Some(kind) = InstallerKind::detect(bytes) else {
         // Not a bare installer (e.g. a zipped legacy artifact): the updater's own install.
@@ -353,7 +354,7 @@ fn install_bytes(
         ])
         .args(["-WindowStyle", "Hidden", "-File"])
         .arg(&script)
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| e.to_string())?;
     if let Some(lifecycle) = app.try_state::<crate::window::Lifecycle>() {
