@@ -112,8 +112,14 @@ mod tests {
         assert!(matches!(Listener::claim(&endpoint), Err(ClaimError::InUse)));
 
         let server = std::thread::spawn(move || {
-            let mut conn = listener.accept().unwrap();
-            let got: Value = conn.receive().unwrap().unwrap();
+            // On Unix the failed claim above probes the socket: that connection is accepted
+            // first and hangs up without a message. Skip such connections.
+            let (mut conn, got) = loop {
+                let mut conn = listener.accept().unwrap();
+                if let Some(got) = conn.receive::<Value>().unwrap() {
+                    break (conn, got);
+                }
+            };
             conn.send(&json!({"echo": got})).unwrap();
             // The endpoint stays claimed while the listener lives.
             listener
