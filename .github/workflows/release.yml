@@ -173,7 +173,7 @@ jobs:
             exit 1
           }
 
-      # qk goes into the installers (Windows: <install>in, Linux: /usr/bin) and into an archive
+      # qk goes into the installers (Windows: <install>\bin, Linux: /usr/bin) and into an archive
       # of its own for portable and AppImage users.
       - name: Build the command line (qk)
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}

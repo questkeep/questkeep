@@ -7,7 +7,7 @@
 //!
 //! Real portrait covers, backgrounds and metadata come from the public Microsoft Store display
 //! catalog (catalog), found through the package family name. Signing in to a Microsoft/Xbox
-//! account (ccount, optional) adds the owned PC titles and their playtime.
+//! account (account, optional) adds the owned PC titles and their playtime.
 
 /// The store's logo: a monochrome SVG drawn with `currentColor` (see THIRD_PARTY_NOTICES.md).
 pub const ICON: &str = include_str!("../icon.svg");

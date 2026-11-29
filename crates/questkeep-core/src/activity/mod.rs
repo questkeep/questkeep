@@ -326,7 +326,7 @@ pub struct NewEntry {
     pub game_name: String,
     pub kind: EntryKind,
     pub changes: Vec<FieldChange>,
-    /// Overrides the change's rgs (when they are known only after the change).
+    /// Overrides the change's args (when they are known only after the change).
     pub args: Option<Value>,
 }
 
