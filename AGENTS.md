@@ -192,6 +192,15 @@ ui/src/
   `questkeep-store-api` (+ `cover_candidates` if possible; an account with its `LoginWindow`;
   `settings` for options or credentials) and list it in `questkeep_stores::builtin`. No core, shell,
   UI or DB changes needed: everything store-specific stays in its crate.
+- **Command line and MCP:** what the user can do with the library (games, copies, categories,
+  sessions, views, stores, metadata, ...) works in the app, in `qk` and in `qk mcp`. A new library
+  feature, or a new option of one, adds in the same change: a method in `src-tauri/src/cli_server.rs`
+  (calls the same `Library` function as the Tauri command), a `qk` command (`cli.rs`, `commands.rs`),
+  an MCP tool in `crates/questkeep-cli/src/mcp/tools.rs` (`read` for read-only ones, `destroy` for
+  ones that remove things; say in the description when it opens something on the user's PC, like
+  play/install do), and the wiki's `Command-Line-qk` page. App-only things (layout, themes,
+  settings, windows) stay out. The pipe protocol is internal; `qk --json` output and the MCP tools
+  are contracts: add fields, don't rename or remove them.
 - **Command contract:** change Rust types, run `cargo test` to regenerate `ui/src/bindings`, commit
   both. Commands stay thin; logic goes into core with tests.
 - **UI:** no literal colors/sizes outside `theme.css` and the built-in themes in `ui/src/themes/`
