@@ -350,6 +350,7 @@ impl Database {
 
     /// Takes one store's copy out of its entry again, as an entry of its own. When it is the
     /// entry's own row, the next copy becomes the entry and keeps the favorite and categories.
+    /// The separated copy gets the entry's categories as well (not the favorite).
     /// The two are not suggested as duplicates again. Returns the remaining entry.
     pub fn separate_copy(&self, copy: Uuid) -> Result<Uuid> {
         self.check_recorded("separate_copy");
@@ -386,6 +387,13 @@ impl Database {
             entry.clone()
         };
         tx.execute("UPDATE games SET copy_position = 0 WHERE id = ?1", [&copy])?;
+        // The separated copy keeps the entry's categories next to its store's own: it is still
+        // the same game, and combining didn't remember which category came from which copy.
+        let mut categories = game_categories(&tx, &remaining_entry)?;
+        categories.extend(game_categories(&tx, &copy)?);
+        let copy_id =
+            Uuid::parse_str(&copy).map_err(|_| CoreError::Invalid("Corrupt game id.".into()))?;
+        set_categories(&tx, copy_id, &categories.into_iter().collect::<Vec<_>>())?;
         // Own profiles based on the copy go with it.
         tx.execute(
             "UPDATE launch_profiles SET entry_id = ?1 WHERE copy_id = ?1 AND entry_id IS NOT NULL",
@@ -665,7 +673,13 @@ mod tests {
         assert_eq!(entry.copies.len(), 3);
         assert_eq!(all(&db).len(), 1);
 
+        // A copy that isn't the entry's row takes the entry's categories along.
+        let rpg = db.create_category("RPG").unwrap();
+        db.set_game_categories(steam, std::slice::from_ref(&rpg.id))
+            .unwrap();
         assert_eq!(db.separate_copy(gog).unwrap(), steam);
+        assert_eq!(db.get_entry(gog).unwrap().categories, vec![rpg.id.clone()]);
+        assert_eq!(db.get_entry(steam).unwrap().categories, vec![rpg.id]);
         assert_eq!(all(&db).len(), 2);
         assert_eq!(db.get_entry(steam).unwrap().copies.len(), 2);
 
@@ -676,8 +690,10 @@ mod tests {
         assert_eq!(db.separate_copy(steam).unwrap(), epic);
         let rest = db.get_entry(epic).unwrap();
         assert_eq!(rest.copies.len(), 1);
-        assert_eq!(rest.categories, vec![fav.id]);
-        assert!(db.get_entry(steam).unwrap().categories.is_empty());
+        assert_eq!(rest.categories, vec![fav.id.clone()]);
+        // The separated copy keeps them too.
+        assert_eq!(db.get_entry(steam).unwrap().categories, vec![fav.id]);
+        assert!(!db.get_game(steam).unwrap().favorite);
         assert!(db.separate_copy(steam).is_err());
 
         // Separated pairs aren't suggested again.
