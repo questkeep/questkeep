@@ -241,7 +241,8 @@ impl Database {
         Ok(id)
     }
 
-    /// Changes a finished session; the game's playtime follows by the difference.
+    /// Changes a finished session; the game's playtime follows by the difference, and last played
+    /// follows the session when it was the latest one.
     pub fn update_session(
         &self,
         session_id: i64,
@@ -254,15 +255,31 @@ impl Database {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let (game_id, before) = finished_session(&tx, session_id)?;
+        let ended_before: DateTime<Utc> = tx.query_row(
+            "SELECT ended_at FROM play_sessions WHERE id = ?1",
+            [session_id],
+            |r| r.get(0),
+        )?;
         tx.execute(
             "UPDATE play_sessions SET started_at = ?2, last_seen_at = ?3, ended_at = ?3, \
              duration_seconds = ?4 WHERE id = ?1",
             params![session_id, started_at, ended_at, duration],
         )?;
         tx.execute(
-            "UPDATE games SET playtime_seconds = MAX(0, playtime_seconds + ?2 - ?3), \
-             last_played = MAX(COALESCE(last_played, ?4), ?4) WHERE id = ?1",
-            params![game_id, duration, before, ended_at],
+            "UPDATE games SET playtime_seconds = MAX(0, playtime_seconds + ?2 - ?3) WHERE id = ?1",
+            params![game_id, duration, before],
+        )?;
+        // Moved earlier while it was the latest session: last played comes from the sessions
+        // again (like a delete; a store's own, newer date stays). Moved later: it moves up.
+        tx.execute(
+            "UPDATE games SET last_played = (SELECT MAX(ended_at) FROM play_sessions \
+                 WHERE game_id = ?1 AND ended_at IS NOT NULL) \
+             WHERE id = ?1 AND last_played = ?2",
+            params![game_id, ended_before],
+        )?;
+        tx.execute(
+            "UPDATE games SET last_played = MAX(COALESCE(last_played, ?2), ?2) WHERE id = ?1",
+            params![game_id, ended_at],
         )?;
         tx.commit()?;
         parse_game_id(&game_id)
@@ -372,6 +389,38 @@ mod tests {
             (0, 0, None)
         );
         assert!(db.delete_session(a).is_err());
+    }
+
+    #[test]
+    fn last_played_follows_the_latest_session_when_it_moves() {
+        let (db, id) = setup();
+        let t0 = Utc::now() - Duration::days(3);
+        let a = db.add_session(id, t0, 600).unwrap();
+        let b = db.add_session(id, t0 + Duration::hours(5), 1200).unwrap();
+
+        // The latest session moves before the other one: last played is a's end now.
+        db.update_session(b, t0 - Duration::hours(5), 1200).unwrap();
+        let a_end = t0 + Duration::seconds(600);
+        assert_eq!(db.get_game(id).unwrap().last_played, Some(a_end));
+
+        // Moving it later again moves last played up.
+        let later = t0 + Duration::hours(8);
+        db.update_session(b, later, 60).unwrap();
+        assert_eq!(
+            db.get_game(id).unwrap().last_played,
+            Some(later + Duration::seconds(60))
+        );
+
+        // An edit then a delete of the latest session leaves no stale date behind.
+        db.update_session(b, t0 + Duration::hours(1), 60).unwrap();
+        db.delete_session(b).unwrap();
+        assert_eq!(db.get_game(id).unwrap().last_played, Some(a_end));
+
+        // Editing an older session doesn't touch a newer date.
+        db.add_session(id, t0 + Duration::hours(10), 60).unwrap();
+        db.update_session(a, t0, 300).unwrap();
+        let c_end = t0 + Duration::hours(10) + Duration::seconds(60);
+        assert_eq!(db.get_game(id).unwrap().last_played, Some(c_end));
     }
 
     #[test]
