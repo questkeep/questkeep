@@ -108,7 +108,7 @@ Start page settings (background of the game played last, recently played, recent
 statistics), the game's menu on start page cards, editable play sessions per game, icons in the tray
 popup's More menu, and hidden games in Explore.
 
-## Done in the next release
+## Done in v0.8
 
 - Game page: the "…" menu also has the cards' actions (categories, news, per-copy Separate and Use this store first); copies from the same store are told apart by name, folder or ID everywhere.
 - Tray popup: middle-click a game to open its page; right-click (or Shift+click, the context-menu key, Shift+F10) to open its page or play it with a specific launch profile.
