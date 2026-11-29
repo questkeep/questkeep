@@ -26,7 +26,9 @@ Guide for humans and coding agents working on Questkeep.
 
 `pnpm check` runs, in order: rustfmt check, clippy (`-D warnings`), `cargo test --workspace`,
 oxfmt check, oxlint (`--deny-warnings`), `tsc --noEmit`, vitest. In CI (`CI` env set) it also
-fails if `ui/src/bindings` differs from what `cargo test` generated. Run it before every commit. It also runs the release-script tests (`node --test scripts/release/*.test.mjs`) and checks the changeset file names (`changeset.mjs check`).
+fails if `ui/src/bindings` differs from what `cargo test` generated. Run it before every commit. It also runs the release-script tests (`node --test scripts/release/*.test.mjs`) and checks the changesets (`pnpm changeset check`: file names and `.changeset/config.json`). The
+`changeset` command is the `@questkeep/changeset` package (https://github.com/questkeep/changeset),
+shared with the plugin repositories; change the tool there, not here.
 Outside CI it ends with `pnpm clean:stale` (artifacts of uninstalled toolchains and anything no
 build used for 7 days, in `target/`, `target/agent` and the example store); without cargo-sweep
 installed that step is skipped, and its failure never fails the checks.

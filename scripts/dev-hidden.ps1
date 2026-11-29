@@ -47,7 +47,7 @@ Push-Location $root
 try {
   # Present the version the pending changesets will release (see scripts/dev.mjs).
   if (-not $env:QUESTKEEP_APP_VERSION) {
-    $env:QUESTKEEP_APP_VERSION = (node scripts/release/changeset.mjs dev-version).Trim()
+    $env:QUESTKEEP_APP_VERSION = (pnpm --silent changeset dev-version).Trim()
   }
   Write-Host "Dev build presents version $env:QUESTKEEP_APP_VERSION"
   if ($AppArgs.Count -gt 0) { pnpm tauri dev -- -- @AppArgs } else { pnpm tauri dev }

@@ -1,0 +1,11 @@
+{
+  "versionFiles": [
+    { "path": "src-tauri/tauri.conf.json", "type": "json" },
+    { "path": "ui/package.json", "type": "json" },
+    { "path": "Cargo.toml", "type": "toml", "section": "workspace.package" },
+    { "path": "src-tauri/Cargo.toml", "type": "toml" },
+    { "path": "crates/questkeep-core/Cargo.toml", "type": "toml" },
+    { "path": "Cargo.lock", "type": "cargo-lock" },
+    { "path": "docs/ROADMAP.md", "type": "roadmap" }
+  ]
+}

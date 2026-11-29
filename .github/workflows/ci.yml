@@ -52,6 +52,10 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: node --test scripts/release/*.test.mjs
 
+      - name: Changesets
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: pnpm changeset check
+
       - name: rustfmt
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo fmt --all --check
@@ -153,6 +157,9 @@ jobs:
 
       - name: Release scripts
         run: node --test scripts/release/*.test.mjs
+
+      - name: Changesets
+        run: pnpm changeset check
 
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings

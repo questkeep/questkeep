@@ -40,14 +40,17 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # Only Node is needed here.
+      # Node and pnpm for the changeset command (@questkeep/changeset, a root dev dependency).
       - uses: jdx/mise-action@v5
         with:
-          install_args: node
+          install_args: node pnpm
+
+      - name: Install the release tooling
+        run: pnpm install --frozen-lockfile --filter questkeep-workspace
 
       - name: Compute version and notes
         id: plan
-        run: node scripts/release/changeset.mjs plan --out-dir "$RUNNER_TEMP/release-meta" --github-output
+        run: pnpm exec questkeep-changeset plan --out-dir "$RUNNER_TEMP/release-meta" --github-output
 
       - name: Nothing to release
         if: steps.plan.outputs.has_release != 'true'
@@ -150,13 +153,13 @@ jobs:
           shared-key: release-${{ matrix.name }}
           workspaces: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
 
-      - name: Write version ${{ env.VERSION }} into the project files
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
-        run: node scripts/release/changeset.mjs version --write "$env:VERSION"
-
       - name: Install JS dependencies
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
         run: pnpm install --frozen-lockfile
+
+      - name: Write version ${{ env.VERSION }} into the project files
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
+        run: pnpm exec questkeep-changeset version --write "$env:VERSION"
 
       - name: Updater signing is not configured
         if: env.TAURI_SIGNING_PRIVATE_KEY == ''
@@ -229,10 +232,13 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      # Only Node is needed here.
+      # Node and pnpm for the changeset command and latest-json.mjs.
       - uses: jdx/mise-action@v5
         with:
-          install_args: node
+          install_args: node pnpm
+
+      - name: Install the release tooling
+        run: pnpm install --frozen-lockfile --filter questkeep-workspace
 
       - name: Download release metadata and bundles
         uses: actions/download-artifact@v8
@@ -267,8 +273,8 @@ jobs:
       - name: Commit version bump, delete changesets, tag
         if: steps.existing.outputs.pushed != 'true'
         run: |
-          node scripts/release/changeset.mjs version --write "$VERSION"
-          node scripts/release/changeset.mjs consume --list "$RUNNER_TEMP/artifacts/release-meta/consumed.txt"
+          pnpm exec questkeep-changeset version --write "$VERSION"
+          pnpm exec questkeep-changeset consume --list "$RUNNER_TEMP/artifacts/release-meta/consumed.txt"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .changeset Cargo.toml Cargo.lock src-tauri/Cargo.toml src-tauri/tauri.conf.json \

@@ -204,12 +204,18 @@ Short log of choices made while building. Newest at the bottom of each section.
   because `createUpdaterArtifacts` needs the private key; plain builds and CI work without it.
 - **Dev builds present the next version.** Plugins can require the unreleased version (`min_app`).
   `pnpm dev` and `scripts/dev-hidden.ps1` set `QUESTKEEP_APP_VERSION` to the version the pending
-  changesets will release (`changeset.mjs dev-version`); debug builds read it in
+  changesets will release (`changeset dev-version`); debug builds read it in
   `questkeep_core::app_version()`, release builds ignore it. A runtime variable instead of editing
   version files means nothing to roll back and no recompile when a changeset is added.
 - **Changeset names carry their order** (`yyyyMMddHHmmss-<slug>.md`, UTC, sorted by name). Git
   times can't tell a wording fix from a real update (both move the entry) and break in shallow or
   rebased checkouts; a name the author renames on purpose keeps the order visible and chosen.
+- **The changeset tool is a package, `@questkeep/changeset` on npmjs.com** (own repository,
+  published by trusted publishing with provenance). The app, the plugin template and the plugins
+  had drifting copies of the script; the per-repository part (which files carry the version) is
+  `.changeset/config.json`. npmjs rather than GitHub Packages because GitHub's npm registry needs
+  a token even for public packages, which would hit every plugin author. Excluded from
+  `minimumReleaseAge` so a new release of our own tool can be used at once.
 
 ## Linux stores
 

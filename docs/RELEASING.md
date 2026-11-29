@@ -24,6 +24,12 @@ pnpm changeset status                                 # current version, pending
 - **Next version** = current bumped by the highest pending bump. Pre-1.0 is plain semver: `major`
   on 0.x gives 1.0.0, `minor` gives 0.(x+1).0.
 - No pending changesets means nothing to release; the workflow ends successfully with a notice.
+- The `changeset` command is the [@questkeep/changeset](https://github.com/questkeep/changeset)
+  package (a root dev dependency, shared with the plugins). `.changeset/config.json` lists the
+  files `version --write` puts the version into: `tauri.conf.json`, `ui/package.json`, the Cargo
+  manifests and lock file, and the `docs/ROADMAP.md` heading. `pnpm check` runs
+  `pnpm changeset check` (changeset names and the config). Changes to the tool itself go to that
+  repository; update the dependency here to use a new release.
 - Because the repository has no tag yet, the very first release computes from `0.0.0`
   (`minor` gives 0.1.0, `patch` gives 0.0.1). To start somewhere else, push a tag first
   (`git tag v0.1.0 && git push origin v0.1.0`).
@@ -99,7 +105,7 @@ src-tauri/tauri.updater.conf.json`, which turns updater artifacts on. Dev builds
 not affected. The update commands return "no update" in debug builds.
 
 Dev builds (`pnpm dev`, `scripts/dev-hidden.ps1`) present the version the pending changesets will
-release (`node scripts/release/changeset.mjs dev-version`) instead of the released one, so plugins
+release (`pnpm changeset dev-version`) instead of the released one, so plugins
 that need the next version install and load. Set `QUESTKEEP_APP_VERSION` yourself to override it.
 
 ## Update commands (for the UI)
