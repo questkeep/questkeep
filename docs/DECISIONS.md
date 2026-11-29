@@ -651,7 +651,8 @@ Short log of choices made while building. Newest at the bottom of each section.
   reads `library_entries` (entries only; installed, playtime and last played over all copies),
   and store filters and grouping by store see every copy. The entry keeps its name, cover and
   details; favorites and categories carry over. Play starts the first installed copy (a menu
-  picks another store); separating a copy remembers the pair so it isn't suggested again.
+  picks another store); separating a copy remembers the pair so it isn't suggested again, and
+  the separated copy keeps the entry's categories (combining doesn't remember whose they were).
 - **Duplicates are suggested, never combined automatically**: same name ignoring case and
   symbols ("Rocket League®" = "Rocket League"), never two copies from one store in a group. After
   each sync a toast points out new suggestions; the review dialog combines or dismisses them.
@@ -891,3 +892,7 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   Questkeep not running is a tool error (`isError`), so the agent can tell the user, instead of a
   server that fails to start. `list_games` answers compact entries with a default limit of 50 and
   the total: a full `Game` per entry would fill an agent's context with metadata.
+- **A request is resent only when it was never sent.** A long-running `qk mcp` or `qk watch`
+  outlives app restarts, so a write that fails on a stale pipe (`CallError::NotSent`) goes out
+  once more on a new connection. A connection that breaks after the request went out is only
+  dropped: the request may have run, and repeating it could, say, add a game twice.

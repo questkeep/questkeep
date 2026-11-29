@@ -47,7 +47,10 @@ impl std::error::Error for ConnectError {}
 pub enum CallError {
     /// The app answered with an error.
     Rpc(RpcError),
-    /// The connection broke or carried garbage.
+    /// The request could not be sent: Questkeep never saw it (it restarted or quit since the
+    /// connection was made), so sending it again on a new connection is safe.
+    NotSent(io::Error),
+    /// The connection broke or carried garbage after the request went out: it may have run.
     Io(io::Error),
 }
 
@@ -55,7 +58,9 @@ impl std::fmt::Display for CallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CallError::Rpc(err) => f.write_str(&err.message),
-            CallError::Io(err) => write!(f, "Lost the connection to Questkeep: {err}"),
+            CallError::NotSent(err) | CallError::Io(err) => {
+                write!(f, "Lost the connection to Questkeep: {err}")
+            }
         }
     }
 }
@@ -112,7 +117,7 @@ impl Client {
                 Err(ConnectError::VersionMismatch { app_version })
             }
             Err(CallError::Rpc(err)) => Err(ConnectError::Io(io::Error::other(err.message))),
-            Err(CallError::Io(err)) => Err(ConnectError::Io(err)),
+            Err(CallError::NotSent(err) | CallError::Io(err)) => Err(ConnectError::Io(err)),
         }
     }
 
@@ -125,11 +130,13 @@ impl Client {
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, CallError> {
         let id = self.next_id;
         self.next_id += 1;
-        self.connection.send(&Request {
-            id,
-            method: method.to_string(),
-            params,
-        })?;
+        self.connection
+            .send(&Request {
+                id,
+                method: method.to_string(),
+                params,
+            })
+            .map_err(CallError::NotSent)?;
         loop {
             match self.connection.receive::<ServerMessage>()? {
                 None => {
@@ -219,6 +226,28 @@ mod tests {
             matches!(err, ConnectError::VersionMismatch { app_version } if app_version == "0.9.0")
         );
         server.join().unwrap();
+    }
+
+    /// The app closed the connection (it restarted): the next request is not sent, so the caller
+    /// knows it never ran. Unix sockets may accept that first write; there it is an `Io` error.
+    #[cfg(windows)]
+    #[test]
+    fn a_closed_connection_is_reported_as_not_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint::for_data_root(dir.path());
+        let mut listener = Listener::claim(&endpoint).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut conn = listener.accept().unwrap();
+            let hello: Request = conn.receive().unwrap().unwrap();
+            conn.send(&Response::ok(hello.id, hello_reply(PROTOCOL_VERSION)))
+                .unwrap();
+            // The connection ends here; the listener lives on, like a restarted app.
+            listener
+        });
+        let mut client = Client::connect(&endpoint, "test").unwrap();
+        let _listener = server.join().unwrap();
+        let err = client.call("games.list", json!({})).unwrap_err();
+        assert!(matches!(err, CallError::NotSent(_)), "{err:?}");
     }
 
     #[test]

@@ -187,7 +187,7 @@ pub fn all() -> Vec<Tool> {
         read(
             "count_games",
             "Count games",
-            "How many games match the filters.",
+            "How many games match the filters. Like the library, it leaves out hidden entries and apps unless hidden or kind say otherwise.",
             count_schema(),
         ),
         read(
@@ -217,7 +217,7 @@ pub fn all() -> Vec<Tool> {
         read(
             "list_completion_statuses",
             "List completion statuses",
-            "The completion statuses (Playing, Beaten, ...) with ids, for edit_game.",
+            "The completion statuses (Playing, Beaten, ...) with ids, for edit_game. gameCount counts every library entry with the status, hidden ones and apps included (count_games and list_games leave those out unless asked).",
             object(json!({}), &[]),
         ),
         read(
@@ -341,7 +341,7 @@ pub fn all() -> Vec<Tool> {
         tool(
             "play_game",
             "Play a game",
-            "Starts a game as if the user clicked Play (launch profile, scripts, running time). Only for when the user asked to play.",
+            "Starts a game on the user's PC as if they clicked Play (launch profile, scripts, running time): the game's window opens, often fullscreen, and its store's app may open first. Only when the user asked to play.",
             object(
                 json!({
                     "game": string(GAME),
@@ -357,7 +357,7 @@ pub fn all() -> Vec<Tool> {
         tool(
             "install_game",
             "Install a game",
-            "Asks the game's store app to install it.",
+            "Opens the game's store app on the user's PC to install it (for example Steam's install dialog, the Microsoft Store page, the Epic launcher); the user finishes the install there, nothing installs in the background. Success means the store app was asked, not that the game is installed: installed changes once the store has installed it. Only when the user asked to install.",
             object(
                 json!({
                     "game": string(GAME),
@@ -373,7 +373,7 @@ pub fn all() -> Vec<Tool> {
         tool(
             "uninstall_game",
             "Uninstall a game",
-            "Asks the game's store app to uninstall it (its files go away).",
+            "Opens the store app's uninstall dialog or the game's own uninstaller on the user's PC; the user usually confirms there, and then the game's files go away. Success means the uninstall was asked for, not that it is done. Only when the user asked to uninstall.",
             object(
                 json!({
                     "game": string(GAME),

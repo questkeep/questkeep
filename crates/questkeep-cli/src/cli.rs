@@ -39,9 +39,9 @@ pub enum Command {
     Game(GameCommand),
     /// Start a game.
     Play(PlayArgs),
-    /// Install a game (through its store's client).
+    /// Install a game: opens its store's app, where the install happens.
     Install(PlayArgs),
-    /// Uninstall a game (through its store's client).
+    /// Uninstall a game: opens its store's uninstall dialog or the game's uninstaller.
     Uninstall(PlayArgs),
     /// The games running now.
     Running,

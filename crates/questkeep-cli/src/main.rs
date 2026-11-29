@@ -110,7 +110,7 @@ impl From<CallError> for Fail {
                     data,
                 }
             }
-            CallError::Io(err) => Fail::new(
+            CallError::NotSent(err) | CallError::Io(err) => Fail::new(
                 exit::FAILED,
                 "connection",
                 format!("Lost the connection to Questkeep: {err}"),
@@ -157,17 +157,24 @@ impl Context {
         })
     }
 
+    /// Calls Questkeep. A connection that went stale (Questkeep restarted since it was made, which
+    /// a long-running `qk mcp` or `qk watch` sees) is replaced: a request that could not be sent
+    /// never ran, so it is sent once more on a new connection. A connection that breaks after the
+    /// request went out is only dropped (the request may have run; repeating it could, e.g.,
+    /// add a game twice), and the next call connects again.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, Fail> {
-        match self.client()?.call(method, params) {
-            Ok(value) => Ok(value),
-            Err(err) => {
-                // A broken connection (Questkeep restarted): the next call connects again.
-                if matches!(err, CallError::Io(_)) {
-                    self.client = None;
-                }
-                Err(err.into())
+        let first = self.client()?.call(method, params.clone());
+        let outcome = match first {
+            Err(CallError::NotSent(_)) => {
+                self.client = None;
+                self.client()?.call(method, params)
             }
+            other => other,
+        };
+        if matches!(outcome, Err(CallError::NotSent(_) | CallError::Io(_))) {
+            self.client = None;
         }
+        Ok(outcome?)
     }
 
     /// Asks before something destructive. Without a terminal it needs `--yes`.

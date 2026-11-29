@@ -225,7 +225,7 @@ fn call(state: &AppState, app: &tauri::AppHandle, method: &str, p: &Value) -> An
         "games.update" => {
             let id = game(state, p, "game")?.id;
             let update: GameUpdate = opt(p, "update")?.unwrap_or_default();
-            if let Some(status) = opt::<Option<String>>(p, "completionStatus")? {
+            if let Some(status) = nullable::<String>(p, "completionStatus")? {
                 lib.set_completion_status(&[id], status.as_deref())
                     .map_err(core)?;
             }
@@ -428,7 +428,9 @@ fn call(state: &AppState, app: &tauri::AppHandle, method: &str, p: &Value) -> An
         }
         "metadata.link" => {
             let id = game(state, p, "game")?.id;
-            let link: Option<MetadataLink> = opt(p, "link")?;
+            // null removes the link.
+            let link: Option<MetadataLink> = nullable(p, "link")?
+                .ok_or_else(|| invalid("Missing parameter 'link' (null removes the link)"))?;
             let (jobs, cover) = lib.set_metadata_link(id, link).map_err(core)?;
             state.metadata.enqueue(jobs);
             if let Some(cover) = cover {
@@ -610,12 +612,20 @@ fn req<T: DeserializeOwned>(p: &Value, key: &str) -> Result<T, RpcError> {
     serde_json::from_value(value.clone()).map_err(|e| invalid(format!("Parameter '{key}': {e}")))
 }
 
-/// An optional parameter. `Some(None)` for `Option<T>` targets means "given as null".
+/// An optional parameter: missing and `null` both mean "not given" (`qk` and the MCP tools send
+/// `null` for options left out).
 fn opt<T: DeserializeOwned>(p: &Value, key: &str) -> Result<Option<T>, RpcError> {
+    Ok(nullable(p, key)?.flatten())
+}
+
+/// A parameter where `null` means something (clear a status, remove a link): `None` when
+/// missing, `Some(None)` when given as `null`.
+fn nullable<T: DeserializeOwned>(p: &Value, key: &str) -> Result<Option<Option<T>>, RpcError> {
     match p.get(key) {
         None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
         Some(value) => serde_json::from_value(value.clone())
-            .map(Some)
+            .map(|v| Some(Some(v)))
             .map_err(|e| invalid(format!("Parameter '{key}': {e}"))),
     }
 }
@@ -638,4 +648,32 @@ fn invalid(message: impl Into<String>) -> RpcError {
 
 fn failed(message: impl Into<String>) -> RpcError {
     RpcError::new(ErrorCode::Failed, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_means_not_given() {
+        let p = json!({ "search": null, "store": "steam" });
+        assert_eq!(opt::<String>(&p, "search").unwrap(), None);
+        assert_eq!(opt::<String>(&p, "missing").unwrap(), None);
+        assert_eq!(opt::<String>(&p, "store").unwrap(), Some("steam".into()));
+        assert!(opt::<String>(&json!({ "store": 3 }), "store").is_err());
+    }
+
+    #[test]
+    fn nullable_tells_null_from_missing() {
+        let p = json!({ "completionStatus": null, "link": "x" });
+        assert_eq!(
+            nullable::<String>(&p, "completionStatus").unwrap(),
+            Some(None)
+        );
+        assert_eq!(nullable::<String>(&p, "missing").unwrap(), None);
+        assert_eq!(
+            nullable::<String>(&p, "link").unwrap(),
+            Some(Some("x".into()))
+        );
+    }
 }

@@ -33,8 +33,10 @@ const TTL_MS: u64 = 3_600_000;
 const INSTRUCTIONS: &str = "Tools for the game library of the running Questkeep app (a game \
 launcher for Steam, Epic, GOG and other stores). Name games by the id from list_games (or by \
 their exact name). list_games returns compact entries; get_game has all details. Changes show in \
-Questkeep's activity log under Command line. If a tool says Questkeep is not running, ask the \
-user to start it.";
+Questkeep's activity log under Command line. play_game, install_game and uninstall_game act on \
+the user's PC, not only on the library: they open the game or the store's app in front of the \
+user, so call them only when the user asked for that. If a tool says Questkeep is not running, \
+ask the user to start it.";
 
 /// Which protocol a request speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
