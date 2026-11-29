@@ -13,8 +13,11 @@ import Play from "lucide-solid/icons/play";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Star from "lucide-solid/icons/star";
 import Trash from "lucide-solid/icons/trash";
+import CircleCheck from "lucide-solid/icons/circle-check";
 import Download from "lucide-solid/icons/download";
-import ExternalLink from "lucide-solid/icons/external-link";
+import ImageDown from "lucide-solid/icons/image-down";
+import SquareTerminal from "lucide-solid/icons/square-terminal";
+import Tag from "lucide-solid/icons/tag";
 import { createResource, createSignal, Show } from "solid-js";
 import type { Game } from "../bindings/Game";
 import {
@@ -23,6 +26,7 @@ import {
   openInstallFolder,
   openManual,
   openLauncherPage,
+  refetchArtwork,
   refreshMetadata,
   removeGame,
   uninstallGame,
@@ -45,6 +49,8 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { EditGameDialog } from "./EditGameDialog";
 import { extensionEntries } from "./ExtensionIcon";
 import { shortcutMenuEntry } from "./shortcutMenu";
+import { manageEntry, showInEntries } from "./gameMenuParts";
+import { gamePage } from "../i18n/gamePage";
 import { Menu, type MenuEntry } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 import { ScriptIcon } from "./ScriptIcon";
@@ -55,6 +61,7 @@ const trCommon = translator(shellCommon);
 const trScripts = translator(scriptsText);
 const trSessions = translator(gameSessions);
 const trActivity = translator(activity);
+const trPage = translator(gamePage);
 
 type Step = "menu" | "edit" | "sessions" | "combine" | "uninstall" | "remove";
 
@@ -161,6 +168,45 @@ export function GameContextMenu(props: {
   const statusName = () =>
     store.completion().statuses.find((s) => s.id === game().completionStatus)?.name;
 
+  /** Rarely used actions, in the "Manage" submenu. */
+  const manageEntries = (): MenuEntry[] => [
+    {
+      label: tr("refreshMetadata"),
+      icon: iconOf(RefreshCw),
+      onSelect: () => void report(refreshMetadata(game().id), tr("refreshingMetadata")),
+    },
+    {
+      label: trPage("refetchArtwork"),
+      icon: iconOf(ImageDown),
+      onSelect: () => void report(refetchArtwork(game().id), trPage("fetchingArtwork")),
+    },
+    { kind: "separator" },
+    {
+      label: trSessions("edit"),
+      icon: iconOf(Clock),
+      onSelect: () => setStep("sessions"),
+    },
+    {
+      label: trActivity("activityEllipsis"),
+      icon: iconOf(ActivityIcon),
+      onSelect: () => store.openActivityDrawer(game()),
+    },
+    { kind: "separator" },
+    {
+      label: tr("combineWith"),
+      icon: iconOf(Combine),
+      onSelect: () => setStep("combine"),
+    },
+    {
+      label: game().kind === "app" ? tr("markAsGame") : tr("markAsApp"),
+      icon: iconOf(game().kind === "app" ? Gamepad : AppWindow),
+      onSelect: () =>
+        void report(updateGame(game().id, { kind: game().kind === "app" ? "game" : "app" })),
+    },
+  ];
+
+  // The order every game menu shares (see gameMenuParts): play, everyday changes, open/go to,
+  // actions and Manage, then the removing entries.
   const entries = (): MenuEntry[] => [
     game().installed
       ? {
@@ -183,6 +229,12 @@ export function GameContextMenu(props: {
       icon: iconOf(Star),
       onSelect: () => void report(updateGame(game().id, { favorite: !game().favorite })),
     },
+    {
+      label: game().hidden ? tr("unhide") : tr("hide"),
+      icon: iconOf(game().hidden ? Eye : EyeOff),
+      hint: tr("delKey"),
+      onSelect: () => void report(updateGame(game().id, { hidden: !game().hidden })),
+    },
     // Apps have no completion status.
     ...(game().kind === "app"
       ? []
@@ -190,60 +242,13 @@ export function GameContextMenu(props: {
           {
             kind: "submenu" as const,
             label: tr("completionStatus"),
+            icon: iconOf(CircleCheck),
             hint: statusName(),
             entries: statusEntries,
           },
         ]),
-    { kind: "submenu", label: tr("categories"), entries: categoryEntries },
+    { kind: "submenu", label: tr("categories"), icon: iconOf(Tag), entries: categoryEntries },
     { label: tr("edit"), icon: iconOf(Pencil), hint: "F2", onSelect: () => setStep("edit") },
-    ...(actions().length === 0
-      ? []
-      : [
-          {
-            kind: "submenu" as const,
-            label: trScripts("actions"),
-            entries: (): MenuEntry[] =>
-              actions().map((script) => ({
-                label: script.name,
-                icon: () => <ScriptIcon name={script.icon} />,
-                onSelect: () => void runAction(script, game().id),
-              })),
-          },
-        ]),
-    { kind: "separator" },
-    {
-      label: tr("refreshMetadata"),
-      icon: iconOf(RefreshCw),
-      onSelect: () => void report(refreshMetadata(game().id), tr("refreshingMetadata")),
-    },
-    {
-      label: trSessions("edit"),
-      icon: iconOf(Clock),
-      onSelect: () => setStep("sessions"),
-    },
-    {
-      label: trActivity("activityEllipsis"),
-      icon: iconOf(ActivityIcon),
-      onSelect: () => store.openActivityDrawer(game()),
-    },
-    {
-      label: tr("combineWith"),
-      icon: iconOf(Combine),
-      onSelect: () => setStep("combine"),
-    },
-    {
-      label: game().kind === "app" ? tr("markAsGame") : tr("markAsApp"),
-      icon: iconOf(game().kind === "app" ? Gamepad : AppWindow),
-      onSelect: () =>
-        void report(updateGame(game().id, { kind: game().kind === "app" ? "game" : "app" })),
-    },
-    {
-      label: game().hidden ? tr("unhide") : tr("hide"),
-      icon: iconOf(game().hidden ? Eye : EyeOff),
-      hint: tr("delKey"),
-      onSelect: () => void report(updateGame(game().id, { hidden: !game().hidden })),
-    },
-    ...extensionEntries("game", { game: game(), games: [game()] }),
     { kind: "separator" },
     ...(game().installDir === null
       ? []
@@ -263,12 +268,31 @@ export function GameContextMenu(props: {
           },
         ]
       : []),
+    ...showInEntries(
+      launcherPageCopies(game(), store.providers()),
+      (copy) => copyLabel(copy, sourceName),
+      (copy) => void report(openLauncherPage(game().id, copy.id)),
+    ),
     shortcutMenuEntry(() => [game().id]),
-    ...launcherPageCopies(game(), store.providers()).map((copy) => ({
-      label: tr("showIn", { store: copyLabel(copy, sourceName) }),
-      icon: iconOf(ExternalLink),
-      onSelect: () => void report(openLauncherPage(game().id, copy.id)),
-    })),
+    { kind: "separator" },
+    ...(actions().length === 0
+      ? []
+      : [
+          {
+            kind: "submenu" as const,
+            label: trScripts("actions"),
+            icon: iconOf(SquareTerminal),
+            entries: (): MenuEntry[] =>
+              actions().map((script) => ({
+                label: script.name,
+                icon: () => <ScriptIcon name={script.icon} />,
+                onSelect: () => void runAction(script, game().id),
+              })),
+          },
+        ]),
+    ...extensionEntries("game", { game: game(), games: [game()] }),
+    manageEntry(manageEntries),
+    { kind: "separator" },
     ...(canUninstall()
       ? [
           {

@@ -25,13 +25,43 @@ describe("GameContextMenu", () => {
       <GameContextMenu game={makeGame()} anchor={{ x: 0, y: 0 }} onDone={() => undefined} />
     ));
     expect(screen.getByRole("menuitem", { name: /Completion status/ })).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Manage" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "Mark as app" }));
     await waitFor(() =>
       expect(api.updateGame).toHaveBeenCalledWith("g1", expect.objectContaining({ kind: "app" })),
     );
   });
 
-  it("offers Mark as game for an app and leaves out the status", () => {
+  it("keeps the shared order, with rare actions under Manage", async () => {
+    vi.mocked(api.refetchArtwork).mockResolvedValue(undefined);
+    render(() => (
+      <GameContextMenu game={makeGame()} anchor={{ x: 0, y: 0 }} onDone={() => undefined} />
+    ));
+    const names = screen.getAllByRole("menuitem").map((item) => item.textContent ?? "");
+    const at = (start: string) => names.findIndex((name) => name.startsWith(start));
+    const order = [
+      "Play",
+      "Add to favorites",
+      "Hide",
+      "Completion status",
+      "Categories",
+      "Edit…",
+      "Create shortcut",
+      "Manage",
+      "Remove from library…",
+    ].map(at);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    for (const rare of ["Refresh metadata", "Edit sessions…", "Combine with another game…"]) {
+      expect(at(rare)).toBe(-1);
+    }
+
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Manage" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Refetch artwork" }));
+    await waitFor(() => expect(api.refetchArtwork).toHaveBeenCalledWith("g1"));
+  });
+
+  it("offers Mark as game for an app and leaves out the status", async () => {
     render(() => (
       <GameContextMenu
         game={makeGame({ kind: "app" })}
@@ -39,7 +69,8 @@ describe("GameContextMenu", () => {
         onDone={() => undefined}
       />
     ));
-    expect(screen.getByRole("menuitem", { name: "Mark as game" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Completion status/ })).toBeNull();
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Manage" }));
+    expect(screen.getByRole("menuitem", { name: "Mark as game" })).toBeInTheDocument();
   });
 });

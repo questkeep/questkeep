@@ -1,4 +1,6 @@
+import AppWindow from "lucide-solid/icons/app-window";
 import ArrowUpToLine from "lucide-solid/icons/arrow-up-to-line";
+import Gamepad from "lucide-solid/icons/gamepad-2";
 import ActivityIcon from "lucide-solid/icons/activity";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import Combine from "lucide-solid/icons/combine";
@@ -103,6 +105,8 @@ import { RecentActivityCard } from "./RecentActivityCard";
 import { activity as activityDict } from "../i18n/activity";
 import { EditGameDialog } from "./EditGameDialog";
 import { extensionEntries } from "./ExtensionIcon";
+import { manageEntry, showInEntries } from "./gameMenuParts";
+import { shortcutMenuEntry } from "./shortcutMenu";
 import { GameActionButtons } from "./GameActionButtons";
 import { TrailerCard } from "./TrailerCard";
 import { Menu, type MenuEntry } from "./Menu";
@@ -567,31 +571,33 @@ export function DetailsPanel(props: DetailsPanelProps) {
     compactTools()
       ? [
           {
-            label: tr("favorite"),
+            label: props.game.favorite ? trMenus("removeFromFavorites") : trMenus("addToFavorites"),
             icon: () => <Star class="icon" aria-hidden="true" />,
-            checked: props.game.favorite,
             onSelect: () =>
               void run(() => updateGame(props.game.id, { favorite: !props.game.favorite })),
           },
           {
-            label: tr("hidden"),
-            icon: () => <EyeOff class="icon" aria-hidden="true" />,
-            checked: props.game.hidden,
+            label: props.game.hidden ? trMenus("unhide") : trMenus("hide"),
+            icon: () =>
+              props.game.hidden ? (
+                <Eye class="icon" aria-hidden="true" />
+              ) : (
+                <EyeOff class="icon" aria-hidden="true" />
+              ),
             onSelect: () =>
               void run(() => updateGame(props.game.id, { hidden: !props.game.hidden })),
           },
           {
-            label: tr("edit"),
+            label: trMenus("edit"),
             icon: () => <Pencil class="icon" aria-hidden="true" />,
             hint: "F2",
             onSelect: () => setEditing("general"),
           },
-          { kind: "separator" },
         ]
       : [];
 
-  const moreEntries = (): MenuEntry[] => [
-    ...foldedEntries(),
+  /** Rarely used actions, in the "Manage" submenu. */
+  const manageEntries = (): MenuEntry[] => [
     {
       label: tr("refreshMetadata"),
       icon: () => <RefreshCw class="icon" aria-hidden="true" />,
@@ -613,6 +619,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
       icon: () => <ActivityIcon class="icon" aria-hidden="true" />,
       onSelect: () => store.openActivityDrawer(props.game),
     },
+    { kind: "separator" },
     {
       label: tr("combine"),
       icon: () => <Combine class="icon" aria-hidden="true" />,
@@ -621,12 +628,31 @@ export function DetailsPanel(props: DetailsPanelProps) {
         queueMicrotask(() => toggleAnchored(combining, setCombining, moreButton, "end")),
     },
     {
+      label: props.game.kind === "app" ? trMenus("markAsGame") : trMenus("markAsApp"),
+      icon: () =>
+        props.game.kind === "app" ? (
+          <Gamepad class="icon" aria-hidden="true" />
+        ) : (
+          <AppWindow class="icon" aria-hidden="true" />
+        ),
+      onSelect: () =>
+        void run(() =>
+          updateGame(props.game.id, { kind: props.game.kind === "app" ? "game" : "app" }),
+        ),
+    },
+  ];
+
+  // The order every game menu shares (see gameMenuParts). Play, the completion status and (in a
+  // wide window) Favorite, Hide and Edit are buttons on the page, so they're left out here.
+  const moreEntries = (): MenuEntry[] => [
+    ...foldedEntries(),
+    {
       kind: "submenu",
       label: tr("categories"),
       icon: () => <Tag class="icon" aria-hidden="true" />,
       entries: categoryEntries,
     },
-    ...newsEntries(),
+    { kind: "separator" },
     ...(props.game.installDir === null
       ? []
       : [
@@ -645,9 +671,17 @@ export function DetailsPanel(props: DetailsPanelProps) {
           },
         ]
       : []),
-    ...launcherPageCopies(props.game, store.providers()).map(showInLauncher),
-    ...extensionEntries("gameMore", { game: props.game, games: [props.game] }),
+    ...showInEntries(
+      launcherPageCopies(props.game, store.providers()),
+      label,
+      (copy) => void run(() => openLauncherPage(props.game.id, copy.id)),
+    ),
+    shortcutMenuEntry(() => [props.game.id]),
+    ...newsEntries(),
     ...copySubmenus(),
+    { kind: "separator" },
+    ...extensionEntries("gameMore", { game: props.game, games: [props.game] }),
+    manageEntry(manageEntries),
     { kind: "separator" },
     ...(canUninstall()
       ? [

@@ -106,6 +106,14 @@ async function chooseMore(name: string | RegExp) {
   await fireEvent.click(within(menu).getByRole("menuitem", { name }));
 }
 
+/** Chooses an entry of the More menu's Manage submenu. */
+async function chooseManage(name: string | RegExp) {
+  const menu = await openMore();
+  await fireEvent.click(within(menu).getByRole("menuitem", { name: "Manage" }));
+  const manage = screen.getByRole("menu", { name: "Manage" });
+  await fireEvent.click(within(manage).getByRole("menuitem", { name }));
+}
+
 /** Whether the More menu offers Uninstall; closes it again. */
 async function offered() {
   const menu = await openMore();
@@ -583,7 +591,7 @@ describe("DetailsPanel", () => {
     const { unmount } = render(() => (
       <DetailsPanel game={makeGame({ sourceGameId: "1145360" })} onClose={vi.fn<() => void>()} />
     ));
-    await chooseMore("Refresh metadata");
+    await chooseManage("Refresh metadata");
     await waitFor(() => expect(api.refreshMetadata).toHaveBeenCalledWith("g1"));
     await waitFor(() =>
       expect(store.toasts().map((t) => t.message)).toContain("Refreshing metadata…"),
@@ -593,14 +601,14 @@ describe("DetailsPanel", () => {
     const reason = "Add IGDB credentials in Settings → Metadata to get metadata for this game.";
     vi.mocked(api.refreshMetadata).mockRejectedValueOnce(reason);
     render(() => <DetailsPanel game={makeGame()} onClose={vi.fn<() => void>()} />);
-    await chooseMore("Refresh metadata");
+    await chooseManage("Refresh metadata");
     await waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
   });
 
   it("refetches artwork and toasts, or toasts the error", async () => {
     vi.mocked(api.refetchArtwork).mockResolvedValueOnce(undefined);
     render(() => <DetailsPanel game={makeGame()} onClose={vi.fn<() => void>()} />);
-    await chooseMore("Refetch artwork");
+    await chooseManage("Refetch artwork");
     await waitFor(() => expect(api.refetchArtwork).toHaveBeenCalledWith("g1"));
     await waitFor(() =>
       expect(store.toasts().map((t) => t.message)).toContain("Fetching artwork…"),
@@ -608,7 +616,7 @@ describe("DetailsPanel", () => {
     vi.mocked(api.refetchArtwork).mockRejectedValueOnce(
       "Add a SteamGridDB API key in the settings first.",
     );
-    await chooseMore("Refetch artwork");
+    await chooseManage("Refetch artwork");
     await waitFor(() =>
       expect(store.toasts().map((t) => t.message)).toContain(
         "Add a SteamGridDB API key in the settings first.",

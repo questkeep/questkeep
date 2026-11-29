@@ -244,6 +244,7 @@ describe("details of a combined game", () => {
     expect(screen.queryByRole("button", { name: "Choose how to start" })).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Manage" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "Combine with another game…" }));
     const input = screen.getByRole("combobox", { name: "Find a game" });
     expect((input as HTMLInputElement).value).toBe("Rocket League");

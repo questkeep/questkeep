@@ -1,5 +1,7 @@
 import AppWindow from "lucide-solid/icons/app-window";
+import CircleCheck from "lucide-solid/icons/circle-check";
 import Combine from "lucide-solid/icons/combine";
+import Tag from "lucide-solid/icons/tag";
 import Gamepad from "lucide-solid/icons/gamepad-2";
 import Download from "lucide-solid/icons/download";
 import EyeOff from "lucide-solid/icons/eye-off";
@@ -21,6 +23,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { extensionEntries } from "./ExtensionIcon";
 import { Menu, type MenuEntry } from "./Menu";
 import { shortcutMenuEntry } from "./shortcutMenu";
+import { manageEntry } from "./gameMenuParts";
 import type { PopoverAnchor } from "./Popover";
 
 const tr = translator(shellMenus);
@@ -74,6 +77,28 @@ export function MultiContextMenu(props: {
           };
         });
 
+  /** Rarely used actions, in the "Manage" submenu. */
+  const manageEntries = (): MenuEntry[] => [
+    {
+      label: tr("refreshMetadata"),
+      icon: iconOf(RefreshCw),
+      onSelect: () => void refreshAll(props.games),
+    },
+    { kind: "separator" },
+    {
+      label: tr("combineInto"),
+      icon: iconOf(Combine),
+      onSelect: () => store.openCombine(ids()),
+    },
+    {
+      label: allApps() ? tr("markAllAsGames") : tr("markAllAsApps"),
+      icon: iconOf(allApps() ? Gamepad : AppWindow),
+      onSelect: () =>
+        void changeAll(props.games, { kind: allApps() ? "game" : "app", ...NO_CATEGORIES }),
+    },
+  ];
+
+  // The order every game menu shares (see gameMenuParts).
   const entries = (): MenuEntry[] => [
     ...(props.games.some((g) => !g.installed)
       ? [
@@ -91,9 +116,19 @@ export function MultiContextMenu(props: {
       onSelect: () =>
         void changeAll(props.games, { favorite: favorite() !== true, ...NO_CATEGORIES }),
     },
-    { kind: "submenu", label: tr("completionStatus"), entries: statusEntries },
-    { kind: "submenu", label: tr("categories"), entries: categoryEntries },
-    shortcutMenuEntry(() => props.games.map((g) => g.id)),
+    {
+      label: hidden() === true ? tr("unhideAll") : tr("hideAll"),
+      icon: iconOf(hidden() === true ? Eye : EyeOff),
+      hint: tr("delKey"),
+      onSelect: () => void changeAll(props.games, { hidden: hidden() !== true, ...NO_CATEGORIES }),
+    },
+    {
+      kind: "submenu",
+      label: tr("completionStatus"),
+      icon: iconOf(CircleCheck),
+      entries: statusEntries,
+    },
+    { kind: "submenu", label: tr("categories"), icon: iconOf(Tag), entries: categoryEntries },
     {
       label: tr("edit"),
       icon: iconOf(Pencil),
@@ -102,29 +137,10 @@ export function MultiContextMenu(props: {
       onSelect: () => undefined,
     },
     { kind: "separator" },
-    {
-      label: tr("refreshMetadata"),
-      icon: iconOf(RefreshCw),
-      onSelect: () => void refreshAll(props.games),
-    },
-    {
-      label: tr("combineInto"),
-      icon: iconOf(Combine),
-      onSelect: () => store.openCombine(ids()),
-    },
-    {
-      label: allApps() ? tr("markAllAsGames") : tr("markAllAsApps"),
-      icon: iconOf(allApps() ? Gamepad : AppWindow),
-      onSelect: () =>
-        void changeAll(props.games, { kind: allApps() ? "game" : "app", ...NO_CATEGORIES }),
-    },
-    {
-      label: hidden() === true ? tr("unhideAll") : tr("hideAll"),
-      icon: iconOf(hidden() === true ? Eye : EyeOff),
-      hint: tr("delKey"),
-      onSelect: () => void changeAll(props.games, { hidden: hidden() !== true, ...NO_CATEGORIES }),
-    },
+    shortcutMenuEntry(() => props.games.map((g) => g.id)),
+    { kind: "separator" },
     ...extensionEntries("games", { games: props.games }),
+    manageEntry(manageEntries),
     { kind: "separator" },
     {
       label: tr("removeFromLibrary"),
