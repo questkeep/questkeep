@@ -54,7 +54,7 @@
       })
       .catch(function (e) { info.err = String(e); })
       .then(function () {
-        location.href = "https://questkeep.invalid/steamdiag?info=" + encodeURIComponent(JSON.stringify(info));
+        location.href = "https://qk-diag.example/steamdiag?info=" + encodeURIComponent(JSON.stringify(info));
       });
   }
   function signedOutLater() {

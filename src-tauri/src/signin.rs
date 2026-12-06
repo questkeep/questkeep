@@ -74,7 +74,7 @@ pub async fn run(
                 tracing::debug!(
                     host = url.host_str().unwrap_or(""),
                     path = url.path(),
-                    query = if url.host_str() == Some("questkeep.invalid") {
+                    query = if url.host_str() == Some("qk-diag.example") {
                         url.query().unwrap_or("")
                     } else {
                         ""
