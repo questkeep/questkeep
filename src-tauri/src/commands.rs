@@ -1572,6 +1572,16 @@ pub async fn tool_icons(
     blocking(state, move |s| s.library.tool_icons(parse_id(&id)?)).await
 }
 
+/// The favicons of the game page's links (cached per site; missing ones are fetched in the
+/// background and `siteIconsChanged` follows).
+#[tauri::command]
+pub async fn link_icons(
+    state: State<'_, Arc<AppState>>,
+    urls: Vec<String>,
+) -> CmdResult<Vec<questkeep_core::model::LinkIconFile>> {
+    blocking(state, move |s| Ok(s.library.link_icons(&urls))).await
+}
+
 /// The automatic icon of a tool in the Edit dialog (its program's icon or the link's favicon).
 #[tauri::command]
 pub async fn tool_default_icon(

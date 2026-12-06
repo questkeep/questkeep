@@ -1,0 +1,30 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { createResource, type Accessor } from "solid-js";
+import { linkIcons } from "./api";
+import { store } from "./store";
+
+/**
+ * The favicons of links, by link address. The core caches one per site, so frequently used
+ * sites are fetched once; asked again when a favicon arrives.
+ */
+export function createLinkIcons(urls: Accessor<string[]>): Accessor<Map<string, string>> {
+  const [icons] = createResource(
+    () => ({ urls: urls(), version: store.siteIconsVersion() }),
+    ({ urls: wanted, version }) =>
+      wanted.length === 0
+        ? Promise.resolve(new Map<string, string>())
+        : Promise.resolve()
+            .then(() => linkIcons(wanted))
+            .then(
+              (files) =>
+                new Map(
+                  (files ?? []).map((file) => [
+                    file.url,
+                    `${convertFileSrc(file.path)}?v=${version}`,
+                  ]),
+                ),
+            )
+            .catch(() => new Map<string, string>()),
+  );
+  return () => icons.latest ?? new Map<string, string>();
+}

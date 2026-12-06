@@ -12,6 +12,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX
 import { Dynamic } from "solid-js/web";
 import type { GameLink } from "../bindings/GameLink";
 import { linkKind, linksThatFit, type LinkKind } from "../lib/gamePage";
+import { createLinkIcons } from "../lib/linkIcons";
 import { openLink } from "./settings/openLink";
 import { Menu } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
@@ -27,13 +28,36 @@ const ICONS: Record<LinkKind, (props: { class?: string }) => JSX.Element> = {
   web: Globe,
 };
 
-function LinkIcon(props: { link: GameLink }) {
+/** The site's favicon when it is known and loads, else an icon for the kind of link. */
+function LinkIcon(props: { link: GameLink; favicon?: string }) {
+  const [broken, setBroken] = createSignal(false);
+  createEffect(
+    on(
+      () => props.favicon,
+      () => setBroken(false),
+      { defer: true },
+    ),
+  );
   return (
-    <Dynamic
-      component={ICONS[linkKind(props.link.name, props.link.url)]}
-      class="icon"
-      aria-hidden="true"
-    />
+    <Show
+      when={props.favicon && !broken()}
+      fallback={
+        <Dynamic
+          component={ICONS[linkKind(props.link.name, props.link.url)]}
+          class="icon"
+          aria-hidden="true"
+        />
+      }
+    >
+      <img
+        class="icon site-icon"
+        src={props.favicon}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        onError={() => setBroken(true)}
+      />
+    </Show>
   );
 }
 
@@ -50,6 +74,7 @@ export function GameLinks(props: { links: GameLink[] }) {
   const [visible, setVisible] = createSignal(Number.POSITIVE_INFINITY);
   const [labels, setLabels] = createSignal(false);
   const [menu, setMenu] = createSignal<PopoverAnchor | null>(null);
+  const favicons = createLinkIcons(() => props.links.map((link) => link.url));
   let row: HTMLDivElement | undefined;
   let measure: HTMLDivElement | undefined;
   let more: HTMLButtonElement | undefined;
@@ -102,14 +127,14 @@ export function GameLinks(props: { links: GameLink[] }) {
                 role="listitem"
                 class="game-link"
                 href={link.url}
-                data-tooltip={link.name}
+                data-tooltip={labels() ? link.url : `${link.name} · ${link.url}`}
                 aria-label={link.name}
                 onClick={(event) => {
                   event.preventDefault();
                   void openLink(link.url);
                 }}
               >
-                <LinkIcon link={link} />
+                <LinkIcon link={link} favicon={favicons().get(link.url)} />
                 <span class="game-link__name">{link.name}</span>
               </a>
             )}
@@ -134,7 +159,7 @@ export function GameLinks(props: { links: GameLink[] }) {
           <For each={props.links}>
             {(link) => (
               <span class="game-link" data-named>
-                <LinkIcon link={link} />
+                <LinkIcon link={link} favicon={favicons().get(link.url)} />
                 <span class="game-link__name">{link.name}</span>
               </span>
             )}
@@ -142,7 +167,7 @@ export function GameLinks(props: { links: GameLink[] }) {
           <For each={props.links}>
             {(link) => (
               <span class="game-link" data-icon>
-                <LinkIcon link={link} />
+                <LinkIcon link={link} favicon={favicons().get(link.url)} />
               </span>
             )}
           </For>
@@ -163,7 +188,7 @@ export function GameLinks(props: { links: GameLink[] }) {
             }}
             entries={hidden().map((link) => ({
               label: link.name,
-              icon: () => <LinkIcon link={link} />,
+              icon: () => <LinkIcon link={link} favicon={favicons().get(link.url)} />,
               onSelect: () => void openLink(link.url),
             }))}
           />

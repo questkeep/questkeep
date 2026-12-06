@@ -9,7 +9,9 @@ use super::Library;
 use crate::activity::{Change, EntryKind, reason};
 use crate::error::{CoreError, Result};
 use crate::events::CoreEvent;
-use crate::model::{ActionKind, GameTool, ImportedToolIcon, PlayAction, ToolIconFile};
+use crate::model::{
+    ActionKind, GameTool, ImportedToolIcon, LinkIconFile, PlayAction, ToolIconFile,
+};
 use crate::platform;
 
 /// The most tools an entry keeps (the page shows a few, the rest in a menu).
@@ -273,6 +275,33 @@ impl Library {
             }
         }
         Ok(icons)
+    }
+
+    /// The favicon of each of these links that has one yet. Favicons are cached per site (so
+    /// often used sites are fetched once) and fetched in the background when missing or old;
+    /// `SiteIconsChanged` follows.
+    pub fn link_icons(&self, urls: &[String]) -> Vec<LinkIconFile> {
+        let https: Vec<&str> = urls
+            .iter()
+            .map(String::as_str)
+            .filter(|u| https_host(u).is_some())
+            .collect();
+        if https.is_empty() {
+            return Vec::new();
+        }
+        self.tool_sites.request(&https);
+        let sites = self.tool_sites.icons();
+        https
+            .into_iter()
+            .filter_map(|url| {
+                let host = https_host(url)?;
+                let site = sites.iter().find(|s| s.host == host)?;
+                Some(LinkIconFile {
+                    url: url.to_string(),
+                    path: site.path.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The automatic icon a tool of the Edit dialog would get (not saved yet, or changed): the

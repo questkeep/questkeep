@@ -30,5 +30,5 @@ pub use sorting::{
 };
 pub use start::*;
 pub use sync::{ImportExclusion, SyncTimes};
-pub use tool::{GameTool, ImportedToolIcon, ToolIconFile};
+pub use tool::{GameTool, ImportedToolIcon, LinkIconFile, ToolIconFile};
 pub use view::*;

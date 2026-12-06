@@ -41,6 +41,7 @@ import type { GameLinks } from "../bindings/GameLinks";
 import type { ImportExclusion } from "../bindings/ImportExclusion";
 import type { LaunchProfiles } from "../bindings/LaunchProfiles";
 import type { GameTool } from "../bindings/GameTool";
+import type { LinkIconFile } from "../bindings/LinkIconFile";
 import type { ToolIconFile } from "../bindings/ToolIconFile";
 import type { ImportedToolIcon } from "../bindings/ImportedToolIcon";
 import type { Trailer } from "../bindings/Trailer";
@@ -450,6 +451,7 @@ export const replaceGameTools = (id: string, tools: GameTool[]) =>
   invoke<GameTool[]>("replace_game_tools", { id, tools });
 export const toolIcons = (id: string) => invoke<ToolIconFile[]>("tool_icons", { id });
 export const toolDefaultIcon = (id: string, tool: GameTool) =>
+export const linkIcons = (urls: string[]) => invoke<LinkIconFile[]>("link_icons", { urls });
   invoke<string | null>("tool_default_icon", { id, tool });
 export const importToolIcon = (toolId: string, source: string) =>
   invoke<ImportedToolIcon>("import_tool_icon", { toolId, source });

@@ -634,6 +634,7 @@ pub fn run() {
             commands::replace_game_tools,
             commands::run_game_tool,
             commands::tool_icons,
+            commands::link_icons,
             commands::tool_default_icon,
             commands::import_tool_icon,
             commands::create_shortcuts,

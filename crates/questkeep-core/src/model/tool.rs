@@ -40,3 +40,14 @@ pub struct ToolIconFile {
     /// Absolute path of the picture.
     pub path: String,
 }
+
+/// The favicon file of a link (the game page's links), cached per site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LinkIconFile {
+    /// The link as the game page has it.
+    pub url: String,
+    /// Absolute path of the icon.
+    pub path: String,
+}
