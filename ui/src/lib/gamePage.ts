@@ -3,6 +3,8 @@ import { gameSections } from "../i18n/gameSections";
 import type { Achievement } from "../bindings/Achievement";
 import type { Achievements } from "../bindings/Achievements";
 import type { GameActivity } from "../bindings/GameActivity";
+import type { GameCopy } from "../bindings/GameCopy";
+import type { GameLink } from "../bindings/GameLink";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { ListField } from "../bindings/ListField";
 import type { TimeToBeat } from "../bindings/TimeToBeat";
@@ -187,4 +189,48 @@ export function linkKind(name: string, url: string): LinkKind {
   if (/support|help/.test(text)) return "support";
   if (/community|discussion|forum|guide|reddit|discord/.test(text)) return "community";
   return "web";
+}
+
+/** The links of another store copy of a combined game, under that copy's name. */
+export interface CopyLinks {
+  label: string;
+  links: GameLink[];
+}
+
+const urlKey = (url: string) =>
+  url
+    .trim()
+    .replace(/^https?:\/\/(www\.)?/i, "")
+    .replace(/\/$/, "")
+    .toLowerCase();
+const sameUrl = (a: string, b: string) => urlKey(a) === urlKey(b);
+
+/**
+ * A combined game's links: those of the first copy (and the user's and metadata's own) as
+ * `main`, the ones only another copy brings grouped under that copy's name. A link the first
+ * copy has too stays in `main`.
+ */
+export function splitCopyLinks(
+  links: readonly GameLink[],
+  copies: readonly GameCopy[],
+  label: (copy: GameCopy) => string,
+): { main: GameLink[]; others: CopyLinks[] } {
+  const [first, ...rest] = copies;
+  if (!first || rest.length === 0) return { main: [...links], others: [] };
+  const claimed = new Set<string>();
+  const others: CopyLinks[] = [];
+  for (const copy of rest) {
+    const own = (copy.links ?? []).filter(
+      (link) =>
+        !(first.links ?? []).some((l) => sameUrl(l.url, link.url)) &&
+        !others.some((o) => o.links.some((l) => sameUrl(l.url, link.url))),
+    );
+    // Only links the game still shows (the user may have hidden some).
+    const shown = links.filter((link) => own.some((l) => sameUrl(l.url, link.url)));
+    if (shown.length > 0) {
+      others.push({ label: label(copy), links: shown });
+      for (const link of shown) claimed.add(link.url);
+    }
+  }
+  return { main: links.filter((link) => !claimed.has(link.url)), others };
 }

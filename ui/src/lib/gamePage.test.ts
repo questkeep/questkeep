@@ -6,6 +6,7 @@ import {
   chipsThatFit,
   linksThatFit,
   rarestUnlocked,
+  splitCopyLinks,
   ttbBar,
 } from "./gamePage";
 
@@ -114,5 +115,43 @@ describe("chipsThatFit", () => {
   it("gives a chip wider than the row a row of its own", () => {
     // [150] [40, 40] [40]: three rows; [150] [40, more] fits.
     expect(chipsThatFit([150, 40, 40, 40], 100, 20, 5, 2)).toBe(2);
+  });
+});
+
+const link = (name: string, url: string) => ({ name, url });
+const copy = (source: string, links: { name: string; url: string }[]) => ({
+  id: source,
+  source,
+  sourceGameId: null,
+  installed: false,
+  playtimeSeconds: 0,
+  lastPlayed: null,
+  links,
+});
+const label = (c: { source: string }) => c.source;
+
+describe("splitCopyLinks", () => {
+  const steam = link("Store page", "https://store.steampowered.com/app/1");
+  const xbox = link("Store page", "https://www.xbox.com/games/a");
+  const mine = link("Mods", "https://mods.example");
+  const all = [mine, steam, xbox];
+
+  it("keeps the first copy's links and the user's own, and groups the rest by copy", () => {
+    const split = splitCopyLinks(all, [copy("steam", [steam]), copy("xbox", [xbox])], label);
+    expect(split.main).toEqual([mine, steam]);
+    expect(split.others).toEqual([{ label: "xbox", links: [xbox] }]);
+  });
+
+  it("leaves a link both copies have in the main row", () => {
+    const split = splitCopyLinks(all, [copy("steam", [steam, xbox]), copy("xbox", [xbox])], label);
+    expect(split.main).toEqual(all);
+    expect(split.others).toEqual([]);
+  });
+
+  it("does nothing for a game of one copy", () => {
+    expect(splitCopyLinks(all, [copy("steam", [steam])], label)).toEqual({
+      main: all,
+      others: [],
+    });
   });
 });

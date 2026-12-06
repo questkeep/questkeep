@@ -11,10 +11,10 @@ import Wrench from "lucide-solid/icons/wrench";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { GameLink } from "../bindings/GameLink";
-import { linkKind, linksThatFit, type LinkKind } from "../lib/gamePage";
+import { linkKind, linksThatFit, type CopyLinks, type LinkKind } from "../lib/gamePage";
 import { createLinkIcons } from "../lib/linkIcons";
 import { openLink } from "./settings/openLink";
-import { Menu } from "./Menu";
+import { Menu, type MenuEntry } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 
 const ICONS: Record<LinkKind, (props: { class?: string }) => JSX.Element> = {
@@ -68,13 +68,17 @@ const MIN_NAMED = 3;
 
 /**
  * The game's links on one row, with their names when at least a few fit, else as icons (the
- * name is the tooltip and label). Links that don't fit collapse into "+N more" (a menu).
+ * name is the tooltip and label). Links that don't fit collapse into "+N more" (a menu). A
+ * combined game's links that only another store copy brings are in that menu too (button "More
+ * links"), under the copy's name.
  */
-export function GameLinks(props: { links: GameLink[] }) {
+export function GameLinks(props: { links: GameLink[]; others?: CopyLinks[] }) {
+  const others = () => props.others ?? [];
+  const allUrls = () => [...props.links, ...others().flatMap((o) => o.links)].map((l) => l.url);
   const [visible, setVisible] = createSignal(Number.POSITIVE_INFINITY);
   const [labels, setLabels] = createSignal(false);
   const [menu, setMenu] = createSignal<PopoverAnchor | null>(null);
-  const favicons = createLinkIcons(() => props.links.map((link) => link.url));
+  const favicons = createLinkIcons(allUrls);
   let row: HTMLDivElement | undefined;
   let measure: HTMLDivElement | undefined;
   let more: HTMLButtonElement | undefined;
@@ -88,13 +92,14 @@ export function GameLinks(props: { links: GameLink[] }) {
     const moreItem = copy.querySelector<HTMLElement>("[data-more]");
     const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
     const moreWidth = moreItem?.offsetWidth ?? 0;
-    const named = linksThatFit(widths("[data-named]"), row.clientWidth, moreWidth, gap);
+    // With other copies' links the button is always there, so its room is always kept.
+    const room = others().length > 0 ? row.clientWidth - moreWidth - gap : row.clientWidth;
+    const reserve = others().length > 0 ? 0 : moreWidth;
+    const named = linksThatFit(widths("[data-named]"), room, reserve, gap);
     // Names unless too few would fit; icons alone tell links of one kind apart poorly.
     const withNames = named >= Math.min(MIN_NAMED, props.links.length);
     setLabels(withNames);
-    setVisible(
-      withNames ? named : linksThatFit(widths("[data-icon]"), row.clientWidth, moreWidth, gap),
-    );
+    setVisible(withNames ? named : linksThatFit(widths("[data-icon]"), room, reserve, gap));
   }
 
   onMount(() => {
@@ -106,13 +111,29 @@ export function GameLinks(props: { links: GameLink[] }) {
     if (measure) observer.observe(measure);
     onCleanup(() => observer.disconnect());
   });
-  createEffect(on(() => props.links, fit, { defer: true }));
+  createEffect(on(() => [props.links, props.others], fit, { defer: true }));
+
+  const menuEntry = (link: GameLink): MenuEntry => ({
+    label: link.name,
+    icon: () => <LinkIcon link={link} favicon={favicons().get(link.url)} />,
+    onSelect: () => void openLink(link.url),
+  });
+  const menuEntries = (): MenuEntry[] => {
+    const entries = hidden().map(menuEntry);
+    for (const group of others()) {
+      if (entries.length > 0) entries.push({ kind: "separator" });
+      entries.push({ kind: "heading", label: group.label }, ...group.links.map(menuEntry));
+    }
+    return entries;
+  };
+  const moreLabel = () =>
+    others().length > 0 ? tr("moreLinksLabel") : tr("moreLinks", { count: hidden().length });
 
   const shown = () => props.links.slice(0, visible());
   const hidden = () => props.links.slice(visible());
 
   return (
-    <Show when={props.links.length > 0}>
+    <Show when={props.links.length > 0 || others().length > 0}>
       <div class="game-links-wrap">
         <div
           ref={(el) => (row = el)}
@@ -139,7 +160,7 @@ export function GameLinks(props: { links: GameLink[] }) {
               </a>
             )}
           </For>
-          <Show when={hidden().length > 0}>
+          <Show when={hidden().length > 0 || others().length > 0}>
             <button
               ref={(el) => (more = el)}
               type="button"
@@ -151,7 +172,7 @@ export function GameLinks(props: { links: GameLink[] }) {
                 setMenu(menu() || !rect ? null : { rect, align: "end" });
               }}
             >
-              {tr("moreLinks", { count: hidden().length })}
+              {moreLabel()}
             </button>
           </Show>
         </div>
@@ -172,7 +193,9 @@ export function GameLinks(props: { links: GameLink[] }) {
             )}
           </For>
           <span class="game-link game-link--more" data-more>
-            {tr("moreLinks", { count: props.links.length })}
+            {others().length > 0
+              ? tr("moreLinksLabel")
+              : tr("moreLinks", { count: props.links.length })}
           </span>
         </div>
       </div>
@@ -186,11 +209,7 @@ export function GameLinks(props: { links: GameLink[] }) {
               setMenu(null);
               if (returnFocus) more?.focus();
             }}
-            entries={hidden().map((link) => ({
-              label: link.name,
-              icon: () => <LinkIcon link={link} favicon={favicons().get(link.url)} />,
-              onSelect: () => void openLink(link.url),
-            }))}
+            entries={menuEntries()}
           />
         )}
       </Show>

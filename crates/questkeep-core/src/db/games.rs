@@ -11,10 +11,11 @@ use super::metadata::Details;
 use super::text_match;
 use crate::error::{CoreError, Result};
 use crate::model::{
-    CopyFacts, FilterGroup, FilterNode, Game, GameCopy, GameKind, GameQuery, GameUpdate,
-    HiddenFilter, ImportedGame, KindFilter, ListField, ListFilter, ListMode, MatchMode,
-    MetadataField, NO_CATEGORY, NO_VALUE, PlayAction, PlayedFilter, RangeField, RangeFilter,
-    ScanSummary, SortField, TextField, TextFilter, TextOp, TriState, copy_qualifiers, sorting_name,
+    CopyFacts, FilterGroup, FilterNode, Game, GameCopy, GameKind, GameLink, GameMetadata,
+    GameQuery, GameUpdate, HiddenFilter, ImportedGame, KindFilter, ListField, ListFilter, ListMode,
+    MatchMode, MetadataField, NO_CATEGORY, NO_VALUE, PlayAction, PlayedFilter, RangeField,
+    RangeFilter, ScanSummary, SortField, TextField, TextFilter, TextOp, TriState, copy_qualifiers,
+    sorting_name, url_key,
 };
 
 pub(super) const COLUMNS: &str = "id, name, sorting_name, source, source_game_id, installed, install_dir, \
@@ -485,6 +486,7 @@ fn own_copy(game: &Game) -> GameCopy {
         playtime_seconds: game.playtime_seconds,
         last_played: game.last_played,
         qualifier: None,
+        links: Vec::new(),
     }
 }
 
@@ -523,18 +525,45 @@ pub(super) fn attach_copies(conn: &rusqlite::Connection, games: &mut [Game]) -> 
             playtime_seconds: u64::try_from(playtime).unwrap_or_default(),
             last_played,
             qualifier: None,
+            links: Vec::new(),
         };
         by_entry.entry(entry).or_default().push((copy, name, dir));
     }
     if by_entry.is_empty() {
         return Ok(());
     }
+    let mut links = copy_links(conn)?;
     for game in games {
-        if let Some(copies) = by_entry.remove(&game.id.to_string()) {
+        if let Some(mut copies) = by_entry.remove(&game.id.to_string()) {
+            for (copy, _, _) in &mut copies {
+                copy.links = links.remove(&copy.id.to_string()).unwrap_or_default();
+            }
             game.copies = with_qualifiers(copies);
         }
     }
     Ok(())
+}
+
+/// The links each combined copy's own metadata brings (not the user's own links), by game id.
+fn copy_links(conn: &rusqlite::Connection) -> Result<HashMap<String, Vec<GameLink>>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT s.game_id, s.data FROM metadata_sources s JOIN games g ON g.id = s.game_id          WHERE s.data IS NOT NULL AND s.source <> 'user'          AND (g.merged_into IS NOT NULL OR g.id IN (SELECT merged_into FROM games               WHERE merged_into IS NOT NULL))",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out: HashMap<String, Vec<GameLink>> = HashMap::new();
+    for row in rows {
+        let (id, json) = row?;
+        let Ok(data) = serde_json::from_str::<GameMetadata>(&json) else {
+            continue;
+        };
+        let list = out.entry(id).or_default();
+        for link in data.links {
+            if !list.iter().any(|l| url_key(&l.url) == url_key(&link.url)) {
+                list.push(link);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// An entry's copies with the qualifiers that tell copies of the same store apart.

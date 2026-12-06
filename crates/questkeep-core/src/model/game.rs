@@ -236,6 +236,11 @@ pub struct GameCopy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub qualifier: Option<String>,
+    /// The links this copy's own metadata brings (its store's pages), for telling the links of
+    /// a combined game apart. Only filled for copies of a combined entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<GameLink>>", optional)]
+    pub links: Vec<GameLink>,
 }
 
 /// Input for adding a game by hand.

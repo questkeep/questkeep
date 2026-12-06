@@ -713,6 +713,55 @@ mod tests {
     }
 
     #[test]
+    fn combined_copies_carry_their_own_links() {
+        let (db, steam) = db_with("Hades", "steam");
+        let xbox = db
+            .insert_game(
+                &NewGameRecord {
+                    name: "Hades".into(),
+                    source: "xbox".into(),
+                    source_game_id: Some("x".into()),
+                    ..NewGameRecord::default()
+                },
+                Utc::now(),
+            )
+            .unwrap()
+            .id;
+        let with = |name: &str, url: &str| GameMetadata {
+            links: vec![GameLink::new(name, url)],
+            ..GameMetadata::default()
+        };
+        db.set_source_metadata(
+            steam,
+            "steam",
+            Some(&with("Steam", "https://store.steampowered.com/app/1")),
+            Utc::now(),
+        )
+        .unwrap();
+        db.set_source_metadata(
+            xbox,
+            "xbox",
+            Some(&with("Xbox", "https://xbox.com/games/hades")),
+            Utc::now(),
+        )
+        .unwrap();
+        db.combine_games(steam, &[xbox]).unwrap();
+        db.resolve_entry(steam, &MetadataPriority::default(), &sources())
+            .unwrap();
+        let game = db.get_entry(steam).unwrap();
+        assert_eq!(game.links.len(), 2, "the entry still has every link");
+        let links = |source: &str| {
+            game.copies
+                .iter()
+                .find(|c| c.source == source)
+                .map(|c| c.links.iter().map(|l| l.name.clone()).collect::<Vec<_>>())
+                .unwrap()
+        };
+        assert_eq!(links("steam"), ["Steam"]);
+        assert_eq!(links("xbox"), ["Xbox"]);
+    }
+
+    #[test]
     fn stores_sources_and_shows_the_winning_values() {
         let (db, id) = db_with("Hades", "steam");
         let steam = GameMetadata {

@@ -316,6 +316,7 @@ mod tests {
             playtime_seconds: 0,
             last_played: None,
             qualifier: None,
+            links: Vec::new(),
         }
     }
 

@@ -55,7 +55,7 @@ import {
   updateGame,
 } from "../lib/actions";
 import { copiesOf, copyLabel, launcherPageCopies, playCopy } from "../lib/copies";
-import { chipsThatFit } from "../lib/gamePage";
+import { chipsThatFit, splitCopyLinks } from "../lib/gamePage";
 import { type ActionWidths, planActionRow } from "../lib/actionRow";
 import { cssColorLuminance, haloOn, logoLegibility } from "../lib/logoContrast";
 import { logoFrame as measureLogo } from "../lib/logoFrame";
@@ -355,6 +355,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
 
   const running = () => store.isRunning(props.game.id);
   const copies = () => copiesOf(props.game);
+  const linkSplit = () => splitCopyLinks(props.game.links, copies(), label);
   const combined = () => copies().length > 1;
   // Uninstall acts on the copy Play starts.
   const uninstallCopy = () => {
@@ -1098,7 +1099,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
           </div>
         </div>
 
-        <GameLinks links={props.game.links} />
+        <GameLinks links={linkSplit().main} others={linkSplit().others} />
 
         <Show when={error()}>
           <p class="error-text details__error" role="alert">

@@ -473,6 +473,7 @@ mod tests {
                 playtime_seconds: 60,
                 last_played: None,
                 qualifier: None,
+                links: Vec::new(),
             }],
             metadata_updated_at: None,
             extra: json!({}),
@@ -585,6 +586,7 @@ mod tests {
             playtime_seconds: 0,
             last_played: None,
             qualifier: None,
+            links: Vec::new(),
         });
         let changes = diff(&snap(&a), &snap(&b));
         // With two copies, which one plays first shows too.
