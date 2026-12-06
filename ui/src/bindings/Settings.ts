@@ -7,6 +7,7 @@ import type { GroupMerge } from "./GroupMerge";
 import type { LauncherClosePolicy } from "./LauncherClosePolicy";
 import type { MetadataPriority } from "./MetadataPriority";
 import type { PriceSite } from "./PriceSite";
+import type { SidebarPage } from "./SidebarPage";
 import type { SortPrefixes } from "./SortPrefixes";
 import type { StartPageSettings } from "./StartPageSettings";
 import type { StartupPage } from "./StartupPage";
@@ -179,4 +180,9 @@ activity: ActivitySettings,
 /**
  * The title bar's "Add game" menu.
  */
-titleBar: TitleBarSettings, };
+titleBar: TitleBarSettings, 
+/**
+ * Where the sidebar's pages (Home, Statistics, pages of plugins) sit; a page without an
+ * entry is in the main section, in its default order.
+ */
+sidebarPages: Array<SidebarPage>, };

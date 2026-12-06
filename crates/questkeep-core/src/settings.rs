@@ -112,6 +112,27 @@ pub struct Settings {
     pub activity: crate::activity::ActivitySettings,
     /// The title bar's "Add game" menu.
     pub title_bar: TitleBarSettings,
+    /// Where the sidebar's pages (Home, Statistics, pages of plugins) sit; a page without an
+    /// entry is in the main section, in its default order.
+    pub sidebar_pages: Vec<SidebarPage>,
+}
+
+/// Where one page of the sidebar is shown (Settings → Edit views).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SidebarPage {
+    /// `home`, `statistics` or the key of a plugin's page.
+    pub key: String,
+    /// The section the page is in: `main` (the section without a title above the others) or a
+    /// view section's id. A section that is gone counts as `main`.
+    pub section: String,
+    /// The view the page follows in its section; `None` puts it before the section's views.
+    /// Pages after the same view keep the order of this list.
+    pub after: Option<String>,
+    /// The name the user gave the page in the sidebar; `None` shows its own title.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// The title bar's "Add game" menu.
@@ -416,6 +437,7 @@ impl Default for Settings {
             start_page: StartPageSettings::default(),
             moved_store_notices: Vec::new(),
             title_bar: TitleBarSettings::default(),
+            sidebar_pages: Vec::new(),
             activity: crate::activity::ActivitySettings::default(),
         }
     }
@@ -799,6 +821,12 @@ mod tests {
             title_bar: TitleBarSettings {
                 quick_access: vec!["activate:steam/redeem".into(), "add:manual".into()],
             },
+            sidebar_pages: vec![SidebarPage {
+                key: "statistics".into(),
+                section: "other".into(),
+                after: Some("hidden".into()),
+                name: Some("Numbers".into()),
+            }],
         };
         store.save(&custom).unwrap();
         let raw = std::fs::read_to_string(&path).unwrap();

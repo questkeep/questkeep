@@ -374,7 +374,7 @@ api.ui.addMenuItems("game", ({ game }) => [
 ]);
 ```
 
-**Pages** (listed in the sidebar under "Plugins") and **dialogs**
+**Pages** (listed in the sidebar's main section; users can move them in Edit views) and **dialogs**
 
 ```js
 const page = api.ui.addPage({

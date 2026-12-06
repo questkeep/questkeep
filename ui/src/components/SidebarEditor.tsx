@@ -6,6 +6,8 @@ import type { LibraryView } from "../bindings/LibraryView";
 import type { ViewSection } from "../bindings/ViewSection";
 import { translator } from "../i18n";
 import { librarySidebar } from "../i18n/librarySidebar";
+import { knownPages, sidebarSections } from "../lib/sidebarKnown";
+import { isPageId, MAIN_SECTION, pageKeyOf } from "../lib/sidebarPages";
 import { store } from "../lib/store";
 import {
   applyDrop,
@@ -18,6 +20,7 @@ import {
 } from "../lib/views";
 import { IconPicker } from "./IconPicker";
 import type { PopoverAnchor } from "./Popover";
+import { SidebarPageIcon } from "./SidebarPageIcon";
 import { ViewIcon } from "./ViewIcon";
 
 const tr = translator(librarySidebar);
@@ -66,6 +69,12 @@ function NameInput(props: {
   );
 }
 
+/** Puts the keyboard focus on a row's name (a field's text is selected). */
+function select(el: HTMLElement | undefined) {
+  el?.focus();
+  if (el instanceof HTMLInputElement) el.select();
+}
+
 /**
  * The sidebar in edit mode: drag the handles (or press Alt+Up/Down) to reorder views and
  * sections, rename in place, change icons, delete, add sections. Every change is saved at once.
@@ -77,16 +86,18 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
   const [iconFor, setIconFor] = createSignal<{ view: LibraryView; anchor: PopoverAnchor } | null>(
     null,
   );
-  const nameInputs = new Map<string, HTMLInputElement>();
+  // What takes the focus after a keyboard move: a name field, or the label of a page.
+  const nameInputs = new Map<string, HTMLElement>();
+  // The sidebar as shown: the main section, then the views' sections, pages placed in them.
+  const sections = sidebarSections;
+
   let list: HTMLDivElement | undefined;
   let focusAfterLoad: string | null = null;
 
   onMount(() => {
     const id = props.renameId;
     queueMicrotask(() => {
-      const input = id ? nameInputs.get(id) : undefined;
-      input?.focus();
-      input?.select();
+      select(id ? nameInputs.get(id) : undefined);
     });
   });
 
@@ -114,16 +125,21 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
   function onPointerMove(event: PointerEvent) {
     const item = dragged();
     if (!item) return;
-    const sections = store.sections();
-    setDrop(
-      dropTargetAt(
-        rows(),
-        sections.map((s) => s.id),
-        Object.fromEntries(sections.map((s) => [s.id, s.views.length])),
-        item.kind,
-        event.clientY,
-      ),
+    const all = sections();
+    const target = dropTargetAt(
+      rows(),
+      all.map((s) => s.id),
+      Object.fromEntries(all.map((s) => [s.id, s.views.length])),
+      item.kind,
+      event.clientY,
     );
+    // The main section stays first and holds pages only.
+    if (target?.kind === "section" && target.index < 1) setDrop({ kind: "section", index: 1 });
+    else if (target?.kind === "view" && target.sectionId === MAIN_SECTION && !isPageId(item.id)) {
+      setDrop(null);
+    } else {
+      setDrop(target);
+    }
   }
 
   function onPointerUp() {
@@ -132,7 +148,9 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
     const target = drop();
     setDragged(null);
     setDrop(null);
-    if (item && target) void store.arrangeViews(applyDrop(store.sections(), item, target));
+    if (item && target) {
+      void store.arrangeSidebar(applyDrop(sections(), item, target), knownPages());
+    }
   }
 
   onCleanup(() => {
@@ -145,12 +163,12 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
     if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     event.preventDefault();
     const direction = event.key === "ArrowUp" ? -1 : 1;
-    const sections = store.sections();
+    const all = sections();
     const next =
       item.kind === "view"
-        ? nudgeView(sections, item.id, direction)
-        : nudgeSection(sections, item.id, direction);
-    void store.arrangeViews(next).then(() => nameInputs.get(item.id)?.focus());
+        ? nudgeView(all, item.id, direction)
+        : nudgeSection(all, item.id, direction);
+    void store.arrangeSidebar(next, knownPages()).then(() => select(nameInputs.get(item.id)));
   }
 
   const showsLine = (target: DropTarget) => {
@@ -172,9 +190,7 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
     if (id) {
       focusAfterLoad = id;
       queueMicrotask(() => {
-        const input = focusAfterLoad ? nameInputs.get(focusAfterLoad) : undefined;
-        input?.focus();
-        input?.select();
+        select(focusAfterLoad ? nameInputs.get(focusAfterLoad) : undefined);
         focusAfterLoad = null;
       });
     }
@@ -210,7 +226,7 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
         </button>
       </div>
       <div class="sidebar-editor__list" ref={(el) => (list = el)}>
-        <For each={store.sections()}>
+        <For each={sections()}>
           {(section, sectionIndex) => (
             <>
               <Show when={showsLine({ kind: "section", index: sectionIndex() })}>
@@ -225,26 +241,35 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
                 data-index={sectionIndex()}
                 onKeyDown={(event) => onRowKeyDown(event, { kind: "section", id: section.id })}
               >
-                {handle(tr("move", { name: shownName(section) }), () => ({
-                  kind: "section",
-                  id: section.id,
-                }))}
-                <NameInput
-                  value={shownName(section)}
-                  label={tr("sectionName")}
-                  class="edit-row__name--section"
-                  ref={(el) => nameInputs.set(section.id, el)}
-                  onSave={(name) => void store.renameSection(section.id, name)}
-                />
-                <button
-                  type="button"
-                  class="icon-btn icon-btn--small edit-row__delete"
-                  aria-label={tr("deleteSectionLabel", { name: shownName(section) })}
-                  data-tooltip={tr("deleteSection")}
-                  onClick={() => deleteSection(section)}
+                <Show
+                  when={section.id !== MAIN_SECTION}
+                  fallback={
+                    <span class="edit-row__name edit-row__name--section edit-row__name--fixed">
+                      {tr("mainSection")}
+                    </span>
+                  }
                 >
-                  <Trash class="icon" aria-hidden="true" />
-                </button>
+                  {handle(tr("move", { name: shownName(section) }), () => ({
+                    kind: "section",
+                    id: section.id,
+                  }))}
+                  <NameInput
+                    value={shownName(section)}
+                    label={tr("sectionName")}
+                    class="edit-row__name--section"
+                    ref={(el) => nameInputs.set(section.id, el)}
+                    onSave={(name) => void store.renameSection(section.id, name)}
+                  />
+                  <button
+                    type="button"
+                    class="icon-btn icon-btn--small edit-row__delete"
+                    aria-label={tr("deleteSectionLabel", { name: shownName(section) })}
+                    data-tooltip={tr("deleteSection")}
+                    onClick={() => deleteSection(section)}
+                  >
+                    <Trash class="icon" aria-hidden="true" />
+                  </button>
+                </Show>
               </div>
               <Show when={confirmSection() === section.id}>
                 <div class="edit-row__confirm" role="alert">
@@ -290,33 +315,52 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
                         kind: "view",
                         id: view.id,
                       }))}
-                      <button
-                        type="button"
-                        class="icon-btn icon-btn--small"
-                        aria-label={tr("changeIconOf", { name: shownName(view) })}
-                        data-tooltip={tr("changeIcon")}
-                        onClick={(event) => {
-                          const rect = event.currentTarget.getBoundingClientRect();
-                          setIconFor({ view, anchor: { rect, align: "start" } });
-                        }}
+                      <Show
+                        when={!isPageId(view.id)}
+                        fallback={
+                          <>
+                            <span class="icon-btn icon-btn--small edit-row__page-icon">
+                              <SidebarPageIcon pageKey={pageKeyOf(view.id)} />
+                            </span>
+                            <NameInput
+                              value={view.name}
+                              label={tr("pageName")}
+                              ref={(el) => nameInputs.set(view.id, el)}
+                              onSave={(name) =>
+                                void store.renamePage(pageKeyOf(view.id), name, knownPages())
+                              }
+                            />
+                          </>
+                        }
                       >
-                        <ViewIcon name={view.icon} />
-                      </button>
-                      <NameInput
-                        value={shownName(view)}
-                        label={tr("viewName")}
-                        ref={(el) => nameInputs.set(view.id, el)}
-                        onSave={(name) => void store.renameView(view.id, name)}
-                      />
-                      <button
-                        type="button"
-                        class="icon-btn icon-btn--small edit-row__delete"
-                        aria-label={tr("deleteViewLabel", { name: shownName(view) })}
-                        data-tooltip={tr("deleteView")}
-                        onClick={() => void store.deleteView(view.id)}
-                      >
-                        <Trash class="icon" aria-hidden="true" />
-                      </button>
+                        <button
+                          type="button"
+                          class="icon-btn icon-btn--small"
+                          aria-label={tr("changeIconOf", { name: shownName(view) })}
+                          data-tooltip={tr("changeIcon")}
+                          onClick={(event) => {
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setIconFor({ view, anchor: { rect, align: "start" } });
+                          }}
+                        >
+                          <ViewIcon name={view.icon} />
+                        </button>
+                        <NameInput
+                          value={shownName(view)}
+                          label={tr("viewName")}
+                          ref={(el) => nameInputs.set(view.id, el)}
+                          onSave={(name) => void store.renameView(view.id, name)}
+                        />
+                        <button
+                          type="button"
+                          class="icon-btn icon-btn--small edit-row__delete"
+                          aria-label={tr("deleteViewLabel", { name: shownName(view) })}
+                          data-tooltip={tr("deleteView")}
+                          onClick={() => void store.deleteView(view.id)}
+                        >
+                          <Trash class="icon" aria-hidden="true" />
+                        </button>
+                      </Show>
                     </div>
                   </>
                 )}
@@ -331,12 +375,14 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
                 <div class="edit-row__drop" />
               </Show>
               <Show when={section.views.length === 0}>
-                <p class="edit-row__empty">{tr("dragViewsHere")}</p>
+                <p class="edit-row__empty">
+                  {section.id === MAIN_SECTION ? tr("dragPagesHere") : tr("dragViewsHere")}
+                </p>
               </Show>
             </>
           )}
         </For>
-        <Show when={showsLine({ kind: "section", index: store.sections().length })}>
+        <Show when={showsLine({ kind: "section", index: sections().length })}>
           <div class="edit-row__drop" />
         </Show>
         <button type="button" class="sidebar-editor__add" onClick={() => void addSection()}>

@@ -31,6 +31,9 @@ const en = {
   viewName: "View name",
   deleteViewLabel: "Delete view {name}",
   dragViewsHere: "Drag views here",
+  mainSection: "Main section (no title)",
+  dragPagesHere: "Drag pages here",
+  pageName: "Page name",
   newSection: "New section",
 };
 
@@ -69,6 +72,9 @@ export const librarySidebar: Translations<typeof en> = {
     viewName: "Ansichtsname",
     deleteViewLabel: "Ansicht {name} löschen",
     dragViewsHere: "Ansichten hierher ziehen",
+    mainSection: "Hauptbereich (ohne Titel)",
+    dragPagesHere: "Seiten hierher ziehen",
+    pageName: "Seitenname",
     newSection: "Neuer Abschnitt",
   },
   fr: {
@@ -105,6 +111,9 @@ export const librarySidebar: Translations<typeof en> = {
     viewName: "Nom de la vue",
     deleteViewLabel: "Supprimer la vue {name}",
     dragViewsHere: "Faites glisser des vues ici",
+    mainSection: "Section principale (sans titre)",
+    dragPagesHere: "Faites glisser des pages ici",
+    pageName: "Nom de la page",
     newSection: "Nouvelle section",
   },
   it: {
@@ -141,6 +150,9 @@ export const librarySidebar: Translations<typeof en> = {
     viewName: "Nome della vista",
     deleteViewLabel: "Elimina la vista {name}",
     dragViewsHere: "Trascina qui le viste",
+    mainSection: "Sezione principale (senza titolo)",
+    dragPagesHere: "Trascina qui le pagine",
+    pageName: "Nome della pagina",
     newSection: "Nuova sezione",
   },
   es: {
@@ -177,6 +189,9 @@ export const librarySidebar: Translations<typeof en> = {
     viewName: "Nombre de la vista",
     deleteViewLabel: "Eliminar la vista {name}",
     dragViewsHere: "Arrastra vistas aquí",
+    mainSection: "Sección principal (sin título)",
+    dragPagesHere: "Arrastra páginas aquí",
+    pageName: "Nombre de la página",
     newSection: "Nueva sección",
   },
   pt: {
@@ -213,6 +228,9 @@ export const librarySidebar: Translations<typeof en> = {
     viewName: "Nome da visualização",
     deleteViewLabel: "Excluir a visualização {name}",
     dragViewsHere: "Arraste visualizações para cá",
+    mainSection: "Seção principal (sem título)",
+    dragPagesHere: "Arraste páginas para cá",
+    pageName: "Nome da página",
     newSection: "Nova seção",
   },
 };

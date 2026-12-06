@@ -1,29 +1,26 @@
 import Compass from "lucide-solid/icons/compass";
 import Copy from "lucide-solid/icons/copy";
-import ChartColumn from "lucide-solid/icons/chart-column";
-import House from "lucide-solid/icons/house";
 import Pencil from "lucide-solid/icons/pencil";
 import PencilLine from "lucide-solid/icons/pencil-line";
-import Puzzle from "lucide-solid/icons/puzzle";
 import Shapes from "lucide-solid/icons/shapes";
 import Trash from "lucide-solid/icons/trash";
 import { createSignal, For, Show } from "solid-js";
 import type { LibraryView } from "../bindings/LibraryView";
 import { translator } from "../i18n";
-import { extensions } from "../i18n/extensions";
 import { librarySidebar } from "../i18n/librarySidebar";
-import { pages } from "../lib/extensions/registry";
+import { isPluginPage } from "../lib/extensions/registry";
+import { sidebarSections } from "../lib/sidebarKnown";
+import { isPageId, MAIN_SECTION, pageKeyOf } from "../lib/sidebarPages";
 import { store } from "../lib/store";
-import { ExtensionIcon } from "./ExtensionIcon";
 import { IconPicker } from "./IconPicker";
 import { Menu, type MenuEntry } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 import { SidebarEditor } from "./SidebarEditor";
+import { SidebarPageIcon } from "./SidebarPageIcon";
 import { ViewIcon } from "./ViewIcon";
 import { shownName } from "../lib/views";
 
 const tr = translator(librarySidebar);
-const trExtensions = translator(extensions);
 
 const menuLabel = (view: LibraryView | null | undefined) =>
   view ? tr("menuOptions", { name: shownName(view) }) : tr("views");
@@ -42,6 +39,31 @@ function contextAnchor(event: MouseEvent, element: HTMLElement): PopoverAnchor {
     return { rect: element.getBoundingClientRect(), align: "start" };
   }
   return { x: event.clientX, y: event.clientY };
+}
+
+/** Opens the page a sidebar entry stands for. */
+function go(key: string) {
+  if (key === "home") store.showHome();
+  else if (key === "statistics") store.showStatistics();
+  else if (isPluginPage(key)) store.showPluginPage(key);
+}
+
+function PageItem(props: { pageKey: string; name: string }) {
+  const active = () => store.page() === props.pageKey;
+  return (
+    <li>
+      <button
+        type="button"
+        class="nav-item nav-item--icon view-item"
+        classList={{ "nav-item--active": active() }}
+        aria-current={active() ? "page" : undefined}
+        onClick={() => go(props.pageKey)}
+      >
+        <SidebarPageIcon pageKey={props.pageKey} />
+        <span class="nav-item__text">{props.name}</span>
+      </button>
+    </li>
+  );
 }
 
 /**
@@ -99,6 +121,37 @@ export function Sidebar() {
     ];
   }
 
+  function ViewItem(props: { view: LibraryView }) {
+    const view = () => props.view;
+    const active = () => store.page() === "library" && store.activeViewId() === view().id;
+    return (
+      <li>
+        <button
+          type="button"
+          class="nav-item nav-item--icon view-item"
+          classList={{ "nav-item--active": active() }}
+          aria-current={active() ? "page" : undefined}
+          onClick={() => store.selectView(view().id)}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const element = event.currentTarget;
+            setMenu({ anchor: contextAnchor(event, element), view: view(), origin: element });
+          }}
+        >
+          <ViewIcon name={view().icon} />
+          <span class="nav-item__text">{shownName(view())}</span>
+          <Show when={store.hasDraft(view().id)}>
+            <span class="view-item__unsaved" data-tooltip={tr("unsavedChanges")}>
+              <span class="visually-hidden">{tr("unsavedHidden")}</span>
+            </span>
+          </Show>
+          <span class="view-item__count">{store.viewCounts()[view().id] ?? ""}</span>
+        </button>
+      </li>
+    );
+  }
+
   return (
     <nav
       class="sidebar"
@@ -117,113 +170,29 @@ export function Sidebar() {
           <SidebarEditor renameId={renaming()} onDone={() => store.setEditingViews(false)} />
         }
       >
-        {/* The start page sits above every view; it is not a view and cannot be edited. */}
-        <Show when={store.showStartPage() || store.showStatisticsPage()}>
-          <ul class="sidebar__list sidebar__home">
-            <Show when={store.showStartPage()}>
-              <li>
-                <button
-                  type="button"
-                  class="nav-item nav-item--icon view-item"
-                  classList={{ "nav-item--active": store.page() === "home" }}
-                  aria-current={store.page() === "home" ? "page" : undefined}
-                  onClick={() => store.showHome()}
-                >
-                  <House class="icon" aria-hidden="true" />
-                  <span class="nav-item__text">{tr("home")}</span>
-                </button>
-              </li>
-            </Show>
-            <Show when={store.showStatisticsPage()}>
-              <li>
-                <button
-                  type="button"
-                  class="nav-item nav-item--icon view-item"
-                  classList={{ "nav-item--active": store.page() === "statistics" }}
-                  aria-current={store.page() === "statistics" ? "page" : undefined}
-                  onClick={() => store.showStatistics()}
-                >
-                  <ChartColumn class="icon" aria-hidden="true" />
-                  <span class="nav-item__text">{tr("statistics")}</span>
-                </button>
-              </li>
-            </Show>
-          </ul>
-        </Show>
-        <For each={store.sections()}>
+        <For each={sidebarSections()}>
           {(section) => (
-            <div class="sidebar__group">
-              <h2 class="sidebar__heading">{shownName(section)}</h2>
-              <ul class="sidebar__list">
-                <For each={section.views}>
-                  {(view) => {
-                    const active = () =>
-                      store.page() === "library" && store.activeViewId() === view.id;
-                    return (
-                      <li>
-                        <button
-                          type="button"
-                          class="nav-item nav-item--icon view-item"
-                          classList={{ "nav-item--active": active() }}
-                          aria-current={active() ? "page" : undefined}
-                          onClick={() => store.selectView(view.id)}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            const element = event.currentTarget;
-                            setMenu({
-                              anchor: contextAnchor(event, element),
-                              view,
-                              origin: element,
-                            });
-                          }}
-                        >
-                          <ViewIcon name={view.icon} />
-                          <span class="nav-item__text">{shownName(view)}</span>
-                          <Show when={store.hasDraft(view.id)}>
-                            <span class="view-item__unsaved" data-tooltip={tr("unsavedChanges")}>
-                              <span class="visually-hidden">{tr("unsavedHidden")}</span>
-                            </span>
-                          </Show>
-                          <span class="view-item__count">{store.viewCounts()[view.id] ?? ""}</span>
-                        </button>
-                      </li>
-                    );
-                  }}
-                </For>
-              </ul>
+            <div
+              class="sidebar__group"
+              classList={{ "sidebar__group--main": section.id === MAIN_SECTION }}
+            >
+              <Show when={section.id !== MAIN_SECTION}>
+                <h2 class="sidebar__heading">{shownName(section)}</h2>
+              </Show>
+              <Show when={section.id !== MAIN_SECTION || section.views.length > 0}>
+                <ul class="sidebar__list">
+                  <For each={section.views}>
+                    {(view) => (
+                      <Show when={isPageId(view.id)} fallback={<ViewItem view={view} />}>
+                        <PageItem pageKey={pageKeyOf(view.id)} name={view.name} />
+                      </Show>
+                    )}
+                  </For>
+                </ul>
+              </Show>
             </div>
           )}
         </For>
-        {/* Pages added by extension plugins. */}
-        <Show when={pages().length > 0}>
-          <div class="sidebar__group sidebar__plugins">
-            <h2 class="sidebar__heading">{trExtensions("plugins")}</h2>
-            <ul class="sidebar__list">
-              <For each={pages()}>
-                {(entry) => (
-                  <li>
-                    <button
-                      type="button"
-                      class="nav-item nav-item--icon view-item"
-                      classList={{ "nav-item--active": store.page() === entry.key }}
-                      aria-current={store.page() === entry.key ? "page" : undefined}
-                      onClick={() => store.showPluginPage(entry.key)}
-                    >
-                      <Show
-                        when={entry.page.icon}
-                        fallback={<Puzzle class="icon" aria-hidden="true" />}
-                      >
-                        {(svg) => <ExtensionIcon svg={svg()} />}
-                      </Show>
-                      <span class="nav-item__text">{entry.page.title}</span>
-                    </button>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </div>
-        </Show>
         {/* Explore: an unsaved view that always opens fresh; stays at the bottom. */}
         <ul class="sidebar__list sidebar__explore">
           <li>

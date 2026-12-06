@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { AccountWarning } from "../bindings/AccountWarning";
+import type { SidebarPage } from "../bindings/SidebarPage";
 import { setLanguage, translator } from "../i18n";
 import { shellNotifications } from "../i18n/shellNotifications";
 import { shellCommon } from "../i18n/shellCommon";
@@ -43,6 +44,7 @@ import { errorMessage } from "./errors";
 import { emitCoreEvent, findPage, isPluginPage, resetRegistry } from "./extensions/registry";
 import { emitScriptRunEvent } from "./scriptRun";
 import { groupGames } from "./grouping";
+import { composeSidebar, splitSidebar, validArrangement, type KnownPage } from "./sidebarPages";
 import { defaultDescending, defaultQuery, mergeSources } from "./query";
 import {
   allViews,
@@ -263,6 +265,7 @@ function createAppStore() {
   const [page, setPage] = createSignal<Page>("library");
   const [showStartPage, setShowStartPage] = createSignal(true);
   const [showStatisticsPage, setShowStatisticsPage] = createSignal(true);
+  const [sidebarPages, setSidebarPages] = createSignal<SidebarPage[]>([]);
   const [startPageSettings, setStartPageSettings] = createSignal<StartPageSettings>({
     background: true,
     statistics: true,
@@ -680,6 +683,38 @@ function createAppStore() {
   }
 
   /**
+   * Stores a new arrangement of the sidebar (views, sections and pages as one list, see
+   * `composeSidebar`). An arrangement the sidebar does not allow is ignored.
+   */
+  async function arrangeSidebar(composed: ViewSection[], known: KnownPage[]) {
+    if (!validArrangement(composed)) return;
+    const split = splitSidebar(composed, sidebarPages(), known);
+    setSidebarPages(split.placements);
+    await arrangeViews(split.sections);
+    const settings = await api.getSettings();
+    await api.saveSettings({ ...settings, sidebarPages: split.placements });
+  }
+
+  /** Gives a sidebar page another name; the page's own title (or an empty name) brings it back. */
+  async function renamePage(key: string, name: string, known: KnownPage[]) {
+    const composed = composeSidebar(sections(), known, sidebarPages());
+    const { placements } = splitSidebar(composed, sidebarPages(), known);
+    const own = known.find((entry) => entry.key === key)?.name;
+    const custom = name.trim() === own ? null : name.trim() || null;
+    const next: SidebarPage[] = [];
+    for (const placement of placements) {
+      next.push(
+        placement.key === key
+          ? { key, section: placement.section, after: placement.after, name: custom }
+          : placement,
+      );
+    }
+    setSidebarPages(next);
+    const settings = await api.getSettings();
+    await api.saveSettings({ ...settings, sidebarPages: next });
+  }
+
+  /**
    * Shows a game's details: in the open view when it contains the game, else in the first view
    * that does. A game no view contains opens in Explore with its filters reset (and is shown
    * over it when even those leave it out, e.g. a hidden game).
@@ -837,6 +872,7 @@ function createAppStore() {
     applyAppearance(settings.appearance);
     setShowStartPage(settings.showStartPage);
     setShowStatisticsPage(settings.showStatistics);
+    setSidebarPages(settings.sidebarPages ?? []);
     if (settings.startPage) setStartPageSettings(settings.startPage);
     setPriceSites(settings.priceSites);
     if (settings.titleBar) setQuickAccess(settings.titleBar.quickAccess);
@@ -1547,6 +1583,7 @@ function createAppStore() {
           void loadUserThemes().catch(() => undefined);
           setShowStartPage(settings.showStartPage);
           setShowStatisticsPage(settings.showStatistics);
+          setSidebarPages(settings.sidebarPages ?? []);
           if (settings.startPage) setStartPageSettings(settings.startPage);
           setPriceSites(settings.priceSites);
           if (settings.titleBar) setQuickAccess(settings.titleBar.quickAccess);
@@ -1888,6 +1925,9 @@ function createAppStore() {
     updateActiveView,
     saveAsNewView,
     arrangeViews,
+    arrangeSidebar,
+    renamePage,
+    sidebarPages,
     renameView: (id: string, name: string) => editViews(() => api.updateView(id, { name })),
     setViewIcon: (id: string, icon: string) => editViews(() => api.updateView(id, { icon })),
     duplicateView: (id: string) => editViews(() => api.duplicateView(id)),

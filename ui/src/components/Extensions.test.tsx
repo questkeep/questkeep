@@ -350,13 +350,12 @@ describe("plugin settings", () => {
 });
 
 describe("plugin pages", () => {
-  it("lists pages in the sidebar under Plugins and opens them", async () => {
+  it("lists pages in the sidebar's main section and opens them", async () => {
     render(() => <Sidebar />);
-    expect(screen.queryByRole("heading", { name: "Plugins" })).toBeNull();
     const api = makeApi();
     api.ui.addPage({ id: "facts", title: "Library facts", icon: ICON, render: () => undefined });
     api.ui.addPage({ id: "plain", title: "No icon", render: () => undefined });
-    expect(screen.getByRole("heading", { name: "Plugins" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Plugins" })).toBeNull();
     const item = screen.getByRole("button", { name: "Library facts" });
     expect(item.querySelector(".ext-icon svg")).not.toBeNull();
     expect(
@@ -368,7 +367,7 @@ describe("plugin pages", () => {
     expect(item).toHaveAttribute("aria-current", "page");
 
     disposePlugin("ext");
-    expect(screen.queryByRole("heading", { name: "Plugins" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Library facts" })).toBeNull();
   });
 
   it("renders the page with its title and cleans up when it goes", () => {

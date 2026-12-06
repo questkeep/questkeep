@@ -116,6 +116,7 @@ const SETTINGS: Settings = {
   startPage: { background: true, statistics: true, recentlyPlayed: true, recentlyAdded: true },
   movedStoreNotices: [],
   titleBar: { quickAccess: ["add:manual"] },
+  sidebarPages: [],
   activity: { libraryMaxMb: 50, systemDays: 30, recordPluginRequests: true },
   detectExternalLaunches: true,
   autoShortcuts: "off",

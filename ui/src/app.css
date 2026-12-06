@@ -3514,6 +3514,22 @@ ul {
   letter-spacing: 0.06em;
   color: var(--qk-color-text-muted);
 }
+.edit-row__name--fixed {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.edit-row__name--fixed:hover {
+  border-color: transparent;
+}
+.edit-row__page-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--qk-color-text-muted);
+}
 .edit-row__delete:hover:not(:disabled) {
   color: var(--qk-color-danger);
 }
@@ -4609,9 +4625,6 @@ ul {
 }
 .store-stats__count b {
   color: var(--qk-color-text);
-}
-.sidebar__home {
-  margin-bottom: var(--qk-space-2);
 }
 
 /* Accounts and updates */
