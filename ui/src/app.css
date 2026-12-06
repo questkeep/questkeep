@@ -4268,13 +4268,21 @@ ul {
 /* Fills the fixed-height dialog; the filters and the game list scroll on their own. */
 .modal__body:has(> .auto-filter) {
   container: auto-filter / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--qk-space-3);
   overflow: hidden;
+}
+/* What follows the editor (the "keep" option) keeps its own row below it. */
+.modal__body > .auto-filter ~ * {
+  flex: none;
 }
 .auto-filter {
   display: grid;
   grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
   gap: var(--qk-space-4);
-  height: 100%;
+  flex: 1;
+  min-height: 0;
 }
 .auto-filter__filters {
   display: flex;
