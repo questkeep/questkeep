@@ -68,9 +68,9 @@ async function toKeys() {
   render(() => <FirstRunDialog />);
   await click("Get started");
   await click("Next");
-  await screen.findByLabelText("IGDB Client ID");
   await screen.findByRole("button", { name: "Browse plugins…" });
   await click("Next");
+  await screen.findByLabelText("IGDB Client ID");
 }
 
 describe("FirstRunDialog", () => {

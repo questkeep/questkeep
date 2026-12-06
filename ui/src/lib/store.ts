@@ -197,10 +197,10 @@ function createAppStore() {
   const [combining, setCombining] = createSignal<readonly string[] | null>(null);
   const [games, setGames] = createSignal<Game[]>([]);
   const [loading, setLoading] = createSignal(false);
-  /** What each view remembers (panel, selection, collapsed groups); Explore's is never saved. */
-  const [viewUi, setViewUi] = createSignal<Readonly<Record<string, ViewUiState>>>({});
   /** A view was just opened and its games are not in yet. */
   const [viewLoading, setViewLoading] = createSignal(false);
+  /** What each view remembers (panel, selection, collapsed groups); Explore's is never saved. */
+  const [viewUi, setViewUi] = createSignal<Readonly<Record<string, ViewUiState>>>({});
   // Before any view is open (tests, startup) the selection lives under this key, never saved.
   const NO_VIEW = "";
   const uiOf = (id: string | null) => viewUi()[id ?? NO_VIEW] ?? DEFAULT_VIEW_UI;
@@ -517,16 +517,16 @@ function createAppStore() {
           return next.size === prev.size ? prev : next;
         });
         setLoading(false);
+        setViewLoading(false);
       });
       void refreshCounts();
     } catch (error) {
-        setViewLoading(false);
       if (seq !== requestSeq) return;
       setLoading(false);
+      setViewLoading(false);
       pushToast("error", errorMessage(error));
     }
   }
-      setViewLoading(false);
 
   function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
     clearTimeout(refreshTimer);
@@ -567,10 +567,10 @@ function createAppStore() {
       setPage("library");
       // Coming back from another page to the open view keeps its keyword filter.
       if (id !== activeViewId()) {
+        setViewLoading(true);
         setKeyword(null);
         setDetailsOpen(false);
         setMulti(new Set<string>());
-        setViewLoading(true);
       }
       setActiveViewId(id);
       setPinnedGame(null);
@@ -728,6 +728,12 @@ function createAppStore() {
       if (!target) resetExplore();
       setActiveViewId(target?.id ?? EXPLORE_ID);
       setPinnedGame(target ? null : game);
+      // A group picked in the group list may not hold the game: show all groups.
+      if (target) {
+        updateUi(target.id, (state) =>
+          Object.keys(state.pickedGroup).length === 0 ? state : { ...state, pickedGroup: {} },
+        );
+      }
       setSelectedId(game.id);
       setDetailsOpen(true);
       setActivityGame(null);
@@ -763,12 +769,6 @@ function createAppStore() {
     });
     void loadStart();
   }
-      // A group picked in the group list may not hold the game: show all groups.
-      if (target) {
-        updateUi(target.id, (state) =>
-          Object.keys(state.pickedGroup).length === 0 ? state : { ...state, pickedGroup: {} },
-        );
-      }
 
   /** Shows an extension's page, if it is registered. */
   function showPluginPage(id: `plugin:${string}`) {
@@ -1709,6 +1709,7 @@ function createAppStore() {
     query,
     games,
     loading,
+    viewLoading,
     selectedId,
     selectedIndex,
     selectedGame,
@@ -1752,7 +1753,6 @@ function createAppStore() {
     loadProviders,
     loadPlugins,
     loadPluginUpdates,
-    viewLoading,
     update,
     setUpdate,
     updateOpen,
@@ -1835,6 +1835,8 @@ function createAppStore() {
     createCategory: (name: string) => editCategories(() => api.createCategory(name)),
     setCategoryFilter: (id: string, filter: GameQuery | null) =>
       editCategories(() => api.setCategoryFilter(id, filter)),
+    setCategoryAutoKeep: (id: string, keep: boolean) =>
+      editCategories(() => api.setCategoryAutoKeep(id, keep)),
     renameCategory: (id: string, name: string) =>
       editCategories(() => api.renameCategory(id, name)),
     deleteCategory: (id: string) => editCategories(() => api.deleteCategory(id)),
@@ -1884,8 +1886,6 @@ function createAppStore() {
     showActivity,
     showSyncActivity,
     storeActor,
-    setCategoryAutoKeep: (id: string, keep: boolean) =>
-      editCategories(() => api.setCategoryAutoKeep(id, keep)),
     showPluginPage,
     showStartPage,
     /** What the start page shows (Settings → General). */

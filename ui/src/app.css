@@ -349,11 +349,11 @@ ul {
 .play-split .btn--play {
   flex: 1;
 }
-.play-split__more {
 .play-split .btn--play:not(:only-child) {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
+.play-split__more {
   flex: none;
   padding: 0 var(--qk-space-2);
   border-top-left-radius: 0;

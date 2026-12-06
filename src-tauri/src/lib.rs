@@ -747,6 +747,7 @@ pub fn run() {
             commands::set_category_auto_keep,
             commands::open_devtools,
             commands::reorder_categories,
+            commands::merge_categories,
             commands::separate_category_source,
             commands::set_game_categories,
             commands::list_launchers,

@@ -138,6 +138,7 @@ export const setCategoryFilter = (id: string, filter: GameQuery | null) =>
 export const openDevtools = () => invoke<void>("open_devtools");
 export const setCategoryAutoKeep = (id: string, keep: boolean) =>
   invoke<Category>("set_category_auto_keep", { id, keep });
+/** Puts the categories in this order. */
 export const reorderCategories = (ids: string[]) => invoke<void>("reorder_categories", { ids });
 /** Merges `from` into `into` (games and store categories); returns `into`. */
 export const mergeCategories = (from: string, into: string) =>
@@ -450,8 +451,8 @@ export const gameTools = (id: string) => invoke<GameTool[]>("game_tools", { id }
 export const replaceGameTools = (id: string, tools: GameTool[]) =>
   invoke<GameTool[]>("replace_game_tools", { id, tools });
 export const toolIcons = (id: string) => invoke<ToolIconFile[]>("tool_icons", { id });
-export const toolDefaultIcon = (id: string, tool: GameTool) =>
 export const linkIcons = (urls: string[]) => invoke<LinkIconFile[]>("link_icons", { urls });
+export const toolDefaultIcon = (id: string, tool: GameTool) =>
   invoke<string | null>("tool_default_icon", { id, tool });
 export const importToolIcon = (toolId: string, source: string) =>
   invoke<ImportedToolIcon>("import_tool_icon", { toolId, source });

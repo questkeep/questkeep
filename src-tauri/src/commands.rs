@@ -1233,18 +1233,6 @@ pub async fn set_category_auto_keep(
     .await
 }
 
-    ids: Vec<String>,
-) -> CmdResult<()> {
-    blocking(state, move |s| s.library.reorder_categories(&ids)).await
-}
-
-#[tauri::command]
-pub async fn merge_categories(
-    state: State<'_, Arc<AppState>>,
-    caller: Caller,
-    from: String,
-    into: String,
-) -> CmdResult<Category> {
 #[tauri::command]
 pub async fn delete_category(
     state: State<'_, Arc<AppState>>,
@@ -1257,6 +1245,18 @@ pub async fn delete_category(
 #[tauri::command]
 pub async fn reorder_categories(
     state: State<'_, Arc<AppState>>,
+    ids: Vec<String>,
+) -> CmdResult<()> {
+    blocking(state, move |s| s.library.reorder_categories(&ids)).await
+}
+
+#[tauri::command]
+pub async fn merge_categories(
+    state: State<'_, Arc<AppState>>,
+    caller: Caller,
+    from: String,
+    into: String,
+) -> CmdResult<Category> {
     acting(state, caller, move |s| {
         s.library.merge_categories(&from, &into)
     })
