@@ -32,6 +32,10 @@ here touches the latter.
    node scripts/demo-art.mjs target\hidden\debug\data
    ```
 
+Screenshots that need the tray icon or native menus (tray popup) need a visible start; only when
+the user asked for it, add `-Visible` (`scripts/dev-hidden.ps1 -Demo -Visible`) and let them take the
+shot.
+
 Then drive the page through the DevTools protocol (`http://127.0.0.1:9222/json`) with the helpers
 in `scripts/cdp.mjs` (`size`, `shot` with a `clip` for single dialogs or panels, `ev`, `click`).
 The page's modules can be imported for setup, e.g. `await import('/src/lib/store.ts')` and

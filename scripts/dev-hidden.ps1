@@ -13,6 +13,9 @@ param(
   # Demo data for screenshots (see docs/screenshots.md): implies -Portable; sign-ins stay in
   # memory, so no keyring account shows.
   [switch]$Demo,
+  # Shows the window and the tray icon like a normal start, for a person to take screenshots that
+  # need them (tray popup, native menus). Only when asked: the default must never take focus.
+  [switch]$Visible,
   # Arguments for the app itself, e.g. -AppArgs "--show","<game id>" to test links and --start.
   [string[]]$AppArgs = @()
 )
@@ -25,7 +28,7 @@ if ($Demo) {
 
 (Get-Process -Id $PID).PriorityClass = "BelowNormal"
 $env:CARGO_BUILD_JOBS = "$Jobs"
-$env:QUESTKEEP_HIDDEN = "1"
+if (-not $Visible) { $env:QUESTKEEP_HIDDEN = "1" }
 # Own build folder, so this never touches (or waits for) the user's dev build in target\debug, and
 # its portable library is target\hidden\debug\data, never the user's.
 $env:CARGO_TARGET_DIR = Join-Path $root "target\hidden"
