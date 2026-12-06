@@ -391,6 +391,12 @@ const dialog = api.ui.showDialog({
   render(container, close) { /* draw; call close() when done */ },
 });
 dialog.close();
+// The app's own dropdown and cover (instead of a native <select> or your own <img>):
+const select = api.ui.mountSelect(el, { value: "a", options: [{ value: "a", label: "A" }], onChange(v) {} });
+select.update({ value: "b" });
+api.ui.mountCover(el, game);     // cover art or the placeholder; give el a size
+api.ui.mountGameIcon(el, game);  // the small icon
+api.ui.showPopover(button, (body, close) => { /* own content under the button */ });
 api.ui.toast("Saved");           // or api.ui.toast("Failed", "error")
 api.ui.addStyles(".mine { … }"); // CSS text; files belong in extension.styles
 ```

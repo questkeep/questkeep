@@ -202,11 +202,38 @@ export { popupMenu };
 
 export function closePopupMenu() {
   setPopupMenu(null);
+  setPopover(null);
 }
 
 export function openPopupMenu(menu: PopupMenu) {
   setPopupMenu(menu);
   track(menu.plugin, () => setPopupMenu((open) => (open === menu ? null : open)));
+}
+
+/** A popover with a plugin's own content (`ui.showPopover`), under the element it opened from. */
+export interface PopoverEntry {
+  plugin: string;
+  anchor: HTMLElement;
+  render: (container: HTMLElement, close: () => void) => void | (() => void);
+  close: () => void;
+}
+const [popover, setPopover] = createSignal<PopoverEntry | null>(null);
+export { popover };
+
+export function openPopover(
+  pluginId: string,
+  anchor: HTMLElement,
+  render: PopoverEntry["render"],
+): { close(): void } {
+  const entry: PopoverEntry = {
+    plugin: pluginId,
+    anchor,
+    render,
+    close: () => setPopover((open) => (open === entry ? null : open)),
+  };
+  setPopover(entry);
+  track(pluginId, entry.close);
+  return { close: entry.close };
 }
 
 // --- Events ---

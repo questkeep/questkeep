@@ -9390,3 +9390,25 @@ label[for="quick-launch-add"] {
   width: var(--qk-tool-icon-preview-size);
   height: var(--qk-tool-icon-preview-size);
 }
+
+/* Over the games while a newly opened view loads (fades in late, so quick loads show nothing). */
+.app__loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--qk-color-bg);
+  color: var(--qk-color-text-muted);
+  animation: qk-loading-in var(--qk-loading-delay) var(--qk-loading-delay) both;
+}
+@keyframes qk-loading-in {
+  from {
+    opacity: 0;
+  }
+}
+.ext-popover {
+  width: min(22rem, calc(100vw - 2 * var(--qk-space-4)));
+  padding: var(--qk-space-2);
+}

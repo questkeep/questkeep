@@ -6,6 +6,7 @@ import { createApi } from "./api";
 import { normalizeSettings } from "./declaredSettings";
 import { convertMenuItems, extensionMenuEntries } from "./menus";
 import {
+  popover,
   dialogs,
   disposePlugin,
   findPage,
@@ -151,6 +152,46 @@ describe("api.ui", () => {
     expect(() => api.ui.addMenuItems("nowhere" as never, () => [])).toThrow(/nowhere/);
     expect(() => api.ui.addPage({ id: "p", title: "P" } as never)).toThrow(/render/);
     expect(trackedCount("ext")).toBe(0);
+  });
+
+  it("mounts the app's dropdown and cover into the plugin's own elements", async () => {
+    const api = makeApi();
+    const onChange = vi.fn<(value: string) => void>();
+    const box = document.createElement("div");
+    document.body.append(box);
+    const select = api.ui.mountSelect(box, {
+      value: "a",
+      options: [
+        { value: "a", label: "Alpha" },
+        { value: "b", label: "Beta" },
+      ],
+      onChange,
+      ariaLabel: "Letter",
+    });
+    expect(box.querySelector("button")?.textContent).toContain("Alpha");
+    expect(box.querySelector("select")).toBeNull();
+    select.update({ value: "b" });
+    expect(box.querySelector("button")?.textContent).toContain("Beta");
+
+    const cover = document.createElement("div");
+    api.ui.mountCover(cover, makeGame({ name: "Hades", coverPath: null }) as never);
+    expect(cover.querySelector(".cover--placeholder")?.textContent).toBe("H");
+
+    const gameIcon = document.createElement("div");
+    api.ui.mountGameIcon(gameIcon, makeGame({ name: "Hades" }));
+    expect(gameIcon.querySelector(".game-icon")).not.toBeNull();
+    const anchor = document.createElement("button");
+    const opened = api.ui.showPopover(anchor, () => undefined);
+    expect(popover()?.anchor).toBe(anchor);
+    opened.close();
+    expect(popover()).toBeNull();
+    api.ui.showPopover(anchor, () => undefined);
+
+    disposePlugin("ext");
+    expect(popover()).toBeNull();
+    expect(box.querySelector("button")).toBeNull();
+    expect(cover.querySelector(".cover")).toBeNull();
+    box.remove();
   });
 
   it("opens its page, dialogs and menus, and takes them back with the plugin", () => {

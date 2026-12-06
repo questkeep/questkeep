@@ -2,13 +2,20 @@ import { For, Show } from "solid-js";
 import { translator } from "../i18n";
 import { extensions } from "../i18n/extensions";
 import { convertMenuItems } from "../lib/extensions/menus";
-import { closePopupMenu, dialogs, popupMenu, type PopupMenu } from "../lib/extensions/registry";
+import {
+  closePopupMenu,
+  dialogs,
+  popover,
+  popupMenu,
+  type PopoverEntry,
+  type PopupMenu,
+} from "../lib/extensions/registry";
 import { store } from "../lib/store";
 import { extensionIcon } from "./ExtensionIcon";
 import { ExtensionMount } from "./ExtensionMount";
 import { Menu } from "./Menu";
 import { Modal } from "./Modal";
-import type { PopoverAnchor } from "./Popover";
+import { Popover, type PopoverAnchor } from "./Popover";
 
 const tr = translator(extensions);
 
@@ -39,7 +46,25 @@ function PopupMenuHost(props: { menu: PopupMenu }) {
   );
 }
 
-/** The dialogs and popup menus extensions opened (`ui.showDialog`, `ui.showMenu`). */
+function PopoverHost(props: { entry: PopoverEntry }) {
+  const { anchor, plugin, render, close } = props.entry;
+  return (
+    <Popover
+      anchor={{ rect: anchor.getBoundingClientRect(), align: "start" }}
+      class="ext-popover"
+      role="dialog"
+      inside={() => [anchor]}
+      onClose={(returnFocus) => {
+        close();
+        if (returnFocus) anchor.focus();
+      }}
+    >
+      <ExtensionMount plugin={plugin} render={(container) => render(container, close)} />
+    </Popover>
+  );
+}
+
+/** The dialogs, popovers and popup menus extensions opened (`ui.showDialog`, `showPopover`, `showMenu`). */
 export function ExtensionDialogs() {
   return (
     <>
@@ -58,6 +83,9 @@ export function ExtensionDialogs() {
           </Modal>
         )}
       </For>
+      <Show when={popover()} keyed>
+        {(entry) => <PopoverHost entry={entry} />}
+      </Show>
       <Show when={popupMenu()} keyed>
         {(menu) => <PopupMenuHost menu={menu} />}
       </Show>

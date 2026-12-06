@@ -87,6 +87,8 @@ export interface Game {
   tags: string[];
   /** Ids of the game's categories. */
   categories: string[];
+  /** How long the game takes, in seconds (from the metadata), if known. */
+  timeToBeat?: { main: number | null; extra: number | null; complete: number | null } | null;
   /** The id of the completion status, if one is set. */
   completionStatus: string | null;
   /** The same game in several stores: one entry per store copy (at least one). */
@@ -110,6 +112,22 @@ export interface MenuContext {
   game?: Game;
   /** The games a `game`, `games` or `gameMore` menu acts on (one or more). */
   games?: Game[];
+}
+
+/** What `ui.mountSelect` shows: the app's own dropdown, in place of a native `<select>`. */
+export interface SelectOptions {
+  /** The chosen option's `value`. */
+  value: string;
+  options: { value: string; label: string }[];
+  /** Called when the user chooses an option. */
+  onChange(value: string): void;
+  /** Shown when `value` is none of the options. */
+  placeholder?: string;
+  /** The name a screen reader announces. */
+  ariaLabel?: string;
+  disabled?: boolean;
+  /** CSS classes of the dropdown's button, e.g. a width class of the plugin's own. */
+  class?: string;
 }
 
 /** One row of a menu: an action, a submenu or a separator line. */
@@ -218,6 +236,30 @@ export interface QuestkeepApi {
     addPage(page: Page): Disposable & { open(): void };
     /** Opens a modal dialog. */
     showDialog(dialog: Dialog): { close(): void };
+    /**
+     * Puts the app's dropdown into `container`. `update` changes what it shows (the given
+     * fields only); `dispose` takes it out again.
+     */
+    mountSelect(
+      container: HTMLElement,
+      options: SelectOptions,
+    ): Disposable & { update(options: Partial<SelectOptions>): void };
+    /**
+     * Opens a popover with your own content under `anchor` (a button, usually): `render` fills
+     * it and gets `close`. A click outside or Escape closes it; only one is open at a time.
+     */
+    showPopover(
+      anchor: HTMLElement,
+      render: (container: HTMLElement, close: () => void) => void | (() => void),
+    ): { close(): void };
+    /** Puts a game's small icon into `container` (its initials on a colored square when it has none). */
+    mountGameIcon(container: HTMLElement, game: Game): Disposable;
+    /**
+     * Puts a game's cover into `container`, the way the app draws it: the cover art, or the
+     * placeholder with the game's initials when it has none. The element fills the container
+     * (give the container a size and an aspect ratio).
+     */
+    mountCover(container: HTMLElement, game: Game): Disposable;
     /** Opens a popup menu under an element or at a point of the window. */
     showMenu(anchor: HTMLElement | { x: number; y: number }, items: MenuItem[]): void;
     /** Shows a short message in the corner of the window. */

@@ -185,6 +185,7 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **Command bar commands come from the Questkeep menu**: it is flattened into commands ("Sync › Steam"), so menu entries, plugin "app" menu items included, are commands without a second list; only pages, views and settings pages are added on top. Games stay first and commands are capped at three, so the box still reads as "Find a game".
 
 - **Sidebar pages (Home, Statistics, plugin pages) are placed in `settings.sidebarPages`, not in the views tables**: a page is not a view, and plugin pages come and go, so a placement is `{ key, section, after }` (the view it follows) and survives a disabled plugin. The editor treats pages as pseudo-views (`page:<key>`) of the same sections, so dragging and Alt+Up/Down reuse the view code; `composeSidebar`/`splitSidebar` convert. The main section (id `main`, no title) is virtual: always first, pages only, never in `view_sections`. A page can be renamed in the sidebar (`name` in the placement; the page's own title is the default, and the name is not used outside the sidebar). A page whose section or view is gone falls back to main or the section's end.
+- **Plugins get the app's dropdown and cover** (`ui.mountSelect`, `ui.mountCover`): they render the Solid components into the plugin's element, so a plugin's controls match the theme without copying the app's CSS.
 
 ## Releases
 

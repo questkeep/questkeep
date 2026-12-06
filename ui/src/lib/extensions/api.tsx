@@ -1,4 +1,9 @@
-import { createEffect, createRoot, on, untrack } from "solid-js";
+import { createEffect, createRoot, createSignal, on, untrack } from "solid-js";
+import { render } from "solid-js/web";
+import type { Game as AppGame } from "../../bindings/Game";
+import { Cover } from "../../components/Cover";
+import { GameIcon } from "../../components/GameIcon";
+import { Select } from "../../components/Select";
 import * as app from "../api";
 import { defaultQuery } from "../query";
 import { store } from "../store";
@@ -94,6 +99,52 @@ export function createApi(plugin: ApiPlugin, settings: SettingsController): Ques
         need(isFunction(dialog.render), "showDialog: `render` must be a function");
         return registry.openDialog(id, dialog);
       },
+      mountSelect(container, options) {
+        need(container instanceof HTMLElement, "mountSelect: `container` must be an element");
+        need(Array.isArray(options?.options), "mountSelect: `options.options` must be a list");
+        need(isFunction(options.onChange), "mountSelect: `onChange` must be a function");
+        const [current, setCurrent] = createSignal({ ...options });
+        const dispose = render(() => {
+          const o = current;
+          return (
+            <Select
+              value={o().value}
+              options={o().options}
+              placeholder={o().placeholder}
+              disabled={o().disabled}
+              class={o().class ?? "input"}
+              aria-label={o().ariaLabel}
+              onChange={safe("select change failed", (value: string) => o().onChange(value))}
+            />
+          );
+        }, container);
+        const disposable = track(id, dispose);
+        return {
+          dispose: () => disposable.dispose(),
+          update: (next) => setCurrent((previous) => ({ ...previous, ...next })),
+        };
+      },
+      mountCover(container, game) {
+        need(container instanceof HTMLElement, "mountCover: `container` must be an element");
+        need(isText(game?.id), "mountCover: `game` must be a game");
+        return track(
+          id,
+          render(() => <Cover game={game as unknown as AppGame} />, container),
+        );
+      },
+      showPopover(anchor, draw) {
+        need(anchor instanceof HTMLElement, "showPopover: `anchor` must be an element");
+        need(isFunction(draw), "showPopover: `render` must be a function");
+        return registry.openPopover(id, anchor, draw);
+      },
+      mountGameIcon(container, game) {
+        need(container instanceof HTMLElement, "mountGameIcon: `container` must be an element");
+        need(isText(game?.id), "mountGameIcon: `game` must be a game");
+        return track(
+          id,
+          render(() => <GameIcon game={game as unknown as AppGame} />, container),
+        );
+      },
       showMenu(anchor, items) {
         need(
           anchor instanceof HTMLElement ||
@@ -114,7 +165,7 @@ export function createApi(plugin: ApiPlugin, settings: SettingsController): Ques
       },
     },
     settings: {
-      get: <T>(key: string, fallback?: T) => settings.get(key, fallback) as T,
+      get: <T,>(key: string, fallback?: T) => settings.get(key, fallback) as T,
       all: () => settings.all(),
       set: (key, value) => settings.set(key, value),
       onChange(listener) {
