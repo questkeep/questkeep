@@ -493,7 +493,7 @@ fn own_copy(game: &Game) -> GameCopy {
 /// own row.
 pub(super) fn attach_copies(conn: &rusqlite::Connection, games: &mut [Game]) -> Result<()> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, COALESCE(merged_into, id), source, source_game_id, installed,          playtime_seconds, last_played, name, install_dir FROM games          WHERE merged_into IS NOT NULL OR id IN          (SELECT merged_into FROM games WHERE merged_into IS NOT NULL)          ORDER BY copy_position, merged_into IS NOT NULL, date_added, id",
+        "SELECT id, COALESCE(merged_into, id), source, source_game_id, installed,          playtime_seconds, last_played, COALESCE(store_name, name), install_dir FROM games          WHERE merged_into IS NOT NULL OR id IN          (SELECT merged_into FROM games WHERE merged_into IS NOT NULL)          ORDER BY copy_position, merged_into IS NOT NULL, date_added, id",
     )?;
     // Each copy with its name and install folder, which only its qualifier needs.
     let mut by_entry: HashMap<String, Vec<(GameCopy, String, Option<String>)>> = HashMap::new();
@@ -972,6 +972,10 @@ impl Database {
                 i64::try_from(game.playtime_seconds.unwrap_or_default()).unwrap_or(i64::MAX);
             match existing.get(&game.source_game_id) {
                 Some(row) => {
+                    tx.execute(
+                        "UPDATE games SET store_name = ?2 WHERE id = ?1 AND store_name IS NOT ?2",
+                        params![row.id, game.name],
+                    )?;
                     let name = if row.user_renamed {
                         &row.name
                     } else {
@@ -1020,8 +1024,8 @@ impl Database {
                 None => {
                     let id = Uuid::new_v4();
                     tx.execute(
-                        "INSERT INTO games (id, name, sorting_name, search_key, source,                          source_game_id, installed, install_dir, play_action, date_added,                          playtime_seconds, last_played, kind, completion_status) \
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, \
+                        "INSERT INTO games (id, name, sorting_name, search_key, source,                          source_game_id, installed, install_dir, play_action, date_added,                          playtime_seconds, last_played, kind, store_name, completion_status) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?2, \
                          CASE WHEN ?13 = 'app' THEN NULL \
                          ELSE (SELECT value FROM app_state WHERE key = 'completion.newGame') END)",
                         params![

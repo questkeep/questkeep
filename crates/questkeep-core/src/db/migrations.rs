@@ -523,6 +523,12 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         AND last_played IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM play_sessions s WHERE s.game_id = games.id);
     "#,
+    // 24: the title a store gives a game, apart from its name here (combining games can rename
+    // the entry's own row); it tells copies of one store apart. Synced again on every scan.
+    r#"
+    ALTER TABLE games ADD COLUMN store_name TEXT;
+    UPDATE games SET store_name = name WHERE source <> 'manual';
+    "#,
 ];
 
 /// Latest schema version this build knows.
