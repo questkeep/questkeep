@@ -5,18 +5,36 @@
   function read(el, name) {
     try { return JSON.parse(el.getAttribute(name) || "null"); } catch (e) { return null; }
   }
+  function report(user, token) {
+    var menu = document.getElementById("account_pulldown");
+    var name = menu ? menu.textContent.trim() : "";
+    location.href = target + "?steamid=" + encodeURIComponent(user.steamid) +
+      "&token=" + encodeURIComponent(token) + "&name=" + encodeURIComponent(name);
+  }
   function capture() {
     var el = document.getElementById("application_config");
     var user = el && read(el, "data-userinfo");
     var config = el && read(el, "data-store_user_config");
-    if (user && user.logged_in && user.steamid && config && config.webapi_token) {
-      var menu = document.getElementById("account_pulldown");
-      var name = menu ? menu.textContent.trim() : "";
-      location.href = target + "?steamid=" + encodeURIComponent(user.steamid) +
-        "&token=" + encodeURIComponent(config.webapi_token) + "&name=" + encodeURIComponent(name);
+    if (user && user.logged_in && user.steamid) {
+      if (config && config.webapi_token) {
+        report(user, config.webapi_token);
+        return;
+      }
+      // The page no longer carries the token: the store's own config call returns it.
+      fetch("/pointssummary/ajaxgetasyncconfig", { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          var token = j && j.data && j.data.webapi_token;
+          if (token) report(user, token);
+          else if (reportSignedOut) signedOutLater();
+        })
+        .catch(function () { if (reportSignedOut) signedOutLater(); });
     } else if (reportSignedOut) {
-      setTimeout(function () { location.href = target + "?signedout=1"; }, 5000);
+      signedOutLater();
     }
+  }
+  function signedOutLater() {
+    setTimeout(function () { location.href = target + "?signedout=1"; }, 5000);
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", capture);

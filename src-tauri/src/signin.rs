@@ -70,7 +70,14 @@ pub async fn run(
         .center()
         .incognito(window.web_session.is_none())
         .on_navigation(move |url| match window.navigation(url.as_str()) {
-            Navigation::Allow => true,
+            Navigation::Allow => {
+                tracing::debug!(
+                    host = url.host_str().unwrap_or(""),
+                    path = url.path(),
+                    "sign-in window navigates"
+                );
+                true
+            }
             Navigation::Block => false,
             Navigation::Capture(code) => {
                 let _ = nav_tx.try_send(Outcome::Code(code));
