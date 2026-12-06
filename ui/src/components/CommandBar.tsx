@@ -30,6 +30,8 @@ import {
   type AppCommand,
 } from "../lib/commandBar";
 import { pages } from "../lib/extensions/registry";
+import { sidebarSections } from "../lib/sidebarKnown";
+import { isPageId, pageKeyOf } from "../lib/sidebarPages";
 import { primaryAction } from "../lib/primaryAction";
 import { defaultQuery } from "../lib/query";
 import { store } from "../lib/store";
@@ -57,23 +59,46 @@ const goTo = (id: string, name: string, run: () => void, icon?: () => JSX.Elemen
   run,
 });
 
-/** Pages, saved views and plugin pages to go to, and the settings pages. */
-function navigationCommands(): AppCommand[] {
-  const settings = trTitleBar("settings");
+/** Home, Statistics and plugin pages, under the names the sidebar shows (the user may rename them). */
+function pageCommands(): AppCommand[] {
+  const names = new Map(
+    sidebarSections().flatMap((section) =>
+      section.views
+        .filter((view) => isPageId(view.id))
+        .map((view) => [pageKeyOf(view.id), view.name] as const),
+    ),
+  );
+  const named = (key: string, fallback: string) => names.get(key) ?? fallback;
   return [
     ...(store.showStartPage()
-      ? [goTo("home", trSidebar("home"), () => store.showHome(), lucide(House))]
+      ? [goTo("home", named("home", trSidebar("home")), () => store.showHome(), lucide(House))]
       : []),
     ...(store.showStatisticsPage()
       ? [
           goTo(
             "statistics",
-            trSidebar("statistics"),
+            named("statistics", trSidebar("statistics")),
             () => store.showStatistics(),
             lucide(ChartColumn),
           ),
         ]
       : []),
+    ...pages().map((entry) =>
+      goTo(
+        `page.${entry.key}`,
+        named(entry.key, entry.page.title),
+        () => store.showPluginPage(entry.key),
+        lucide(Puzzle),
+      ),
+    ),
+  ];
+}
+
+/** Pages, saved views and plugin pages to go to, and the settings pages. */
+function navigationCommands(): AppCommand[] {
+  const settings = trTitleBar("settings");
+  return [
+    ...pageCommands(),
     goTo("explore", trSidebar("explore"), () => store.openExplore(), lucide(Compass)),
     ...store.sections().flatMap((section) =>
       section.views.map((view) => {
@@ -85,14 +110,6 @@ function navigationCommands(): AppCommand[] {
           () => <ViewIcon name={icon} />,
         );
       }),
-    ),
-    ...pages().map((entry) =>
-      goTo(
-        `page.${entry.key}`,
-        entry.page.title,
-        () => store.showPluginPage(entry.key),
-        lucide(Puzzle),
-      ),
     ),
     ...settingsDestinations().map((destination) => ({
       id: `settings.${destination.id}`,

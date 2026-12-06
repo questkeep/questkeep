@@ -227,6 +227,17 @@ describe("app commands in the command bar", () => {
     expect(synced).toEqual(["steam"]);
   });
 
+  it("calls a renamed page by the name the user gave it", async () => {
+    vi.mocked(api.listGames).mockResolvedValue([]);
+    store.renamePage("statistics", "Numbers", [{ key: "statistics", name: "Statistics" }]);
+    render(() => <CommandBar />);
+    const box = screen.getByRole("combobox", { name: "Find a game" });
+    await fireEvent.focus(box);
+    await fireEvent.input(box, { target: { value: "numbers" } });
+    expect(await screen.findByRole("option", { name: "Go to Numbers" })).toBeTruthy();
+    await store.renamePage("statistics", "", [{ key: "statistics", name: "Statistics" }]);
+  });
+
   it("shows games first and goes to a page with Enter", async () => {
     vi.mocked(api.listGames).mockResolvedValue([makeGame({ id: "g2", name: "Statistica" })]);
     render(() => <CommandBar />);
