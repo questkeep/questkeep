@@ -75,7 +75,9 @@ impl Database {
             };
             let recorded: i64 = tx.query_row(
                 "SELECT COALESCE(SUM(duration_seconds), 0) FROM play_sessions \
-                 WHERE game_id = ?1 AND ended_at > ?2 AND ended_at <= ?3",
+                 WHERE game_id IN (SELECT id FROM games WHERE COALESCE(merged_into, id) = \
+                   (SELECT COALESCE(merged_into, id) FROM games WHERE id = ?1)) \
+                 AND ended_at > ?2 AND ended_at <= ?3",
                 params![id, checked_at, now],
                 |r| r.get(0),
             )?;
@@ -278,5 +280,23 @@ mod tests {
         db.record_store_playtime("steam", &report(1_800), at(5, 13), day(5))
             .unwrap();
         assert_eq!(store_days(&db), vec![(day(5), 1_800)]);
+    }
+
+    #[test]
+    fn time_played_through_another_store_is_not_counted_for_this_one() {
+        let (db, steam) = setup();
+        db.upsert_imported("xbox", &[ImportedGame::installed("x", "Hades")], at(1, 0))
+            .unwrap();
+        let xbox = db.find_store_game_row("xbox", "x").unwrap();
+        db.combine_games(steam, &[xbox]).unwrap();
+        let report = |s: u64| vec![("x".to_string(), s)];
+        db.record_store_playtime("xbox", &report(1_000), at(2, 10), day(2))
+            .unwrap();
+        // Started from the Steam copy; Xbox still sees the time and reports it.
+        let session = db.begin_session(steam, at(2, 12)).unwrap();
+        db.finish_session(session, at(2, 13), 3_600).unwrap();
+        db.record_store_playtime("xbox", &report(4_600), at(2, 18), day(2))
+            .unwrap();
+        assert!(store_days(&db).is_empty(), "the session is the only record");
     }
 }

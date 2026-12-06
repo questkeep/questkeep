@@ -748,7 +748,7 @@ Short log of choices made while building. Newest at the bottom of each section.
   reported playtime (`store_playtime`) and books the growth since the last report on the sync's
   local day (`playtime_days`), minus what Questkeep recorded itself in between (kept as
   `unmatched` for up to two days, because stores report late). The first report is only a
-  baseline. Hour-of-day figures come from Questkeep's own sessions only. Hardware is read in its
+  baseline. Time Questkeep recorded on any copy of a combined game offsets every copy store's growth, so a game started from Steam does not also show up as Xbox time when Xbox reports it too. Hour-of-day figures come from Questkeep's own sessions only. Hardware is read in its
   own crate (`questkeep-system`: SetupAPI for GPUs and drivers, DisplayConfig for displays and HDR,
   storage IOCTLs for NVMe/SSD/HDD); charts are hand-drawn with theme colors, no chart library.
 - **Portable exe and installed-copy detection:** the release also ships the raw exe. The bundler stamps the package type into the exe, but the shipped raw exe carries that stamp too, so on Windows a copy counts as installed only when its folder holds `uninstall.exe` (NSIS) or matches an install folder in the installer's registry entries (`HKCU/HKLMSoftwaremasch0212Questkeep` default or `InstallDir`, the NSIS uninstall entry). Other copies don't self-update and link to the release page. On Linux every shipped package carries its own stamp. `latest.json` lists every package type, so MSI installs update with the MSI and rpm installs with the rpm.
