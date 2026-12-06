@@ -23,7 +23,10 @@ pub fn active() -> bool {
 pub fn decide(paths: &DataPaths) -> bool {
     let requested = log::requested(std::env::args());
     let looping = log::begin(&paths.starts_file(), log::now());
-    let on = requested || (looping && !crate::window::keep_hidden() && ask());
+    // Debug builds restart all the time while code is edited: no question there (`--safe-mode`
+    // still works).
+    let ask_now = looping && !cfg!(debug_assertions) && !crate::window::keep_hidden();
+    let on = requested || (ask_now && ask());
     if on {
         tracing::warn!(requested, looping, "starting in safe mode");
     }
