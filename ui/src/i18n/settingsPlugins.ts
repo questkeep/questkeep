@@ -53,6 +53,8 @@ const en = {
   folderSet: "{name}: {label} is now {path}.",
   folderReset: "{name}: {label} is back to its default.",
   folderRequest: "May read the folder you choose: {label}",
+  folderRequestWrite: "May read and change files in the folder you choose: {label}",
+  folderWrites: "This plugin can change files in this folder.",
   permFilesystem: "Can read every file on this PC (read-only)",
   permRegistry: "Can read the Windows registry (read-only)",
   permLauncher:
@@ -151,6 +153,8 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSet: "{name}: {label} ist jetzt {path}.",
     folderReset: "{name}: {label} verwendet wieder den Standard.",
     folderRequest: "Darf den Ordner lesen, den du wählst: {label}",
+    folderRequestWrite: "Darf Dateien im Ordner lesen und ändern, den du wählst: {label}",
+    folderWrites: "Dieses Plugin darf Dateien in diesem Ordner ändern.",
     permFilesystem: "Darf jede Datei auf diesem PC lesen (nur lesend)",
     permRegistry: "Darf die Windows-Registry lesen (nur lesend)",
     permLauncher:
@@ -247,6 +251,9 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSet: "{name} : {label} est maintenant {path}.",
     folderReset: "{name} : {label} utilise de nouveau sa valeur par défaut.",
     folderRequest: "Peut lire le dossier que vous choisissez : {label}",
+    folderRequestWrite:
+      "Peut lire et modifier les fichiers du dossier que vous choisissez : {label}",
+    folderWrites: "Ce plugin peut modifier des fichiers dans ce dossier.",
     permFilesystem: "Peut lire tous les fichiers de ce PC (lecture seule)",
     permRegistry: "Peut lire le registre Windows (lecture seule)",
     permLauncher:
@@ -344,6 +351,8 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSet: "{name}: {label} ora è {path}.",
     folderReset: "{name}: {label} è tornata al valore predefinito.",
     folderRequest: "Può leggere la cartella che scegli: {label}",
+    folderRequestWrite: "Può leggere e modificare i file nella cartella che scegli: {label}",
+    folderWrites: "Questo plugin può modificare i file in questa cartella.",
     permFilesystem: "Può leggere tutti i file di questo PC (sola lettura)",
     permRegistry: "Può leggere il registro di Windows (sola lettura)",
     permLauncher:
@@ -439,6 +448,8 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSet: "{name}: {label} ahora es {path}.",
     folderReset: "{name}: {label} vuelve a su valor predeterminado.",
     folderRequest: "Puede leer la carpeta que elijas: {label}",
+    folderRequestWrite: "Puede leer y modificar archivos de la carpeta que elijas: {label}",
+    folderWrites: "Este plugin puede modificar archivos de esta carpeta.",
     permFilesystem: "Puede leer todos los archivos de este equipo (solo lectura)",
     permRegistry: "Puede leer el registro de Windows (solo lectura)",
     permLauncher:
@@ -535,6 +546,8 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSet: "{name}: {label} agora é {path}.",
     folderReset: "{name}: {label} voltou ao padrão.",
     folderRequest: "Pode ler a pasta que você escolher: {label}",
+    folderRequestWrite: "Pode ler e alterar arquivos da pasta que você escolher: {label}",
+    folderWrites: "Este plugin pode alterar arquivos desta pasta.",
     permFilesystem: "Pode ler todos os arquivos deste PC (somente leitura)",
     permRegistry: "Pode ler o registro do Windows (somente leitura)",
     permLauncher:

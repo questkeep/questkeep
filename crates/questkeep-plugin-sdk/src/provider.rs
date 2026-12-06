@@ -124,6 +124,22 @@ pub trait Provider {
     ) -> Result<Option<HashMap<String, Vec<String>>>, ProviderError> {
         Ok(None)
     }
+    /// Whether [`write_categories`](Self::write_categories) can work on this machine.
+    fn can_write_categories(&self) -> bool {
+        false
+    }
+    /// Writes the user's categories into the store's own grouping: for every game in `desired`
+    /// (store game id -> category names, empty for none) the store's categories become exactly
+    /// these. Called only while the store's client is not running (the app checks
+    /// [`launcher_process`](Self::launcher_process)) and only when the user turned the option on.
+    /// Needs a writable folder (`permissions.folders[].write`) where the store keeps its data.
+    fn write_categories(
+        &self,
+        _config: &serde_json::Value,
+        _desired: &HashMap<String, Vec<String>>,
+    ) -> Result<(), ProviderError> {
+        Err(ProviderError::Unsupported)
+    }
     /// Store metadata (description, genres, ...); `Ok(None)` when the store has none.
     fn metadata(&self, _source_game_id: &str) -> Result<Option<GameMetadata>, ProviderError> {
         Ok(None)
@@ -242,6 +258,7 @@ pub fn descriptor<P: Provider + ?Sized>(provider: &P) -> ProviderDescriptor {
         can_scan: provider.can_scan(),
         can_scan_owned: provider.can_scan_owned(),
         can_uninstall: provider.can_uninstall(),
+        can_write_categories: provider.can_write_categories(),
         has_launcher_pages: provider.has_launcher_pages(),
         shop_url: provider.shop_url(),
         launcher: provider.launcher(),
@@ -276,6 +293,7 @@ pub fn dispatch<P: Provider + ?Sized>(
         Method::ScanInstalled => json(&provider.scan_installed()?),
         Method::ScanOwned => json(&provider.scan_owned(&a.config)?),
         Method::ScanCategories => json(&provider.scan_categories(&a.config)?),
+        Method::WriteCategories => json(&provider.write_categories(&a.config, &a.categories)?),
         Method::InstallAction => json(&provider.install_action(id)),
         Method::UninstallAction => json(&provider.uninstall_action(id)),
         Method::LauncherPage => json(&provider.launcher_page(id)),

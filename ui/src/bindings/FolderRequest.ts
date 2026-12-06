@@ -3,4 +3,8 @@
 /**
  * A folder a plugin asks the user for, as the install dialog lists it.
  */
-export type FolderRequest = { key: string, label: string, hint: string | null, default: string | null, };
+export type FolderRequest = { key: string, label: string, hint: string | null, default: string | null, 
+/**
+ * The plugin may change files in it.
+ */
+write?: boolean, };

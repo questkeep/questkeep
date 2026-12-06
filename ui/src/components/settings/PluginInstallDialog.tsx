@@ -211,7 +211,13 @@ export function PluginInstallDialog(props: PluginInstallDialogProps) {
                 <Show when={plugin().permissions.folders.length > 0}>
                   <ul class="plugin__perms selectable" data-plugin-folder-requests>
                     <For each={plugin().permissions.folders}>
-                      {(folder) => <li>{tr("folderRequest", { label: folder.label })}</li>}
+                      {(folder) => (
+                        <li>
+                          {tr(folder.write ? "folderRequestWrite" : "folderRequest", {
+                            label: folder.label,
+                          })}
+                        </li>
+                      )}
                     </For>
                   </ul>
                 </Show>

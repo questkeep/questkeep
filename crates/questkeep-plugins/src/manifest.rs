@@ -162,6 +162,10 @@ pub struct FolderPermission {
     /// Used until the user chooses a folder; `%VAR%` and a leading `~` are expanded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
+    /// The plugin may change files in the folder (default: read-only). Needed to write the
+    /// user's categories into a store's own data (`write_categories`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -972,6 +976,17 @@ mod tests {
         assert_eq!(first.hint.as_deref(), Some("Where they are"));
         assert_eq!(first.mount, "/instances");
         assert_eq!(parsed.permissions.folders[1].default, None);
+        assert!(!first.write && !parsed.permissions.folders[1].write);
+        let writable = folders(serde_json::json!([
+            { "key": "k", "label": "L", "as": "/k", "write": true }
+        ]))
+        .unwrap();
+        assert!(writable.permissions.folders[0].write);
+        assert!(
+            serde_json::to_string(&writable)
+                .unwrap()
+                .contains("\"write\":true")
+        );
         let again = PluginManifest::parse(&serde_json::to_string(&parsed).unwrap()).unwrap();
         assert_eq!(again, parsed);
         // Without folders nothing is written.

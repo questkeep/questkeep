@@ -85,6 +85,9 @@ pub struct PluginFolder {
     pub key: String,
     pub label: String,
     pub hint: Option<String>,
+    /// The plugin may change files in it (`write` in the manifest).
+    #[ts(as = "Option<bool>", optional)]
+    pub write: bool,
     /// Where the plugin's stores see it.
     pub mount: String,
     /// The default as written in the manifest (`%VAR%` and `~` not expanded).
@@ -111,6 +114,9 @@ pub struct FolderRequest {
     pub label: String,
     pub hint: Option<String>,
     pub default: Option<String>,
+    /// The plugin may change files in it.
+    #[ts(as = "Option<bool>", optional)]
+    pub write: bool,
 }
 
 impl From<&FolderPermission> for FolderRequest {
@@ -120,6 +126,7 @@ impl From<&FolderPermission> for FolderRequest {
             label: folder.label.clone(),
             hint: folder.hint.clone(),
             default: folder.default.clone(),
+            write: folder.write,
         }
     }
 }
@@ -1139,6 +1146,13 @@ impl Inner {
                         .flatten(),
                 )
                 .collect(),
+            writable: manifest
+                .permissions
+                .folders
+                .iter()
+                .filter(|f| f.write)
+                .map(|f| f.mount.clone())
+                .collect(),
             hosts: manifest.host_rules(),
             filesystem: manifest.permissions.filesystem.is_some(),
             registry: manifest.permissions.registry.is_some(),
@@ -1202,6 +1216,7 @@ fn plugin_folder(
         key: folder.key.clone(),
         label: folder.label.clone(),
         hint: folder.hint.clone(),
+        write: folder.write,
         mount: folder.mount.clone(),
         default: folder.default.clone(),
         default_exists: default.as_deref().is_some_and(Path::is_dir),

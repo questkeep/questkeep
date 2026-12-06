@@ -14,6 +14,7 @@
 //! | `scan_owned` | `config` | `ImportedGame[]` |
 //! | `scan_categories` | `config` | `{ gameId: string[] } \| null` |
 //! | `install_action`, `uninstall_action`, `launcher_page` | `gameId` | `PlayAction \| null` |
+//! | `write_categories` | `config`, `categories` | `null` |
 //! | `launch_with_args` | `gameId`, `args` | `PlayAction \| null` |
 //! | `metadata` | `gameId` | `GameMetadata \| null` |
 //! | `player_count` | `gameId` | `number \| null` |
@@ -40,6 +41,7 @@ pub enum Method {
     ScanInstalled,
     ScanOwned,
     ScanCategories,
+    WriteCategories,
     InstallAction,
     UninstallAction,
     LauncherPage,
@@ -61,10 +63,11 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 21] = [
+    pub const ALL: [Method; 22] = [
         Method::ScanInstalled,
         Method::ScanOwned,
         Method::ScanCategories,
+        Method::WriteCategories,
         Method::InstallAction,
         Method::UninstallAction,
         Method::LauncherPage,
@@ -91,6 +94,7 @@ impl Method {
             Method::ScanInstalled => "scan_installed",
             Method::ScanOwned => "scan_owned",
             Method::ScanCategories => "scan_categories",
+            Method::WriteCategories => "write_categories",
             Method::InstallAction => "install_action",
             Method::UninstallAction => "uninstall_action",
             Method::LauncherPage => "launcher_page",
@@ -133,6 +137,9 @@ pub struct CallArgs {
     /// The add-game option to run (`run_add_game_option`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub option_id: String,
+    /// The categories to write: store game id -> category names (`write_categories`).
+    #[serde(skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub categories: std::collections::HashMap<String, Vec<String>>,
     /// What the sign-in window captured, or the user pasted (`sign_in_with_code`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub input: String,
@@ -169,6 +176,8 @@ pub struct ProviderDescriptor {
     pub can_scan: bool,
     pub can_scan_owned: bool,
     pub can_uninstall: bool,
+    /// The plugin can write the user's categories into the store (`write_categories`).
+    pub can_write_categories: bool,
     pub has_launcher_pages: bool,
     pub shop_url: Option<String>,
     pub launcher: Option<PlayAction>,

@@ -75,6 +75,7 @@ fn is_slow(method: Method) -> bool {
         Method::ScanInstalled
         | Method::ScanOwned
         | Method::ScanCategories
+        | Method::WriteCategories
         | Method::Metadata
         | Method::PlayerCount
         | Method::News
@@ -183,6 +184,8 @@ pub(crate) struct Sandbox {
     /// The folders the user may let the plugin read (`permissions.read` and the chosen or default
     /// `permissions.folders`): host path (already expanded) and guest path, read-only.
     pub mounts: Vec<(PathBuf, String)>,
+    /// Guest paths of `mounts` that are mounted read-write (`permissions.folders[].write`).
+    pub writable: Vec<String>,
     pub hosts: Vec<HostRule>,
     /// `permissions.filesystem`: the whole file system is in `mounts` (below `/host`).
     pub filesystem: bool,
@@ -232,7 +235,16 @@ impl Sandbox {
         for (dir, guest) in &self.mounts {
             // A store that is not installed has no folder: the plugin sees no mount.
             if dir.is_dir()
-                && let Err(err) = mount(&mut builder, dir, guest, FsPerms::ReadOnly)
+                && let Err(err) = mount(
+                    &mut builder,
+                    dir,
+                    guest,
+                    if self.writable.iter().any(|w| w == guest) {
+                        FsPerms::ReadWrite
+                    } else {
+                        FsPerms::ReadOnly
+                    },
+                )
             {
                 tracing::warn!(plugin = %self.plugin_id, %err, "skipped a folder permission");
             }
@@ -1143,6 +1155,22 @@ impl LibraryProvider for WasmProvider {
         config: &serde_json::Value,
     ) -> std::result::Result<Option<HashMap<String, Vec<String>>>, ProviderError> {
         self.call(Method::ScanCategories, &CallArgs::config(config))
+    }
+
+    fn can_write_categories(&self) -> bool {
+        self.described().can_write_categories
+    }
+
+    fn write_categories(
+        &self,
+        config: &serde_json::Value,
+        desired: &HashMap<String, Vec<String>>,
+    ) -> std::result::Result<(), ProviderError> {
+        let args = CallArgs {
+            categories: desired.clone(),
+            ..CallArgs::config(config)
+        };
+        self.call(Method::WriteCategories, &args)
     }
 
     fn metadata(

@@ -35,6 +35,9 @@ export function PluginFolderRow(props: PluginFolderRowProps) {
         <Show when={props.folder.hint}>
           {(hint) => <span class="muted plugin-folder__hint">{hint()}</span>}
         </Show>
+        <Show when={props.folder.write}>
+          <span class="muted plugin-folder__hint">{tr("folderWrites")}</span>
+        </Show>
         <span class="plugin-folder__path selectable" data-folder-state={state()}>
           {state() === "chosen" ? (
             props.folder.path

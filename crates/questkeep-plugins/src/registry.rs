@@ -2180,6 +2180,7 @@ mod tests {
                         label: format!("Label {key}"),
                         hint: None,
                         default: None,
+                        write: false,
                     })
                     .collect(),
                 ..PluginPermissions::default()

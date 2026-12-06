@@ -5,6 +5,10 @@
  */
 export type PluginFolder = { key: string, label: string, hint: string | null, 
 /**
+ * The plugin may change files in it (`write` in the manifest).
+ */
+write?: boolean, 
+/**
  * Where the plugin's stores see it.
  */
 mount: string, 
