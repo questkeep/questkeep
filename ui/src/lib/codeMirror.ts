@@ -203,7 +203,7 @@ export function completionsFor(
 }
 
 // The colors come from the app's theme variables, so the editor follows every theme and scheme.
-const theme = EditorView.theme({
+export const editorTheme = EditorView.theme({
   "&": {
     color: "var(--qk-color-text)",
     backgroundColor: "var(--qk-color-surface)",
@@ -237,7 +237,7 @@ const theme = EditorView.theme({
   ".cm-completionDetail": { color: "var(--qk-color-text-muted)", marginLeft: "var(--qk-space-2)" },
 });
 
-const highlight = HighlightStyle.define([
+export const editorHighlight = HighlightStyle.define([
   {
     tag: [tags.keyword, tags.operatorKeyword, tags.controlKeyword],
     color: "var(--qk-color-accent)",
@@ -300,8 +300,8 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditorHandle {
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         language.of(languageOf(runtime)),
-        syntaxHighlighting(highlight),
-        theme,
+        syntaxHighlighting(editorHighlight),
+        editorTheme,
         autocompletion({ override: [completionSource] }),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": options.label }),

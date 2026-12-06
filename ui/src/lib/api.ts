@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openPath as openerOpenPath } from "@tauri-apps/plugin-opener";
 import type { AccountStatus } from "../bindings/AccountStatus";
@@ -137,6 +138,22 @@ export const deleteCategory = (id: string) => invoke<void>("delete_category", { 
 export const setCategoryFilter = (id: string, filter: GameQuery | null) =>
   invoke<Category>("set_category_filter", { id, filter });
 export const openDevtools = () => invoke<void>("open_devtools");
+/** Opens the theme editor's window with the editor's state (JSON), or brings the open one forward. */
+export const openThemeEditorWindow = (title: string, state?: string) =>
+  invoke<void>("open_theme_editor_window", { title, state: state ?? null });
+/** The state the editor window was opened with (once). */
+export const takeThemeEditorState = () => invoke<string | null>("take_theme_editor_state");
+/** Closes the editor window; with `redock` (the state as JSON) the main window continues editing. */
+export const closeThemeEditorWindow = (redock?: string) =>
+  invoke<void>("close_theme_editor_window", { redock: redock ?? null });
+/** Events between the main window and the theme editor window (see themeEditorWindow.ts). */
+export const emitEditorEvent = (name: string, payload: unknown) => emit(name, payload);
+/** Resolves to an unlisten function. */
+export const onEditorEvent = (name: string, handler: (payload: unknown) => void) =>
+  listen<unknown>(name, (event) => handler(event.payload));
+/** Asks the editor window to close itself (its page decides whether unsaved changes allow it). */
+export const onWindowCloseRequested = (handler: (event: { preventDefault: () => void }) => void) =>
+  getCurrentWindow().onCloseRequested(handler);
 export const setCategoryAutoKeep = (id: string, keep: boolean) =>
   invoke<Category>("set_category_auto_keep", { id, keep });
 /** Puts the categories in this order. */

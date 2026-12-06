@@ -20,6 +20,10 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn<() => void>() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn<() => void>() }));
+vi.mock("../lib/cssEditor", () => {
+  // CodeMirror does not run in jsdom: the plain text area stands in.
+  throw new Error("no editor in tests");
+});
 
 const root = document.documentElement;
 const themeCss = () => document.getElementById("qk-theme")?.textContent ?? "";
@@ -228,6 +232,7 @@ describe("ThemeEditor", () => {
   it("applies custom CSS only inside the theme and warns about a stray brace", async () => {
     themeEditor.create("fjord");
     render(() => <ThemeEditor />);
+    await fireEvent.click(screen.getByRole("tab", { name: "Custom CSS" }));
     const css = screen.getByLabelText("Custom CSS");
     vi.useFakeTimers();
     await fireEvent.input(css, { target: { value: ".btn { text-transform: uppercase; }" } });

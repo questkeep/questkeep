@@ -1,5 +1,5 @@
 import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { themeEditorText } from "../i18n/themeEditor";
@@ -23,6 +23,7 @@ import {
   type ThemeVariable,
   type VariableGroup,
 } from "../lib/userThemes";
+import { CssEditor } from "./CssEditor";
 import { Modal } from "./Modal";
 import { Select } from "./Select";
 
@@ -170,10 +171,13 @@ function VariableRow(props: {
 
 /**
  * The live theme editor: a panel beside the app (not a dialog), so the app stays usable while a
- * theme is edited. Rendered by App while `themeEditor.isOpen()`.
+ * theme is edited. Rendered by App while `themeEditor.isOpen()`, or filling the editor's own
+ * window (`themeEditor.inWindow`), where the app shows the theme.
  */
 export function ThemeEditor() {
+  const inWindow = themeEditor.inWindow;
   const [search, setSearch] = createSignal("");
+  const [tab, setTab] = createSignal<"variables" | "css">("variables");
   const [opened, setOpened] = createSignal<VariableGroup[]>(OPEN_AT_START);
   const [dock, setDock] = createSignal<"left" | "right">("right");
   /** Where the panel was dragged to; null while docked. */
@@ -228,6 +232,16 @@ export function ThemeEditor() {
     event.preventDefault();
   }
   onCleanup(() => stopDrag?.());
+  // The window's own close button asks about unsaved changes like the panel's Close does.
+  onMount(() => {
+    if (!inWindow) return;
+    const stop = api.onWindowCloseRequested((event) => {
+      if (!themeEditor.isDirty()) return;
+      event.preventDefault();
+      setAsking(true);
+    });
+    onCleanup(() => void stop.then((off) => off()).catch(() => undefined));
+  });
 
   /** Docks to the other side; a panel that was dragged away docks where it was docked last. */
   function toggleDock() {
@@ -245,8 +259,9 @@ export function ThemeEditor() {
         ref={(el) => (panel = el)}
         class="theme-editor"
         classList={{
-          "theme-editor--left": dock() === "left" && position() === null,
-          "theme-editor--floating": position() !== null,
+          "theme-editor--window": inWindow,
+          "theme-editor--left": !inWindow && dock() === "left" && position() === null,
+          "theme-editor--floating": !inWindow && position() !== null,
         }}
         style={
           position()
@@ -261,8 +276,8 @@ export function ThemeEditor() {
       >
         <header
           class="theme-editor__header"
-          data-tooltip={tr("dragToMove")}
-          onPointerDown={startDrag}
+          data-tooltip={inWindow ? undefined : tr("dragToMove")}
+          onPointerDown={inWindow ? undefined : startDrag}
         >
           <h2 class="theme-editor__title">{tr("title")}</h2>
           <button
@@ -273,12 +288,38 @@ export function ThemeEditor() {
           >
             {tr("devtools")}
           </button>
-          <button type="button" class="btn btn--small btn--ghost" onClick={toggleDock}>
-            {dockLabel()}
-          </button>
-          <button type="button" class="icon-btn" aria-label={tr("close")} onClick={requestClose}>
-            <X class="icon" aria-hidden="true" />
-          </button>
+          <Show
+            when={inWindow}
+            fallback={
+              <>
+                <button
+                  type="button"
+                  class="btn btn--small btn--ghost"
+                  data-tooltip={tr("undockHint")}
+                  onClick={() => void themeEditor.undock()}
+                >
+                  {tr("undock")}
+                </button>
+                <button type="button" class="btn btn--small btn--ghost" onClick={toggleDock}>
+                  {dockLabel()}
+                </button>
+              </>
+            }
+          >
+            <button
+              type="button"
+              class="btn btn--small btn--ghost"
+              data-tooltip={tr("dockBackHint")}
+              onClick={() => void themeEditor.dock()}
+            >
+              {tr("dockBack")}
+            </button>
+          </Show>
+          <Show when={!inWindow}>
+            <button type="button" class="icon-btn" aria-label={tr("close")} onClick={requestClose}>
+              <X class="icon" aria-hidden="true" />
+            </button>
+          </Show>
         </header>
         <div class="theme-editor__body">
           <div class="theme-editor__field">
@@ -346,72 +387,95 @@ export function ThemeEditor() {
           >
             <p class="field__hint theme-editor__note">{tr("accentHint")}</p>
           </Show>
-          <input
-            type="search"
-            class="input"
-            aria-label={tr("search")}
-            placeholder={tr("search")}
-            value={search()}
-            onInput={(e) => setSearch(e.currentTarget.value)}
-          />
-          <Show when={groups().length === 0}>
-            <p class="muted">{tr("noMatches")}</p>
-          </Show>
-          <For each={groups()}>
-            {(entry) => {
-              const isOpen = () => searching() || opened().includes(entry.group);
-              return (
-                <details
-                  class="theme-editor__group"
-                  open={isOpen()}
-                  onToggle={(e) => {
-                    // While a search holds every group open, toggles are not the user's choice.
-                    if (searching()) return;
-                    const others = opened().filter((group) => group !== entry.group);
-                    setOpened(e.currentTarget.open ? [...others, entry.group] : others);
-                  }}
-                >
-                  <summary>
-                    <span>{tr(GROUP_TITLES[entry.group])}</span>
-                    <Show when={changedIn(entry.variables) > 0}>
-                      <span class="theme-editor__count">
-                        {tr("changedCount", { count: changedIn(entry.variables) })}
-                      </span>
-                    </Show>
-                  </summary>
-                  {/* Rows exist only while their group is open: the advanced group is long. */}
-                  <Show when={isOpen()}>
-                    <ul class="theme-editor__vars">
-                      <For each={entry.variables}>
-                        {(variable) => (
-                          <VariableRow variable={variable} vars={vars()} baseVars={baseVars()} />
-                        )}
-                      </For>
-                    </ul>
-                  </Show>
-                </details>
-              );
-            }}
-          </For>
-          <div class="theme-editor__field">
-            <label for="theme-editor-css">{tr("customCss")}</label>
-            <textarea
-              id="theme-editor-css"
-              class="input input--multiline theme-editor__css"
-              spellcheck={false}
-              aria-describedby="theme-editor-css-hint"
-              value={draft().css}
-              onInput={(e) => themeEditor.update({ css: e.currentTarget.value })}
-            />
-            <p class="field__hint" id="theme-editor-css-hint">
-              {tr("customCssHint")}
-            </p>
-            <Show when={!hasBalancedBraces(draft().css)}>
-              <p class="field__hint error-text" role="alert">
-                {tr("cssUnbalanced")}
-              </p>
-            </Show>
+          <div class="segmented theme-editor__tabs" role="tablist" aria-label={tr("tabsLabel")}>
+            <button
+              type="button"
+              role="tab"
+              class="segmented__option"
+              aria-selected={tab() === "variables"}
+              onClick={() => setTab("variables")}
+            >
+              {tr("tabVariables")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="segmented__option"
+              aria-selected={tab() === "css"}
+              onClick={() => setTab("css")}
+            >
+              {tr("tabCss")}
+              <Show when={draft().css.trim() !== ""}>
+                <span class="theme-editor__count">•</span>
+              </Show>
+            </button>
           </div>
+          <Show when={tab() === "variables"}>
+            <input
+              type="search"
+              class="input"
+              aria-label={tr("search")}
+              placeholder={tr("search")}
+              value={search()}
+              onInput={(e) => setSearch(e.currentTarget.value)}
+            />
+            <Show when={groups().length === 0}>
+              <p class="muted">{tr("noMatches")}</p>
+            </Show>
+            <For each={groups()}>
+              {(entry) => {
+                const isOpen = () => searching() || opened().includes(entry.group);
+                return (
+                  <details
+                    class="theme-editor__group"
+                    open={isOpen()}
+                    onToggle={(e) => {
+                      // While a search holds every group open, toggles are not the user's choice.
+                      if (searching()) return;
+                      const others = opened().filter((group) => group !== entry.group);
+                      setOpened(e.currentTarget.open ? [...others, entry.group] : others);
+                    }}
+                  >
+                    <summary>
+                      <span>{tr(GROUP_TITLES[entry.group])}</span>
+                      <Show when={changedIn(entry.variables) > 0}>
+                        <span class="theme-editor__count">
+                          {tr("changedCount", { count: changedIn(entry.variables) })}
+                        </span>
+                      </Show>
+                    </summary>
+                    {/* Rows exist only while their group is open: the advanced group is long. */}
+                    <Show when={isOpen()}>
+                      <ul class="theme-editor__vars">
+                        <For each={entry.variables}>
+                          {(variable) => (
+                            <VariableRow variable={variable} vars={vars()} baseVars={baseVars()} />
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                  </details>
+                );
+              }}
+            </For>
+          </Show>
+          <Show when={tab() === "css"}>
+            <div class="theme-editor__field theme-editor__field--fill">
+              <CssEditor
+                value={draft().css}
+                label={tr("customCss")}
+                onChange={(css) => themeEditor.update({ css })}
+              />
+              <p class="field__hint" id="theme-editor-css-hint">
+                {tr("customCssHint")}
+              </p>
+              <Show when={!hasBalancedBraces(draft().css)}>
+                <p class="field__hint error-text" role="alert">
+                  {tr("cssUnbalanced")}
+                </p>
+              </Show>
+            </div>
+          </Show>
         </div>
         <footer class="theme-editor__footer">
           <button

@@ -5,7 +5,13 @@
 import fs from "node:fs";
 
 const list = await (await fetch("http://127.0.0.1:9222/json")).json();
-const ws = new WebSocket(list.find((t) => t.type === "page").webSocketDebuggerUrl);
+// CDP_TARGET=theme-editor picks the page whose address contains that text (a second window).
+const wanted = process.env.CDP_TARGET;
+// Not about:blank, which hidden helper windows show.
+const pages = list.filter((t) => t.type === "page" && (wanted === "main" || !wanted ? t.url !== "about:blank" : true));
+// CDP_TARGET=main picks the main window when a second one is open.
+const page = wanted === "main" ? pages.find((t) => !t.url.includes("window=")) : wanted ? pages.find((t) => t.url.includes(wanted)) : pages.find((t) => !t.url.includes("window=")) ?? pages[0];
+const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve) => (ws.onopen = resolve));
 let id = 0;
 const pending = new Map();

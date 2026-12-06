@@ -15,6 +15,7 @@ mod protocol;
 mod safe_mode;
 mod signin;
 mod startup;
+mod theme_editor_window;
 mod tray;
 mod tray_theme;
 mod updates;
@@ -424,17 +425,19 @@ impl TokenStore for SharedTokenStore {
     }
 }
 
-/// Only the main window may call app commands. Store login windows load remote pages and must
+/// Only the main window and the theme editor's own window (our page, same bundle) may call app
+/// commands. Store login windows load remote pages and must
 /// never reach the core, whatever those pages do (they also have no capability, see
 /// capabilities/default.json).
 fn main_window_only(
     handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        if invoke.message.webview().label() != "main" {
+        let label = invoke.message.webview().label().to_string();
+        if label != "main" && label != theme_editor_window::LABEL {
             tracing::warn!(
                 command = %invoke.message.command(),
-                window = %invoke.message.webview().label(),
+                window = %label,
                 "rejected a command from a non-main window"
             );
             invoke
@@ -532,6 +535,7 @@ pub fn run() {
             app.manage(state.clone());
             cli_server::spawn(started.pipe, state.clone(), app.handle().clone());
             app.manage(window::Lifecycle::default());
+            app.manage(theme_editor_window::Handoff::default());
             app.manage(game_window::GameWindow::default());
             app.manage(updates::Updates::default());
             app.manage(backups::QuitGuard::default());
@@ -747,6 +751,9 @@ pub fn run() {
             commands::set_category_filter,
             commands::set_category_auto_keep,
             commands::open_devtools,
+            theme_editor_window::open_theme_editor_window,
+            theme_editor_window::take_theme_editor_state,
+            theme_editor_window::close_theme_editor_window,
             commands::reorder_categories,
             commands::merge_categories,
             commands::separate_category_source,

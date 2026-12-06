@@ -7278,6 +7278,22 @@ ul {
   border-radius: var(--qk-radius-lg);
   box-shadow: var(--qk-shadow-dialog);
 }
+/* In its own window the editor fills it: the window's frame replaces the panel's. */
+.theme-editor-window {
+  height: 100vh;
+}
+.theme-editor--window {
+  position: static;
+  width: auto;
+  max-width: none;
+  height: 100vh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.theme-editor--window .theme-editor__header {
+  cursor: default;
+}
 .theme-editor--left {
   right: auto;
   left: var(--qk-space-2);
@@ -7422,12 +7438,33 @@ ul {
 .theme-var__error {
   grid-column: 1 / -1;
 }
-.theme-editor__css {
+.theme-editor__field--fill {
+  flex: 1;
   min-height: var(--qk-theme-editor-css-height);
+}
+.theme-editor__tabs {
+  flex: none;
+  align-self: flex-start;
+}
+.css-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.css-editor__host {
+  flex: 1;
+  min-height: 0;
+}
+.css-editor__host .cm-editor {
+  height: 100%;
+}
+.css-editor__fallback {
+  flex: 1;
   padding: var(--qk-space-2);
   font-family: var(--qk-font-mono);
   font-size: var(--qk-font-size-sm);
-  resize: vertical;
+  resize: none;
 }
 .theme-editor__footer {
   display: flex;

@@ -203,8 +203,11 @@ export function App() {
     });
 
     window.addEventListener("keydown", onKeyDown);
+    // An editor window shows its draft here.
+    const stopEditorWindow = themeEditor.connect();
 
     onCleanup(() => {
+      stopEditorWindow();
       disposed = true;
       cleanup?.();
       window.removeEventListener("keydown", onKeyDown);
@@ -404,7 +407,7 @@ export function App() {
         {(game) => <ActivityDrawer game={game} onClose={() => store.closeActivityDrawer()} />}
       </Show>
       <ExtensionDialogs />
-      <Show when={themeEditor.isOpen()}>
+      <Show when={themeEditor.isOpen() && !themeEditor.inWindow}>
         <ThemeEditor />
       </Show>
       <Toasts />

@@ -321,7 +321,7 @@
   /* Theme editor panel (above the page, below dialogs). */
   --qk-theme-editor-width: 420px;
   --qk-theme-editor-min-height: 320px;
-  --qk-theme-editor-css-height: 160px;
+  --qk-theme-editor-css-height: 260px;
   --qk-theme-var-color-width: 36px;
   --qk-z-editor: 9;
   /* Height of the values in the game page's stat row (fits the status button). */

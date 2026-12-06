@@ -428,7 +428,7 @@ async function build(plugin: PluginInfo, problems: PluginThemeProblem[]): Promis
 
 /** User themes copy their base's CSS when registered: register them (and an open draft) again. */
 function refreshDerived() {
-  const editing = themeEditor.isOpen() ? themeEditor.draft().id : undefined;
+  const editing = themeEditor.editingId();
   refreshUserThemes(editing);
   themeEditor.refresh();
 }

@@ -5,6 +5,9 @@
  *
  * While the editor is open the draft is registered under the theme's id and shown through
  * `previewAppearance`, so the saved settings stay untouched; closing shows them again.
+ *
+ * The editor can also live in a window of its own (`undock`, see themeEditorWindow.ts): that page
+ * holds the session and tells the main window what to show, and the main window only previews.
  */
 import { createSignal } from "solid-js";
 import type { Appearance } from "../bindings/Appearance";
@@ -30,11 +33,26 @@ import {
 import {
   baseTheme,
   getUserTheme,
+  loadUserThemes,
   registerUserTheme,
   setSavedUserThemes,
   userThemes,
   withSavedTheme,
 } from "./userThemeStore";
+import {
+  decodeState,
+  encodeState,
+  EVENT_GONE,
+  EVENT_OPEN,
+  EVENT_PREVIEW,
+  EVENT_REDOCK,
+  EVENT_SAVED,
+  isEditorWindow,
+  isOpenRequest,
+  isPreviewState,
+  type EditorState,
+  type PreviewState,
+} from "./themeEditorWindow";
 import {
   emptyOverrides,
   exportedTheme,
@@ -72,6 +90,12 @@ const [target, setTarget] = createSignal<EditTarget>("auto");
 /** Counts up when this module saved the settings, so a settings page can load them again. */
 const [settingsSaved, setSettingsSaved] = createSignal(0);
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** This page is the editor's own window. */
+const inWindow = isEditorWindow();
+/** Main window: the editor is open in its own window. */
+const [undocked, setUndocked] = createSignal(false);
+/** Main window: the id of the draft the editor window showed last. */
+let remoteId: string | undefined;
 
 const same = (a: UserTheme, b: UserTheme) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -85,25 +109,51 @@ const isDirty = () => {
 /** Whether the theme in the editor was never saved. */
 const isNew = () => session()?.savedId === null;
 
+/** What the main window needs to show the draft. */
+function previewState(): PreviewState | null {
+  const current = session();
+  if (!current) return null;
+  return { draft: draft(), scheme: scheme(), params: current.params };
+}
+
+/** Everything the editor holds, for the other window. */
+function editorState(): EditorState | null {
+  const current = session();
+  const shown = previewState();
+  if (!current || !shown) return null;
+  return { ...shown, savedId: current.savedId, baseline: current.baseline, target: target() };
+}
+
+/** The editor window tells the main window what to show. */
+function announce(): void {
+  const shown = previewState();
+  if (shown) void api.emitEditorEvent(EVENT_PREVIEW, shown).catch(() => undefined);
+}
+
 /** Registers the draft now (cancelling a pending delayed update). */
 function flush(): void {
   clearTimeout(timer);
   timer = undefined;
-  if (isOpen()) registerUserTheme(draft());
+  if (!isOpen()) return;
+  registerUserTheme(draft());
+  if (inWindow) announce();
 }
 
-/** Shows the draft's theme in the edited mode, whatever the settings say. */
-function showPreview(): void {
-  const current = session();
-  if (!current) return;
-  const id = draft().id;
-  const mode = scheme();
-  const extra = current.params;
+/** Shows a theme in a mode, whatever the settings say (`extra`: parameter values it starts with). */
+function previewTheme(id: string, mode: Scheme, extra: Record<string, ParamValue> | undefined) {
   previewAppearance((applied: Appearance) => ({
     theme: id,
     scheme: mode,
     params: extra && !applied.params[id] ? { ...applied.params, [id]: extra } : applied.params,
   }));
+}
+
+/** Shows the draft's theme in the edited mode (the editor window leaves that to the main window). */
+function showPreview(): void {
+  const current = session();
+  if (!current) return;
+  if (inWindow) announce();
+  else previewTheme(draft().id, scheme(), current.params);
 }
 
 /** Puts back what was registered under an id before the draft: the saved theme, or nothing. */
@@ -125,7 +175,7 @@ function begin(next: Session, theme: UserTheme): void {
 /** False (with a toast) when the editor holds unsaved changes that opening would lose. */
 function free(): boolean {
   if (!isDirty()) {
-    if (isOpen()) close();
+    if (isOpen()) endSession();
     return true;
   }
   store.pushToast("info", tr("busy"));
@@ -140,6 +190,7 @@ const takenNames = () => themes().map((theme) => theme.name);
  * based on a built-in or plugin theme (its saved parameter values come along).
  */
 function create(fromId: string): boolean {
+  if (undocked()) return askWindow({ kind: "create", from: fromId });
   if (!free()) return false;
   const source = getUserTheme(fromId);
   const from = getTheme(fromId) ?? getTheme(DEFAULT_THEME_ID);
@@ -162,6 +213,7 @@ function create(fromId: string): boolean {
 
 /** Opens the editor on a saved user theme. */
 function edit(id: string): boolean {
+  if (undocked()) return askWindow({ kind: "edit", id });
   const theme = getUserTheme(id);
   if (!theme) return false;
   if (session()?.savedId === id) return true;
@@ -214,8 +266,8 @@ function discard(): void {
   flush();
 }
 
-/** Closes the editor without saving and shows the saved appearance again. */
-function close(): void {
+/** Ends the editing here: the draft goes, the saved appearance shows again. */
+function endSession(): void {
   const current = session();
   if (!current) return;
   clearTimeout(timer);
@@ -224,7 +276,149 @@ function close(): void {
   setSession(null);
   setDraft(NO_THEME);
   restoreRegistration(id);
-  previewAppearance(null);
+  if (!inWindow) previewAppearance(null);
+}
+
+/** Closes the editor without saving and shows the saved appearance again. */
+function close(): void {
+  endSession();
+  // The main window hears of the closed window and shows the saved appearance.
+  if (inWindow) void api.closeThemeEditorWindow().catch(() => undefined);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The editor in its own window
+
+/** Main window: the editor moves to a window of its own, the draft and all. */
+async function undock(): Promise<boolean> {
+  const state = editorState();
+  if (!state || inWindow) return false;
+  flush();
+  try {
+    await api.openThemeEditorWindow(tr("windowTitle"), encodeState({ ...state, draft: draft() }));
+  } catch (error) {
+    store.pushToast("error", errorMessage(error));
+    return false;
+  }
+  // The registered draft and the preview stay: the window keeps them up to date from here on.
+  clearTimeout(timer);
+  timer = undefined;
+  remoteId = state.draft.id;
+  setUndocked(true);
+  setSession(null);
+  setDraft(NO_THEME);
+  return true;
+}
+
+/** Editor window: back to the main window, which continues with this state. */
+async function dock(): Promise<void> {
+  const state = editorState();
+  if (!state) {
+    close();
+    return;
+  }
+  flush();
+  try {
+    await api.closeThemeEditorWindow(encodeState({ ...state, draft: draft() }));
+  } catch (error) {
+    store.pushToast("error", errorMessage(error));
+  }
+}
+
+/** Main window: asks the open editor window to edit or create a theme, and brings it forward. */
+function askWindow(request: { kind: "edit"; id: string } | { kind: "create"; from: string }) {
+  void api.emitEditorEvent(EVENT_OPEN, request).catch(() => undefined);
+  void api.openThemeEditorWindow(tr("windowTitle")).catch(() => undefined);
+  return true;
+}
+
+/** Editor window: takes over the state it was opened with. */
+function restore(state: EditorState): void {
+  setSession({ savedId: state.savedId, baseline: state.baseline, params: state.params });
+  setDraft(state.draft);
+  setScheme(state.scheme);
+  setTarget(state.target);
+  registerUserTheme(state.draft);
+  showPreview();
+}
+
+/** Main window: shows what the editor window sends. */
+function showRemote(state: PreviewState): void {
+  if (remoteId !== undefined && remoteId !== state.draft.id) restoreRegistration(remoteId);
+  remoteId = state.draft.id;
+  setUndocked(true);
+  registerUserTheme(state.draft);
+  previewTheme(state.draft.id, state.scheme, state.params);
+}
+
+/** Main window: the editor window is gone, so the saved appearance shows again. */
+function endRemote(keepPreview = false): void {
+  if (!undocked()) return;
+  setUndocked(false);
+  if (remoteId !== undefined) restoreRegistration(remoteId);
+  remoteId = undefined;
+  if (!keepPreview) previewAppearance(null);
+}
+
+/** Main window: reads the themes and settings the editor window saved. */
+async function reloadSaved(): Promise<void> {
+  try {
+    await loadUserThemes(remoteId);
+    store.applySettings(await api.getSettings());
+    setSettingsSaved((n) => n + 1);
+  } catch (error) {
+    store.pushToast("error", errorMessage(error));
+  }
+}
+
+const noStop = () => undefined;
+
+function listenAll(handlers: Record<string, (payload: unknown) => void>): () => void {
+  const stops: Promise<() => void>[] = Object.entries(handlers).map(([name, handler]) => {
+    try {
+      return api.onEditorEvent(name, handler).catch(() => noStop);
+    } catch {
+      // Without the shell (a plain browser, tests) there are no windows to follow.
+      return Promise.resolve(noStop);
+    }
+  });
+  return () => {
+    for (const stop of stops) void stop.then((off) => off()).catch(() => undefined);
+  };
+}
+
+/** Main window: follows the editor window. Returns the function that stops. */
+function connect(): () => void {
+  const stop = listenAll({
+    [EVENT_PREVIEW]: (payload) => {
+      if (isPreviewState(payload)) showRemote(payload);
+    },
+    [EVENT_SAVED]: () => void reloadSaved(),
+    [EVENT_REDOCK]: (payload) => {
+      const state = typeof payload === "string" ? decodeState(payload) : null;
+      endRemote(state !== null);
+      if (state) {
+        // The editor continues here, as it was in the window.
+        restore(state);
+      }
+    },
+    [EVENT_GONE]: () => {
+      endRemote();
+      void reloadSaved();
+    },
+  });
+  return stop;
+}
+
+/** Editor window: follows requests of the main window. Returns the function that stops. */
+function connectWindow(): () => void {
+  return listenAll({
+    [EVENT_OPEN]: (payload) => {
+      if (!isOpenRequest(payload)) return;
+      if (payload.kind === "edit") edit(payload.id);
+      else create(payload.from);
+    },
+  });
 }
 
 /** Saves the settings with another appearance and tells the app and open settings pages. */
@@ -290,6 +484,7 @@ async function save(asCopy = false): Promise<boolean> {
       store.pushToast("error", errorMessage(error));
     }
   }
+  if (inWindow) void api.emitEditorEvent(EVENT_SAVED, null).catch(() => undefined);
   store.pushToast("info", tr("saved", { name }));
   return true;
 }
@@ -313,6 +508,7 @@ async function remove(id: string): Promise<boolean> {
     store.pushToast("error", errorMessage(error));
     return false;
   }
+  if (inWindow) void api.emitEditorEvent(EVENT_SAVED, null).catch(() => undefined);
   store.pushToast("info", tr("deleted", { name: theme.name }));
   return true;
 }
@@ -334,7 +530,19 @@ async function exportPlugin(id: string): Promise<string | null> {
 }
 
 export const themeEditor = {
+  /** The editor is open here (as a panel of this window, or this is the editor window). */
   isOpen,
+  /** Main window: the editor is open in its own window. */
+  undocked,
+  /** Whether this page is the editor's own window. */
+  inWindow,
+  /** The theme being edited, wherever the editor is open; undefined when it is closed. */
+  editingId: (): string | undefined => (isOpen() ? draft().id : undocked() ? remoteId : undefined),
+  undock,
+  dock,
+  restore,
+  connect,
+  connectWindow,
   isDirty,
   isNew,
   /** The theme as edited (meaningful while the editor is open). */

@@ -1,6 +1,8 @@
 import { render } from "solid-js/web";
 import { App } from "./App";
+import { ThemeEditorWindow } from "./ThemeEditorWindow";
 import { installFocusRing } from "./lib/focusRing";
+import { isEditorWindow } from "./lib/themeEditorWindow";
 import { applyCachedAppearance } from "./lib/themes";
 import "./theme.css";
 import "./app.css";
@@ -11,5 +13,5 @@ installFocusRing();
 
 const root = document.getElementById("root");
 if (root) {
-  render(() => <App />, root);
+  render(() => (isEditorWindow() ? <ThemeEditorWindow /> : <App />), root);
 }
