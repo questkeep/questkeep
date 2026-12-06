@@ -143,19 +143,19 @@ function ThemeCard(props: {
             <CardAction
               label={trEditor("customize")}
               name={trEditor("customizeTheme", name())}
-              onClick={() => themeEditor.create(props.theme.id)}
+              onClick={() => themeEditor.createInWindow(props.theme.id)}
             />
           }
         >
           <CardAction
             label={trEditor("edit")}
             name={trEditor("editTheme", name())}
-            onClick={() => themeEditor.edit(props.theme.id)}
+            onClick={() => themeEditor.editInWindow(props.theme.id)}
           />
           <CardAction
             label={trEditor("duplicate")}
             name={trEditor("duplicateTheme", name())}
-            onClick={() => themeEditor.create(props.theme.id)}
+            onClick={() => themeEditor.createInWindow(props.theme.id)}
           />
           <CardAction
             label={trEditor("exportShort")}
@@ -406,7 +406,7 @@ export function AppearanceSection(props: { model: SettingsModel }) {
           <button
             type="button"
             class="btn btn--small"
-            onClick={() => themeEditor.create(theme()?.id ?? DEFAULT_THEME_ID)}
+            onClick={() => themeEditor.createInWindow(theme()?.id ?? DEFAULT_THEME_ID)}
           >
             {trEditor("createTheme")}
           </button>

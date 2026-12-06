@@ -1,4 +1,5 @@
-import X from "lucide-solid/icons/x";
+import Crosshair from "lucide-solid/icons/crosshair";
+import RotateCcw from "lucide-solid/icons/rotate-ccw";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
@@ -26,6 +27,7 @@ import {
 import { CssEditor } from "./CssEditor";
 import { Modal } from "./Modal";
 import { Select } from "./Select";
+import { WindowControls } from "./WindowControls";
 
 const tr = translator(themeEditorText);
 const trCommon = translator(shellCommon);
@@ -57,18 +59,41 @@ const GROUP_TITLES = {
 /** The groups that start open; the rest (the long advanced one above all) open on demand. */
 const OPEN_AT_START: VariableGroup[] = ["surfaces", "text", "accent"];
 
+type Tab = "variables" | "css" | "theme";
+const TABS: { id: Tab; label: "tabVariables" | "tabCss" | "tabTheme" }[] = [
+  { id: "variables", label: "tabVariables" },
+  { id: "css", label: "tabCss" },
+  { id: "theme", label: "tabTheme" },
+];
+
+/** How many selectors the "used by" tooltip names before it says "and N more". */
+const TOOLTIP_SELECTORS = 3;
+
 const inputId = (name: string) => `theme-var${name.slice(1)}`;
 
 const overrides = () => themeEditor.draft().overrides;
 
+/** Something to save: changes, or a theme that was never saved. */
+const unsaved = () => themeEditor.isDirty() || themeEditor.isNew();
+
 /** Themes a user theme can build on: everything but user themes. */
 const bases = () => themes().filter((theme) => theme.origin !== "user");
 
-/** `value` kept between 0 and `max` (0 when `max` is negative). */
-const clamp = (value: number, max: number) => Math.min(Math.max(0, value), Math.max(0, max));
+/** What the locate button's tooltip says: where the variable is used in the app. */
+function usageTooltip(name: string): string {
+  const selectors = themeEditor.usageOf(name);
+  if (selectors.length === 0) return tr("noUsage");
+  const names = selectors
+    .slice(0, TOOLTIP_SELECTORS)
+    .map((selector) => (selector.length > 48 ? `${selector.slice(0, 47)}…` : selector))
+    .join(", ");
+  return selectors.length > TOOLTIP_SELECTORS
+    ? tr("usedByMore", { selectors: names, count: selectors.length - TOOLTIP_SELECTORS })
+    : tr("usedBy", { selectors: names });
+}
 
-/** One variable: its name, an editor for its kind, where it is overridden, and Reset. */
-function VariableRow(props: {
+/** One variable: its label, an editor for its kind, where it is overridden, and Reset. */
+function VariableCell(props: {
   variable: ThemeVariable;
   /** The theme's variables as edited, and those of its base alone (what Reset shows). */
   vars: Map<string, string>;
@@ -116,11 +141,34 @@ function VariableRow(props: {
 
   return (
     <li class="theme-var" classList={{ "theme-var--changed": source() !== null }}>
-      <label class="theme-var__label" for={inputId(name())}>
-        <span>{props.variable.label}</span>
-        <code class="theme-var__name">{name()}</code>
-      </label>
-      <Show when={source()}>{(where) => <span class="theme-var__mark">{tr(where())}</span>}</Show>
+      <div class="theme-var__head">
+        <label class="theme-var__label" for={inputId(name())} data-tooltip={name()}>
+          {props.variable.label}
+        </label>
+        <Show when={source()}>{(where) => <span class="theme-var__mark">{tr(where())}</span>}</Show>
+        <button
+          type="button"
+          class="icon-btn theme-var__icon"
+          aria-label={tr("locate")}
+          data-tooltip={usageTooltip(name())}
+          onClick={() => themeEditor.locateVariable(name())}
+        >
+          <Crosshair class="icon" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn theme-var__icon"
+          disabled={source() === null}
+          aria-label={tr("resetVariable", { label: props.variable.label })}
+          data-tooltip={tr("reset")}
+          onClick={() => {
+            setInvalid(false);
+            themeEditor.setOverride(props.variable, undefined, true);
+          }}
+        >
+          <RotateCcw class="icon" aria-hidden="true" />
+        </button>
+      </div>
       <div class="theme-var__controls">
         <Show when={isColor()}>
           <input
@@ -147,18 +195,6 @@ function VariableRow(props: {
           onInput={(e) => typed(e.currentTarget.value)}
           onKeyDown={onKeyDown}
         />
-        <button
-          type="button"
-          class="btn btn--small btn--ghost"
-          disabled={source() === null}
-          aria-label={tr("resetVariable", { label: props.variable.label })}
-          onClick={() => {
-            setInvalid(false);
-            themeEditor.setOverride(props.variable, undefined, true);
-          }}
-        >
-          {tr("reset")}
-        </button>
       </div>
       <Show when={invalid()}>
         <p class="field__hint error-text theme-var__error" role="alert">
@@ -170,21 +206,16 @@ function VariableRow(props: {
 }
 
 /**
- * The live theme editor: a panel beside the app (not a dialog), so the app stays usable while a
- * theme is edited. Rendered by App while `themeEditor.isOpen()`, or filling the editor's own
- * window (`themeEditor.inWindow`), where the app shows the theme.
+ * The theme editor, the page of its own window: a title bar of its own (name, Discard and Save
+ * stay in reach), and tabs for the variables, the custom CSS and the theme's own settings. The
+ * app shows the theme while it is edited.
  */
 export function ThemeEditor() {
-  const inWindow = themeEditor.inWindow;
   const [search, setSearch] = createSignal("");
-  const [tab, setTab] = createSignal<"variables" | "css">("variables");
+  const [tab, setTab] = createSignal<Tab>("variables");
   const [opened, setOpened] = createSignal<VariableGroup[]>(OPEN_AT_START);
-  const [dock, setDock] = createSignal<"left" | "right">("right");
-  /** Where the panel was dragged to; null while docked. */
-  const [position, setPosition] = createSignal<{ x: number; y: number } | null>(null);
   const [asking, setAsking] = createSignal(false);
-  let panel: HTMLElement | undefined;
-  let stopDrag: (() => void) | undefined;
+  const tabButtons: Partial<Record<Tab, HTMLButtonElement>> = {};
 
   const draft = themeEditor.draft;
   const scheme = themeEditor.scheme;
@@ -211,30 +242,8 @@ export function ThemeEditor() {
     else themeEditor.close();
   }
 
-  function startDrag(event: PointerEvent) {
-    if (!panel || (event.target as Element).closest("button, input, select")) return;
-    const box = panel.getBoundingClientRect();
-    const grab = { x: event.clientX - box.left, y: event.clientY - box.top };
-    const header = (event.currentTarget as HTMLElement).offsetHeight;
-    const move = (moved: PointerEvent) =>
-      setPosition({
-        x: clamp(moved.clientX - grab.x, window.innerWidth - box.width),
-        y: clamp(moved.clientY - grab.y, window.innerHeight - header),
-      });
-    stopDrag?.();
-    stopDrag = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stopDrag as () => void);
-      stopDrag = undefined;
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stopDrag);
-    event.preventDefault();
-  }
-  onCleanup(() => stopDrag?.());
-  // The window's own close button asks about unsaved changes like the panel's Close does.
+  // The window's own close (Alt+F4) asks about unsaved changes like the Close button does.
   onMount(() => {
-    if (!inWindow) return;
     const stop = api.onWindowCloseRequested((event) => {
       if (!themeEditor.isDirty()) return;
       event.preventDefault();
@@ -243,182 +252,125 @@ export function ThemeEditor() {
     onCleanup(() => void stop.then((off) => off()).catch(() => undefined));
   });
 
-  /** Docks to the other side; a panel that was dragged away docks where it was docked last. */
-  function toggleDock() {
-    if (position()) setPosition(null);
-    else setDock(dock() === "right" ? "left" : "right");
+  /** Arrow keys, Home and End move between the tabs (the focused one is the selected one). */
+  function onTabKeyDown(event: KeyboardEvent) {
+    const index = TABS.findIndex((entry) => entry.id === tab());
+    let next = index;
+    if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = TABS.length - 1;
+    else return;
+    event.preventDefault();
+    const target = TABS[next]?.id ?? "variables";
+    setTab(target);
+    tabButtons[target]?.focus();
   }
-  const dockLabel = () =>
-    position()
-      ? tr(dock() === "right" ? "dockRight" : "dockLeft")
-      : tr(dock() === "right" ? "dockLeft" : "dockRight");
 
   return (
     <>
-      <aside
-        ref={(el) => (panel = el)}
-        class="theme-editor"
-        classList={{
-          "theme-editor--window": inWindow,
-          "theme-editor--left": !inWindow && dock() === "left" && position() === null,
-          "theme-editor--floating": !inWindow && position() !== null,
-        }}
-        style={
-          position()
-            ? {
-                "--qk-theme-editor-x": `${position()?.x ?? 0}px`,
-                "--qk-theme-editor-y": `${position()?.y ?? 0}px`,
-              }
-            : undefined
-        }
-        role="complementary"
-        aria-label={tr("title")}
-      >
-        <header
-          class="theme-editor__header"
-          data-tooltip={inWindow ? undefined : tr("dragToMove")}
-          onPointerDown={inWindow ? undefined : startDrag}
-        >
-          <h2 class="theme-editor__title">{tr("title")}</h2>
-          <button
-            type="button"
-            class="btn btn--small btn--ghost"
-            data-tooltip={tr("devtoolsHint")}
-            onClick={() => void api.openDevtools().catch(() => undefined)}
-          >
-            {tr("devtools")}
-          </button>
-          <Show
-            when={inWindow}
-            fallback={
-              <>
-                <button
-                  type="button"
-                  class="btn btn--small btn--ghost"
-                  data-tooltip={tr("undockHint")}
-                  onClick={() => void themeEditor.undock()}
-                >
-                  {tr("undock")}
-                </button>
-                <button type="button" class="btn btn--small btn--ghost" onClick={toggleDock}>
-                  {dockLabel()}
-                </button>
-              </>
-            }
-          >
+      <div class="theme-editor" role="region" aria-label={tr("title")}>
+        <header class="theme-editor__titlebar" data-tauri-drag-region>
+          <div class="theme-editor__heading" data-tauri-drag-region>
+            <h1 class="theme-editor__title" data-tauri-drag-region>
+              {draft().name || tr("title")}
+            </h1>
+            <Show when={unsaved()}>
+              <span class="theme-editor__unsaved">{tr("unsavedBadge")}</span>
+            </Show>
+          </div>
+          <div class="theme-editor__actions">
             <button
               type="button"
               class="btn btn--small btn--ghost"
-              data-tooltip={tr("dockBackHint")}
-              onClick={() => void themeEditor.dock()}
+              data-tooltip={tr("devtoolsHint")}
+              onClick={() => void api.openDevtools().catch(() => undefined)}
             >
-              {tr("dockBack")}
+              {tr("devtools")}
             </button>
-          </Show>
-          <Show when={!inWindow}>
-            <button type="button" class="icon-btn" aria-label={tr("close")} onClick={requestClose}>
-              <X class="icon" aria-hidden="true" />
+            <button
+              type="button"
+              class="btn btn--small"
+              disabled={!themeEditor.isDirty()}
+              onClick={() => themeEditor.discard()}
+            >
+              {tr("discard")}
             </button>
-          </Show>
+            <button
+              type="button"
+              class="btn btn--small btn--primary"
+              disabled={!unsaved()}
+              onClick={() => void themeEditor.save()}
+            >
+              {tr("save")}
+            </button>
+          </div>
+          <WindowControls onClose={requestClose} />
         </header>
-        <div class="theme-editor__body">
-          <div class="theme-editor__field">
-            <label for="theme-editor-name">{tr("name")}</label>
-            <input
-              type="text"
-              id="theme-editor-name"
-              class="input"
-              maxLength={MAX_NAME_LENGTH}
-              autocomplete="off"
-              value={draft().name}
-              onInput={(e) => themeEditor.update({ name: e.currentTarget.value })}
-            />
-          </div>
-          <div class="theme-editor__field">
-            <label for="theme-editor-base">{tr("base")}</label>
-            <Select
-              id="theme-editor-base"
-              class="input"
-              value={draft().base}
-              options={[
-                ...(isBaseMissing(draft()) ? [{ value: draft().base, label: draft().base }] : []),
-                ...bases().map((theme) => ({ value: theme.id, label: theme.name })),
-              ]}
-              onChange={(id) => themeEditor.update({ base: id }, true)}
-            />
-            <Show when={isBaseMissing(draft())}>
-              <p class="field__hint">{tr("baseMissing", { id: draft().base })}</p>
-            </Show>
-          </div>
-          <div class="theme-editor__row">
-            <span id="theme-editor-mode-label">{tr("editedMode")}</span>
-            <div class="choice" role="radiogroup" aria-labelledby="theme-editor-mode-label">
-              <For each={SCHEMES}>
-                {(option) => (
-                  <label class="choice__option">
-                    <input
-                      type="radio"
-                      name="theme-editor-scheme"
-                      value={option}
-                      checked={scheme() === option}
-                      onChange={() => themeEditor.setEditScheme(option)}
-                    />
-                    <span>{tr(option)}</span>
-                  </label>
-                )}
-              </For>
-            </div>
-          </div>
-          <div class="theme-editor__field">
-            <label for="theme-editor-target">{tr("appliesTo")}</label>
-            <Select<EditTarget>
-              id="theme-editor-target"
-              class="input"
-              value={themeEditor.target()}
-              options={TARGETS.map((option) => ({ value: option.value, label: tr(option.label) }))}
-              onChange={(target) => themeEditor.setTarget(target)}
-            />
-          </div>
-          <Show
-            when={
-              overridesAccent(draft().overrides, scheme()) &&
-              base()?.params.some((param) => param.key === "accent")
-            }
-          >
-            <p class="field__hint theme-editor__note">{tr("accentHint")}</p>
-          </Show>
-          <div class="segmented theme-editor__tabs" role="tablist" aria-label={tr("tabsLabel")}>
-            <button
-              type="button"
-              role="tab"
-              class="segmented__option"
-              aria-selected={tab() === "variables"}
-              onClick={() => setTab("variables")}
-            >
-              {tr("tabVariables")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="segmented__option"
-              aria-selected={tab() === "css"}
-              onClick={() => setTab("css")}
-            >
-              {tr("tabCss")}
-              <Show when={draft().css.trim() !== ""}>
-                <span class="theme-editor__count">•</span>
-              </Show>
-            </button>
-          </div>
+        <div class="tabs" role="tablist" aria-label={tr("tabsLabel")} onKeyDown={onTabKeyDown}>
+          <For each={TABS}>
+            {(entry) => (
+              <button
+                type="button"
+                role="tab"
+                id={`theme-editor-tab-${entry.id}`}
+                aria-controls="theme-editor-panel"
+                class="tabs__tab"
+                aria-selected={tab() === entry.id}
+                tabIndex={tab() === entry.id ? 0 : -1}
+                ref={(el) => (tabButtons[entry.id] = el)}
+                onClick={() => setTab(entry.id)}
+              >
+                {tr(entry.label)}
+                <Show when={entry.id === "css" && draft().css.trim() !== ""}>
+                  <span class="theme-editor__count">•</span>
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
+        <div
+          class="theme-editor__body"
+          id="theme-editor-panel"
+          role="tabpanel"
+          aria-labelledby={`theme-editor-tab-${tab()}`}
+        >
           <Show when={tab() === "variables"}>
-            <input
-              type="search"
-              class="input"
-              aria-label={tr("search")}
-              placeholder={tr("search")}
-              value={search()}
-              onInput={(e) => setSearch(e.currentTarget.value)}
-            />
+            <div class="theme-editor__toolbar">
+              <input
+                type="search"
+                class="input"
+                aria-label={tr("search")}
+                placeholder={tr("search")}
+                value={search()}
+                onInput={(e) => setSearch(e.currentTarget.value)}
+              />
+              <span id="theme-editor-mode-label">{tr("editedMode")}</span>
+              <div class="choice" role="radiogroup" aria-labelledby="theme-editor-mode-label">
+                <For each={SCHEMES}>
+                  {(option) => (
+                    <label class="choice__option">
+                      <input
+                        type="radio"
+                        name="theme-editor-scheme"
+                        value={option}
+                        checked={scheme() === option}
+                        onChange={() => themeEditor.setEditScheme(option)}
+                      />
+                      <span>{tr(option)}</span>
+                    </label>
+                  )}
+                </For>
+              </div>
+            </div>
+            <Show
+              when={
+                overridesAccent(draft().overrides, scheme()) &&
+                base()?.params.some((param) => param.key === "accent")
+              }
+            >
+              <p class="field__hint theme-editor__note">{tr("accentHint")}</p>
+            </Show>
             <Show when={groups().length === 0}>
               <p class="muted">{tr("noMatches")}</p>
             </Show>
@@ -444,12 +396,12 @@ export function ThemeEditor() {
                         </span>
                       </Show>
                     </summary>
-                    {/* Rows exist only while their group is open: the advanced group is long. */}
+                    {/* Cells exist only while their group is open: the advanced group is long. */}
                     <Show when={isOpen()}>
                       <ul class="theme-editor__vars">
                         <For each={entry.variables}>
                           {(variable) => (
-                            <VariableRow variable={variable} vars={vars()} baseVars={baseVars()} />
+                            <VariableCell variable={variable} vars={vars()} baseVars={baseVars()} />
                           )}
                         </For>
                       </ul>
@@ -476,46 +428,74 @@ export function ThemeEditor() {
               </Show>
             </div>
           </Show>
-        </div>
-        <footer class="theme-editor__footer">
-          <button
-            type="button"
-            class="btn btn--primary"
-            disabled={!themeEditor.isDirty() && !themeEditor.isNew()}
-            onClick={() => void themeEditor.save()}
-          >
-            {tr("save")}
-          </button>
-          <button type="button" class="btn" onClick={() => void themeEditor.save(true)}>
-            {tr("saveCopy")}
-          </button>
-          <button
-            type="button"
-            class="btn"
-            disabled={!themeEditor.isDirty()}
-            onClick={() => themeEditor.discard()}
-          >
-            {tr("discard")}
-          </button>
-          <button
-            type="button"
-            class="btn"
-            disabled={themeEditor.isDirty() || themeEditor.isNew()}
-            aria-describedby="theme-editor-export-hint"
-            onClick={() => void themeEditor.exportPlugin(draft().id)}
-          >
-            {tr("exportPlugin")}
-          </button>
-          <button type="button" class="btn" onClick={requestClose}>
-            {tr("close")}
-          </button>
-          <Show when={themeEditor.isDirty() || themeEditor.isNew()}>
-            <p class="field__hint theme-editor__footer-hint" id="theme-editor-export-hint">
-              {tr("exportNeedsSave")}
-            </p>
+          <Show when={tab() === "theme"}>
+            <div class="theme-editor__form">
+              <div class="theme-editor__field">
+                <label for="theme-editor-name">{tr("name")}</label>
+                <input
+                  type="text"
+                  id="theme-editor-name"
+                  class="input"
+                  maxLength={MAX_NAME_LENGTH}
+                  autocomplete="off"
+                  value={draft().name}
+                  onInput={(e) => themeEditor.update({ name: e.currentTarget.value })}
+                />
+              </div>
+              <div class="theme-editor__field">
+                <label for="theme-editor-base">{tr("base")}</label>
+                <Select
+                  id="theme-editor-base"
+                  class="input"
+                  value={draft().base}
+                  options={[
+                    ...(isBaseMissing(draft())
+                      ? [{ value: draft().base, label: draft().base }]
+                      : []),
+                    ...bases().map((theme) => ({ value: theme.id, label: theme.name })),
+                  ]}
+                  onChange={(id) => themeEditor.update({ base: id }, true)}
+                />
+                <Show when={isBaseMissing(draft())}>
+                  <p class="field__hint">{tr("baseMissing", { id: draft().base })}</p>
+                </Show>
+              </div>
+              <div class="theme-editor__field">
+                <label for="theme-editor-target">{tr("appliesTo")}</label>
+                <Select<EditTarget>
+                  id="theme-editor-target"
+                  class="input"
+                  value={themeEditor.target()}
+                  options={TARGETS.map((option) => ({
+                    value: option.value,
+                    label: tr(option.label),
+                  }))}
+                  onChange={(target) => themeEditor.setTarget(target)}
+                />
+              </div>
+              <div class="theme-editor__buttons">
+                <button type="button" class="btn" onClick={() => void themeEditor.save(true)}>
+                  {tr("saveCopy")}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={unsaved()}
+                  aria-describedby="theme-editor-export-hint"
+                  onClick={() => void themeEditor.exportPlugin(draft().id)}
+                >
+                  {tr("exportPlugin")}
+                </button>
+              </div>
+              <Show when={unsaved()}>
+                <p class="field__hint" id="theme-editor-export-hint">
+                  {tr("exportNeedsSave")}
+                </p>
+              </Show>
+            </div>
           </Show>
-        </footer>
-      </aside>
+        </div>
+      </div>
       <Show when={asking()}>
         <Modal title={tr("unsavedTitle")} onClose={() => setAsking(false)}>
           <p>{tr("unsavedMessage", { name: draft().name })}</p>

@@ -319,11 +319,10 @@
   --qk-settings-param-color-width: 48px;
   --qk-settings-param-value-width: 52px;
   /* Theme editor panel (above the page, below dialogs). */
-  --qk-theme-editor-width: 420px;
-  --qk-theme-editor-min-height: 320px;
+  --qk-theme-editor-form-width: 480px;
+  --qk-theme-var-cell-width: 220px;
   --qk-theme-editor-css-height: 260px;
   --qk-theme-var-color-width: 36px;
-  --qk-z-editor: 9;
   /* Height of the values in the game page's stat row (fits the status button). */
   --qk-stat-value-height: 26px;
   /* Ring around small badges so they stand off the icon below. */
@@ -494,6 +493,7 @@
   --qk-z-sticky: 2;
   --qk-z-modal: 10;
   --qk-z-popover: 20;
+  --qk-z-locate: 25;
   --qk-z-tooltip: 30;
   /* Tooltips: space to their element and to the window edge, and how wide they get. */
   --qk-tooltip-gap: 6px;

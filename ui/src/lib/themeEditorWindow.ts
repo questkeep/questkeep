@@ -1,12 +1,12 @@
 /**
  * The theme editor in a window of its own. The main window shows the theme being edited; the
  * editor window holds the draft. They talk through events, and the shell (`theme_editor_window.rs`)
- * creates the window and carries the editor's state when it opens ("Open in window") and when it
- * goes back ("Dock").
+ * creates the window and hands it the editor's state when it opens.
  *
  *   editor -> main   `preview`  the draft and edited mode, on every change: the main window shows them
  *   editor -> main   `saved`    a theme was saved or deleted: the main window reloads themes and settings
- *   editor -> main   `redock`   (through the shell) the whole state, for the docked panel to continue
+ *   editor -> main   `locate`   selectors and a running number: outline that element in the app
+ *   main   -> editor `located`  how many matching elements are on screen (0: none to outline)
  *   shell  -> main   `gone`     the window closed
  *   main   -> editor `open`     edit or create another theme in the open window
  */
@@ -21,7 +21,8 @@ export const isEditorWindow = () =>
 export const EVENT_PREVIEW = "qk:theme-editor-preview";
 export const EVENT_SAVED = "qk:theme-editor-saved";
 export const EVENT_OPEN = "qk:theme-editor-open";
-export const EVENT_REDOCK = "qk:theme-editor-redock";
+export const EVENT_LOCATE = "qk:theme-editor-locate";
+export const EVENT_LOCATED = "qk:theme-editor-located";
 export const EVENT_GONE = "qk:theme-editor-gone";
 
 /** Where edits go; see `EditTarget` in themeEditor.ts. */
@@ -101,4 +102,20 @@ export function decodeState(text: string | null): EditorState | null {
   } catch {
     return null;
   }
+}
+
+/** A request to outline where a variable is used. */
+export interface LocateRequest {
+  selectors: string[];
+  /** Which of the matching elements: 0, 1, 2 … (wraps). */
+  index: number;
+}
+
+export function isLocateRequest(value: unknown): value is LocateRequest {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.selectors) &&
+    value.selectors.every((selector) => typeof selector === "string") &&
+    typeof value.index === "number"
+  );
 }

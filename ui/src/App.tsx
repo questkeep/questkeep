@@ -52,7 +52,6 @@ import type { KeywordFilterHandle } from "./components/KeywordFilter";
 import { store } from "./lib/store";
 import { themeEditor } from "./lib/themeEditor";
 import { PluginUpdatesDialog } from "./components/settings/PluginUpdatesDialog";
-import { ThemeEditor } from "./components/ThemeEditor";
 
 const tr = translator(shellCommon);
 
@@ -407,9 +406,6 @@ export function App() {
         {(game) => <ActivityDrawer game={game} onClose={() => store.closeActivityDrawer()} />}
       </Show>
       <ExtensionDialogs />
-      <Show when={themeEditor.isOpen() && !themeEditor.inWindow}>
-        <ThemeEditor />
-      </Show>
       <Toasts />
       <TooltipLayer />
     </div>

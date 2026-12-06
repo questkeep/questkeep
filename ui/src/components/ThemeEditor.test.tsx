@@ -63,6 +63,9 @@ beforeEach(() => {
   applyAppearance(APPLIED);
   vi.mocked(api.getSettings).mockResolvedValue(settings());
   vi.mocked(api.saveSettings).mockResolvedValue(undefined);
+  vi.mocked(api.emitEditorEvent).mockResolvedValue(undefined);
+  vi.mocked(api.onWindowCloseRequested).mockResolvedValue(() => undefined);
+  vi.mocked(api.closeThemeEditorWindow).mockResolvedValue(undefined);
   vi.mocked(api.saveUserTheme).mockResolvedValue(undefined);
 });
 
@@ -72,11 +75,14 @@ afterEach(() => {
   setSavedUserThemes([]);
 });
 
+const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+
 describe("ThemeEditor", () => {
-  it("opens on a new theme made from another and previews it without saving anything", () => {
+  it("opens on a new theme made from another and previews it without saving anything", async () => {
     expect(themeEditor.create("fjord")).toBe(true);
     render(() => <ThemeEditor />);
-    expect(screen.getByRole("complementary", { name: "Theme editor" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Theme editor" })).toBeInTheDocument();
+    await openTab("Theme");
     expect(screen.getByLabelText("Name")).toHaveValue("Fjord custom");
     expect(screen.getByLabelText("Based on")).toHaveTextContent("Fjord");
     expect(root.dataset.theme).toBe("user-fjord-custom");
@@ -209,7 +215,9 @@ describe("ThemeEditor", () => {
     expect(themeEditor.draft().overrides.light).toEqual({ "--qk-color-bg": "#ffeedd" });
 
     // "Both modes" sends colors to both as well.
+    await openTab("Theme");
     await chooseOption(screen.getByLabelText("Changes apply to"), "Both modes");
+    await openTab("Variables");
     await fireEvent.input(screen.getByLabelText("Text: pick a color"), {
       target: { value: "#000000" },
     });
@@ -232,8 +240,8 @@ describe("ThemeEditor", () => {
   it("applies custom CSS only inside the theme and warns about a stray brace", async () => {
     themeEditor.create("fjord");
     render(() => <ThemeEditor />);
-    await fireEvent.click(screen.getByRole("tab", { name: "Custom CSS" }));
-    const css = screen.getByLabelText("Custom CSS");
+    await openTab("Custom CSS");
+    const css = screen.getByRole("textbox", { name: "Custom CSS" });
     vi.useFakeTimers();
     await fireEvent.input(css, { target: { value: ".btn { text-transform: uppercase; }" } });
     await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
@@ -275,9 +283,11 @@ describe("ThemeEditor", () => {
   it("asks before closing with unsaved changes; Escape does not close", async () => {
     themeEditor.create("fjord");
     render(() => <ThemeEditor />);
-    const panel = screen.getByRole("complementary");
+    const panel = screen.getByRole("region");
+    await openTab("Theme");
     await fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
     expect(themeEditor.isOpen()).toBe(true);
+    await openTab("Variables");
     await fireEvent.input(screen.getByLabelText("Background: pick a color"), {
       target: { value: "#ff0000" },
     });
@@ -304,7 +314,9 @@ describe("ThemeEditor", () => {
   it("saves a new theme under an id from its name and selects it", async () => {
     themeEditor.create("fjord");
     render(() => <ThemeEditor />);
+    await openTab("Theme");
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: " Neon " } });
+    await openTab("Variables");
     await fireEvent.input(screen.getByLabelText("Background: pick a color"), {
       target: { value: "#010203" },
     });
@@ -328,6 +340,7 @@ describe("ThemeEditor", () => {
     expect(themeEditor.isNew()).toBe(false);
     expect(root.dataset.theme).toBe("user-neon");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await openTab("Theme");
     expect(screen.getByRole("button", { name: "Export as plugin…" })).not.toBeDisabled();
     expect(themeEditor.settingsSaved()).toBeGreaterThan(0);
 
@@ -341,8 +354,10 @@ describe("ThemeEditor", () => {
     setSavedUserThemes([neon()]);
     expect(themeEditor.edit("user-neon")).toBe(true);
     render(() => <ThemeEditor />);
+    await openTab("Theme");
     expect(screen.getByLabelText("Name")).toHaveValue("Neon");
     expect(root.dataset.theme).toBe("user-neon");
+    await openTab("Variables");
     await fireEvent.input(screen.getByLabelText("Background: pick a color"), {
       target: { value: "#0a0b0c" },
     });
@@ -356,6 +371,7 @@ describe("ThemeEditor", () => {
     expect(api.saveSettings).not.toHaveBeenCalled();
     expect(userThemes()).toEqual([changed]);
 
+    await openTab("Theme");
     await fireEvent.click(screen.getByRole("button", { name: "Save as copy" }));
     const copy = { ...changed, id: "user-neon-copy", name: "Neon copy" };
     await waitFor(() => expect(api.saveUserTheme).toHaveBeenLastCalledWith(copy));
@@ -373,6 +389,7 @@ describe("ThemeEditor", () => {
     await waitFor(() => expect(toasts()).toContain("Disk full"));
     expect(themeEditor.isNew()).toBe(true);
     expect(userThemes()).toEqual([]);
+    await openTab("Theme");
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "   " } });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(toasts()).toContain("Give the theme a name."));
@@ -383,6 +400,7 @@ describe("ThemeEditor", () => {
     setSavedUserThemes([neon()]);
     themeEditor.edit("user-neon");
     render(() => <ThemeEditor />);
+    await openTab("Theme");
     vi.mocked(open).mockResolvedValueOnce(null);
     await fireEvent.click(screen.getByRole("button", { name: "Export as plugin…" }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
@@ -404,15 +422,38 @@ describe("ThemeEditor", () => {
     expect(exported?.preview).toMatchObject({ dark: expect.arrayContaining(["#010203"]) });
   });
 
-  it("docks to the other side with a button", async () => {
+  it("moves between the tabs with the arrow keys", async () => {
     themeEditor.create("fjord");
     render(() => <ThemeEditor />);
-    const panel = screen.getByRole("complementary");
-    expect(panel).not.toHaveClass("theme-editor--left");
-    await fireEvent.click(screen.getByRole("button", { name: "Dock left" }));
-    expect(panel).toHaveClass("theme-editor--left");
-    await fireEvent.click(screen.getByRole("button", { name: "Dock right" }));
-    expect(panel).not.toHaveClass("theme-editor--left");
+    const tabs = screen.getByRole("tablist", { name: "Sections of the theme editor" });
+    const variables = within(tabs).getByRole("tab", { name: "Variables" });
+    expect(variables).toHaveAttribute("aria-selected", "true");
+    await fireEvent.keyDown(variables, { key: "ArrowRight" });
+    const css = within(tabs).getByRole("tab", { name: "Custom CSS" });
+    expect(css).toHaveAttribute("aria-selected", "true");
+    expect(css).toHaveFocus();
+    await fireEvent.keyDown(css, { key: "End" });
+    expect(within(tabs).getByRole("tab", { name: "Theme" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await fireEvent.keyDown(css, { key: "ArrowRight" });
+    expect(variables).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Variables");
+  });
+
+  it("says when nothing in the app uses a variable, instead of outlining anything", async () => {
+    themeEditor.create("fjord");
+    render(() => <ThemeEditor />);
+    // The test page has none of the app's stylesheets, so no rule reads any variable.
+    const locate = screen.getAllByRole("button", {
+      name: "Show where it is used",
+    })[0] as HTMLElement;
+    expect(locate).toHaveAttribute("data-tooltip", "No rule of the app uses it directly.");
+    await fireEvent.click(locate);
+    expect(toasts()).toContain(
+      "Not on screen right now. Open the page that uses it, then try again.",
+    );
   });
 
   it("does not open over unsaved changes", () => {
@@ -431,11 +472,12 @@ describe("ThemeEditor", () => {
     expect(themeEditor.edit("user-missing")).toBe(false);
   });
 
-  it("builds on the default theme while the base theme is missing", () => {
+  it("builds on the default theme while the base theme is missing", async () => {
     setSavedUserThemes([neon({ base: "plugin.gone" })]);
     expect(getTheme("user-neon")?.params.map((p) => p.key)).toContain("density");
     themeEditor.edit("user-neon");
     render(() => <ThemeEditor />);
+    await openTab("Theme");
     expect(screen.getByLabelText("Based on")).toHaveTextContent("plugin.gone");
     expect(screen.getByText(/“plugin.gone” is not available right now/)).toBeInTheDocument();
   });

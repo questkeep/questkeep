@@ -143,9 +143,8 @@ export const openThemeEditorWindow = (title: string, state?: string) =>
   invoke<void>("open_theme_editor_window", { title, state: state ?? null });
 /** The state the editor window was opened with (once). */
 export const takeThemeEditorState = () => invoke<string | null>("take_theme_editor_state");
-/** Closes the editor window; with `redock` (the state as JSON) the main window continues editing. */
-export const closeThemeEditorWindow = (redock?: string) =>
-  invoke<void>("close_theme_editor_window", { redock: redock ?? null });
+/** Closes the editor window. */
+export const closeThemeEditorWindow = () => invoke<void>("close_theme_editor_window");
 /** Events between the main window and the theme editor window (see themeEditorWindow.ts). */
 export const emitEditorEvent = (name: string, payload: unknown) => emit(name, payload);
 /** Resolves to an unlisten function. */

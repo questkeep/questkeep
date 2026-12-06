@@ -7261,70 +7261,82 @@ ul {
   justify-content: flex-start;
 }
 
-/* Theme editor: a panel beside the app, docked to an edge or dragged anywhere. */
-.theme-editor {
-  position: fixed;
-  top: calc(var(--qk-titlebar-height) + var(--qk-space-2));
-  right: var(--qk-space-2);
-  bottom: var(--qk-space-2);
-  z-index: var(--qk-z-editor);
-  display: flex;
-  flex-direction: column;
-  width: var(--qk-theme-editor-width);
-  max-width: calc(100vw - 2 * var(--qk-space-2));
-  overflow: hidden;
-  background: var(--qk-color-surface);
-  border: 1px solid var(--qk-color-border);
-  border-radius: var(--qk-radius-lg);
-  box-shadow: var(--qk-shadow-dialog);
-}
-/* In its own window the editor fills it: the window's frame replaces the panel's. */
+/* Theme editor: the page of its own window, with a title bar of its own. */
 .theme-editor-window {
   height: 100vh;
 }
-.theme-editor--window {
-  position: static;
-  width: auto;
-  max-width: none;
+.theme-editor {
+  display: flex;
+  flex-direction: column;
   height: 100vh;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
+  overflow: hidden;
+  background: var(--qk-color-bg);
 }
-.theme-editor--window .theme-editor__header {
-  cursor: default;
+.theme-editor__titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--qk-space-3);
+  height: var(--qk-titlebar-height);
+  padding-left: var(--qk-space-3);
+  background: var(--qk-color-surface);
+  border-bottom: 1px solid var(--qk-color-border);
+  user-select: none;
 }
-.theme-editor--left {
-  right: auto;
-  left: var(--qk-space-2);
+.theme-editor__heading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--qk-space-2);
+  min-width: 0;
+  height: 100%;
 }
-.theme-editor--floating {
-  top: var(--qk-theme-editor-y);
-  right: auto;
-  bottom: auto;
-  left: var(--qk-theme-editor-x);
-  height: calc(100vh - var(--qk-titlebar-height) - 2 * var(--qk-space-2));
-  max-height: calc(100vh - var(--qk-theme-editor-y));
-  min-height: var(--qk-theme-editor-min-height);
+.theme-editor__title {
+  overflow: hidden;
+  font-size: var(--qk-font-size-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.theme-editor__header {
+.theme-editor__unsaved {
+  flex: none;
+  padding: 0 var(--qk-space-2);
+  background: var(--qk-color-warn-soft);
+  border-radius: var(--qk-radius-pill);
+  font-size: var(--qk-font-size-xs);
+}
+.theme-editor__actions {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--qk-space-2);
-  padding: var(--qk-space-2) var(--qk-space-2) var(--qk-space-2) var(--qk-space-3);
-  border-bottom: 1px solid var(--qk-color-border);
-  cursor: move;
-  user-select: none;
-  touch-action: none;
 }
-.theme-editor__header button {
+/* Tabs: an underline under the selected one. */
+.tabs {
+  display: flex;
+  flex: none;
+  gap: var(--qk-space-1);
+  padding: 0 var(--qk-space-3);
+  background: var(--qk-color-surface);
+  border-bottom: 1px solid var(--qk-color-border);
+}
+.tabs__tab {
+  display: flex;
+  align-items: center;
+  gap: var(--qk-space-1);
+  margin-bottom: -1px;
+  padding: var(--qk-space-2) var(--qk-space-3);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--qk-color-text-muted);
   cursor: pointer;
 }
-.theme-editor__title {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--qk-font-size-lg);
+.tabs__tab:hover {
+  color: var(--qk-color-text);
+}
+.tabs__tab[aria-selected="true"] {
+  border-bottom-color: var(--qk-color-accent);
+  color: var(--qk-color-text);
 }
 .theme-editor__body {
   display: flex;
@@ -7335,26 +7347,37 @@ ul {
   padding: var(--qk-space-3);
   overflow-y: auto;
 }
+.theme-editor__toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--qk-space-3);
+  font-size: var(--qk-font-size-sm);
+  color: var(--qk-color-text-muted);
+}
+.theme-editor__toolbar .input {
+  flex: 1;
+}
+.theme-editor__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qk-space-3);
+  max-width: var(--qk-theme-editor-form-width);
+}
+.theme-editor__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--qk-space-2);
+}
 .theme-editor__field {
   display: flex;
   flex: none;
   flex-direction: column;
   gap: var(--qk-space-1);
 }
-.theme-editor__field > label,
-.theme-editor__row > span {
+.theme-editor__field > label {
   font-size: var(--qk-font-size-sm);
   color: var(--qk-color-text-muted);
-}
-.theme-editor__row {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--qk-space-2);
-}
-.theme-editor__body > .input {
-  flex: none;
 }
 .theme-editor__note {
   flex: none;
@@ -7384,41 +7407,52 @@ ul {
   font-weight: var(--qk-font-weight-normal);
   color: var(--qk-color-accent);
 }
+/* The variables sit in a grid: as many columns as the window has room for. */
 .theme-editor__vars {
-  display: flex;
-  flex-direction: column;
-  gap: var(--qk-space-3);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--qk-theme-var-cell-width), 1fr));
+  gap: var(--qk-space-2);
   padding: var(--qk-space-1) var(--qk-space-3) var(--qk-space-3);
 }
 .theme-var {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--qk-space-1) var(--qk-space-2);
-}
-.theme-var__label {
   display: flex;
   flex-direction: column;
+  gap: var(--qk-space-1);
   min-width: 0;
-  font-size: var(--qk-font-size-sm);
+  padding: var(--qk-space-2);
+  background: var(--qk-color-surface);
+  border: 1px solid var(--qk-color-border);
+  border-radius: var(--qk-radius-md);
 }
-.theme-var__name {
+.theme-var--changed {
+  border-color: var(--qk-color-accent);
+}
+.theme-var__head {
+  display: flex;
+  align-items: center;
+  gap: var(--qk-space-1);
+  min-width: 0;
+}
+.theme-var__label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
-  font-family: var(--qk-font-mono);
-  font-size: var(--qk-font-size-xs);
-  color: var(--qk-color-text-faint);
+  font-size: var(--qk-font-size-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .theme-var__mark {
+  flex: none;
   padding: 0 var(--qk-space-2);
   background: var(--qk-color-accent-soft);
   border-radius: var(--qk-radius-pill);
   font-size: var(--qk-font-size-xs);
 }
+.theme-var__icon {
+  flex: none;
+}
 .theme-var__controls {
   display: flex;
-  grid-column: 1 / -1;
   align-items: center;
   gap: var(--qk-space-2);
   min-width: 0;
@@ -7432,19 +7466,16 @@ ul {
   font-size: var(--qk-font-size-sm);
 }
 .theme-var__color {
-  flex-basis: var(--qk-theme-var-color-width);
+  flex: none;
+  width: var(--qk-theme-var-color-width);
   height: var(--qk-edit-input-height);
 }
 .theme-var__error {
-  grid-column: 1 / -1;
+  margin: 0;
 }
 .theme-editor__field--fill {
   flex: 1;
   min-height: var(--qk-theme-editor-css-height);
-}
-.theme-editor__tabs {
-  flex: none;
-  align-self: flex-start;
 }
 .css-editor {
   display: flex;
@@ -7466,20 +7497,21 @@ ul {
   font-size: var(--qk-font-size-sm);
   resize: none;
 }
-.theme-editor__footer {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: var(--qk-space-2);
-  padding: var(--qk-space-2) var(--qk-space-3);
-  border-top: 1px solid var(--qk-color-border);
+/* The outline "Show where it is used" draws around an element of the app. */
+.locate-outline {
+  position: fixed;
+  z-index: var(--qk-z-locate);
+  box-sizing: border-box;
+  border: 2px solid var(--qk-color-accent);
+  border-radius: var(--qk-radius-md);
+  box-shadow: 0 0 0 4px var(--qk-color-accent-soft);
+  pointer-events: none;
+  animation: locate-pulse 700ms ease-in-out 3;
 }
-.theme-editor__footer .btn {
-  min-height: var(--qk-edit-row-height);
-  padding: 0 var(--qk-space-3);
-}
-.theme-editor__footer-hint {
-  flex-basis: 100%;
+@keyframes locate-pulse {
+  50% {
+    box-shadow: 0 0 0 8px var(--qk-color-accent-soft);
+  }
 }
 
 /* Settings: what a plugin is, shown before it is installed */

@@ -16,6 +16,7 @@ import type { UserTheme } from "../bindings/UserTheme";
 import { translator } from "../i18n";
 import { themeEditorText } from "../i18n/themeEditor";
 import * as api from "./api";
+import { locate, selectorsUsing } from "./cssUsage";
 import { errorMessage } from "./errors";
 import { pickDirectory } from "./pickers";
 import { store } from "./store";
@@ -40,14 +41,15 @@ import {
   withSavedTheme,
 } from "./userThemeStore";
 import {
-  decodeState,
   encodeState,
   EVENT_GONE,
+  EVENT_LOCATE,
+  EVENT_LOCATED,
   EVENT_OPEN,
   EVENT_PREVIEW,
-  EVENT_REDOCK,
   EVENT_SAVED,
   isEditorWindow,
+  isLocateRequest,
   isOpenRequest,
   isPreviewState,
   type EditorState,
@@ -222,6 +224,20 @@ function edit(id: string): boolean {
   return true;
 }
 
+/** Opens the editor window on a new theme made from an existing one. */
+function createInWindow(fromId: string): boolean {
+  const opened = create(fromId);
+  if (opened && !inWindow) void undock();
+  return opened;
+}
+
+/** Opens the editor window on a saved user theme. */
+function editInWindow(id: string): boolean {
+  const opened = edit(id);
+  if (opened && !inWindow) void undock();
+  return opened;
+}
+
 /** Changes the draft. The page follows at once (`now`) or after a short pause (typing). */
 function update(patch: Partial<UserTheme>, now = false): void {
   if (!isOpen()) return;
@@ -310,21 +326,6 @@ async function undock(): Promise<boolean> {
   return true;
 }
 
-/** Editor window: back to the main window, which continues with this state. */
-async function dock(): Promise<void> {
-  const state = editorState();
-  if (!state) {
-    close();
-    return;
-  }
-  flush();
-  try {
-    await api.closeThemeEditorWindow(encodeState({ ...state, draft: draft() }));
-  } catch (error) {
-    store.pushToast("error", errorMessage(error));
-  }
-}
-
 /** Main window: asks the open editor window to edit or create a theme, and brings it forward. */
 function askWindow(request: { kind: "edit"; id: string } | { kind: "create"; from: string }) {
   void api.emitEditorEvent(EVENT_OPEN, request).catch(() => undefined);
@@ -352,12 +353,12 @@ function showRemote(state: PreviewState): void {
 }
 
 /** Main window: the editor window is gone, so the saved appearance shows again. */
-function endRemote(keepPreview = false): void {
+function endRemote(): void {
   if (!undocked()) return;
   setUndocked(false);
   if (remoteId !== undefined) restoreRegistration(remoteId);
   remoteId = undefined;
-  if (!keepPreview) previewAppearance(null);
+  previewAppearance(null);
 }
 
 /** Main window: reads the themes and settings the editor window saved. */
@@ -394,13 +395,10 @@ function connect(): () => void {
       if (isPreviewState(payload)) showRemote(payload);
     },
     [EVENT_SAVED]: () => void reloadSaved(),
-    [EVENT_REDOCK]: (payload) => {
-      const state = typeof payload === "string" ? decodeState(payload) : null;
-      endRemote(state !== null);
-      if (state) {
-        // The editor continues here, as it was in the window.
-        restore(state);
-      }
+    [EVENT_LOCATE]: (payload) => {
+      if (!isLocateRequest(payload)) return;
+      const count = locate(payload.selectors, payload.index);
+      void api.emitEditorEvent(EVENT_LOCATED, { count }).catch(() => undefined);
     },
     [EVENT_GONE]: () => {
       endRemote();
@@ -417,6 +415,13 @@ function connectWindow(): () => void {
       if (!isOpenRequest(payload)) return;
       if (payload.kind === "edit") edit(payload.id);
       else create(payload.from);
+    },
+    [EVENT_LOCATED]: (payload) => {
+      const count =
+        typeof payload === "object" && payload !== null
+          ? (payload as { count?: unknown }).count
+          : 1;
+      if (count === 0) store.pushToast("info", tr("notShown"));
     },
   });
 }
@@ -529,7 +534,31 @@ async function exportPlugin(id: string): Promise<string | null> {
   }
 }
 
+/** The most selectors one request carries (a variable used everywhere has hundreds). */
+const MAX_SELECTORS = 80;
+/** Which of its places each variable shows next. */
+const locateNext = new Map<string, number>();
+
+/** Editor window: the selectors that use a variable in the app. */
+function usageOf(name: string): string[] {
+  return selectorsUsing(name);
+}
+
+/** Editor window: outlines the next place a variable is used in the main window. */
+function locateVariable(name: string): void {
+  const index = locateNext.get(name) ?? 0;
+  locateNext.set(name, index + 1);
+  const selectors = usageOf(name).slice(0, MAX_SELECTORS);
+  if (selectors.length === 0) {
+    store.pushToast("info", tr("notShown"));
+    return;
+  }
+  void api.emitEditorEvent(EVENT_LOCATE, { selectors, index }).catch(() => undefined);
+}
+
 export const themeEditor = {
+  usageOf,
+  locateVariable,
   /** The editor is open here (as a panel of this window, or this is the editor window). */
   isOpen,
   /** Main window: the editor is open in its own window. */
@@ -539,7 +568,6 @@ export const themeEditor = {
   /** The theme being edited, wherever the editor is open; undefined when it is closed. */
   editingId: (): string | undefined => (isOpen() ? draft().id : undocked() ? remoteId : undefined),
   undock,
-  dock,
   restore,
   connect,
   connectWindow,
@@ -555,6 +583,8 @@ export const themeEditor = {
   targetOf,
   create,
   edit,
+  createInWindow,
+  editInWindow,
   update,
   setOverride,
   discard,

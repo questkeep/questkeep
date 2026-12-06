@@ -3,9 +3,7 @@ import ArrowRight from "lucide-solid/icons/arrow-right";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import Search from "lucide-solid/icons/search";
 import Combine from "lucide-solid/icons/combine";
-import Copy from "lucide-solid/icons/copy";
 import LayoutGrid from "lucide-solid/icons/layout-grid";
-import Minus from "lucide-solid/icons/minus";
 import Pencil from "lucide-solid/icons/pencil";
 import Plus from "lucide-solid/icons/plus";
 import Power from "lucide-solid/icons/power";
@@ -14,8 +12,6 @@ import Rocket from "lucide-solid/icons/rocket";
 import Settings from "lucide-solid/icons/settings";
 import ActivityIcon from "lucide-solid/icons/activity";
 import Download from "lucide-solid/icons/download";
-import Square from "lucide-solid/icons/square";
-import X from "lucide-solid/icons/x";
 import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import * as api from "../lib/api";
 import { quickItems, type AddMenuItem } from "../lib/addMenu";
@@ -25,6 +21,7 @@ import { shellTitleBar } from "../i18n/shellTitleBar";
 import { readCssPx } from "../lib/layoutMode";
 import { activity } from "../i18n/activity";
 import { errorMessage } from "../lib/errors";
+import { WindowControls } from "./WindowControls";
 import { store } from "../lib/store";
 import { syncLabel } from "../lib/syncStatus";
 import {
@@ -178,7 +175,6 @@ function onKeyDown(event: KeyboardEvent) {
  * out of the tab order like native caption buttons; Win+Up/Down and Alt+F4 remain their keys.
  */
 export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBarHandle) => void }) {
-  const [maximized, setMaximized] = createSignal(false);
   const [focused, setFocused] = createSignal(true);
   const [open, setOpen] = createSignal<Open>(null);
   const [anchor, setAnchor] = createSignal<PopoverAnchor | null>(null);
@@ -203,14 +199,7 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
     },
   });
 
-  const syncMaximized = () =>
-    void Promise.resolve(api.isWindowMaximized())
-      .then((value) => setMaximized(value === true))
-      .catch(() => {});
-
   onMount(() => {
-    syncMaximized();
-
     if (center) {
       const element = center;
       const min = readCssPx(element, "--qk-command-min-width", 200);
@@ -234,10 +223,7 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
       window.removeEventListener("keydown", onKeyDown);
     });
 
-    const unlisteners = [
-      api.onWindowResized(syncMaximized),
-      api.onWindowFocusChanged((value) => setFocused(value)),
-    ];
+    const unlisteners = [api.onWindowFocusChanged((value) => setFocused(value))];
     onCleanup(() => {
       for (const unlisten of unlisteners) {
         void Promise.resolve(unlisten)
@@ -475,46 +461,7 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
         </button>
         <NotificationBell />
         <span class="titlebar__separator" aria-hidden="true" />
-        <div class="titlebar__controls">
-          <button
-            type="button"
-            class="titlebar__button"
-            tabIndex={-1}
-            aria-label={tr("minimize")}
-            data-tooltip={tr("minimize")}
-            onClick={() => void api.minimizeWindow()}
-          >
-            <Minus class="titlebar__icon" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="titlebar__button"
-            tabIndex={-1}
-            aria-label={maximized() ? tr("restore") : tr("maximize")}
-            data-tooltip={maximized() ? tr("restore") : tr("maximize")}
-            onClick={() => void api.toggleMaximizeWindow()}
-          >
-            <Show
-              when={maximized()}
-              fallback={<Square class="titlebar__icon titlebar__icon--small" aria-hidden="true" />}
-            >
-              <Copy
-                class="titlebar__icon titlebar__icon--small titlebar__icon--mirrored"
-                aria-hidden="true"
-              />
-            </Show>
-          </button>
-          <button
-            type="button"
-            class="titlebar__button titlebar__button--close"
-            tabIndex={-1}
-            aria-label={tr("close")}
-            data-tooltip={tr("close")}
-            onClick={() => void api.closeWindow()}
-          >
-            <X class="titlebar__icon" aria-hidden="true" />
-          </button>
-        </div>
+        <WindowControls />
       </div>
       <Show when={open() !== null && open() !== "sync" && open() !== "apps" && anchor()}>
         {(at) => (

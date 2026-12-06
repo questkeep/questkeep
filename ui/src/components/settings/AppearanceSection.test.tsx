@@ -20,6 +20,11 @@ import { AppearanceSection } from "./AppearanceSection";
 import { createSettingsModel } from "./useSettings";
 
 vi.mock("../../lib/api");
+// These tests follow the editor in the page itself, as the editor window holds it.
+vi.mock("../../lib/themeEditorWindow", async (original) => ({
+  ...(await original<typeof import("../../lib/themeEditorWindow")>()),
+  isEditorWindow: () => true,
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (p: string) => p,
   invoke: vi.fn<() => void>(),
@@ -69,6 +74,8 @@ beforeEach(() => {
   store.reset();
   localStorage.clear();
   vi.mocked(api.saveSettings).mockResolvedValue(undefined);
+  vi.mocked(api.emitEditorEvent).mockResolvedValue(undefined);
+  vi.mocked(api.closeThemeEditorWindow).mockResolvedValue(undefined);
   applyAppearance({ ...DEFAULT_APPEARANCE, scheme: "dark" });
 });
 
