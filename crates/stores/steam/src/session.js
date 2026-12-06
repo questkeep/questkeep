@@ -16,8 +16,10 @@
     var user = el && read(el, "data-userinfo");
     var config = el && read(el, "data-store_user_config");
     if (user && user.logged_in && user.steamid) {
-      if (config && config.webapi_token) {
-        report(user, config.webapi_token);
+      // The token moved between attributes over time: take whichever the page carries.
+      var token = (config && config.webapi_token) || read(el, "data-loyalty_webapi_token");
+      if (typeof token === "string" && token) {
+        report(user, token);
         return;
       }
       // The page no longer carries the token: the store's own config call returns it.
