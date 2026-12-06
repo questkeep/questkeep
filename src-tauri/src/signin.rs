@@ -74,11 +74,6 @@ pub async fn run(
                 tracing::debug!(
                     host = url.host_str().unwrap_or(""),
                     path = url.path(),
-                    query = if url.host_str() == Some("qk-diag.example") {
-                        url.query().unwrap_or("")
-                    } else {
-                        ""
-                    },
                     "sign-in window navigates"
                 );
                 true
@@ -110,7 +105,10 @@ pub async fn run(
         }
     });
 
-    let outcome = rx.recv().await.unwrap_or(Outcome::Closed);
+    let mut outcome = rx.recv().await.unwrap_or(Outcome::Closed);
+    if let (Outcome::Code(code), Some(page)) = (&mut outcome, window.web_session) {
+        *code = with_token_cookie(&webview, &page, std::mem::take(code));
+    }
     if matches!(outcome, Outcome::Code(_)) {
         if window.web_session.is_some() {
             keep_session_cookies(&webview);
@@ -118,6 +116,30 @@ pub async fn run(
         let _ = webview.destroy();
     }
     Ok(outcome)
+}
+
+/// A page that only reported "signed in" gets what the store keeps in a cookie it cannot read
+/// itself (`TokenCookie`). Never call on the main thread: reading cookies waits for it.
+fn with_token_cookie(
+    webview: &tauri::WebviewWindow,
+    page: &questkeep_core::auth::WebSessionPage,
+    capture: String,
+) -> String {
+    let Some(spec) = page.token_cookie else {
+        return capture;
+    };
+    let Ok(url) = spec.url.parse::<Url>() else {
+        return capture;
+    };
+    let value = webview
+        .cookies_for_url(url)
+        .ok()
+        .and_then(|cookies| cookies.into_iter().find(|c| c.name() == spec.name))
+        .map(|c| c.value().to_string());
+    match value.and_then(|value| (spec.build)(&capture, &value)) {
+        Some(built) => built,
+        None => capture,
+    }
 }
 
 /// How long the session cookies kept by [`keep_session_cookies`] last.
@@ -190,7 +212,12 @@ impl ShellWebSession {
             .map_err(|_| "The store address is invalid.".to_string())?;
         let (tx, rx) = mpsc::channel();
         let hidden = self.hidden_window(provider, Some(window), url, Some(tx))?;
-        let result = rx.recv_timeout(SESSION_TIMEOUT);
+        let result = rx
+            .recv_timeout(SESSION_TIMEOUT)
+            .map(|code| match window.web_session {
+                Some(page) => with_token_cookie(&hidden, &page, code),
+                None => code,
+            });
         if result.is_ok() {
             // The store may have renewed its session cookies on the way.
             keep_session_cookies(&hidden);

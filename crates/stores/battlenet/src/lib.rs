@@ -81,6 +81,7 @@ pub const ACCOUNT_SPEC: WebAccountSpec = WebAccountSpec {
             url: SESSION_URL,
             script: include_str!("session.js"),
             renew_url: None,
+            token_cookie: None,
         }),
         capture: |url| capture_whole(url, CAPTURE_PREFIX),
     },

@@ -130,6 +130,7 @@ fn window_for(
                 url: leak(session.url.clone()),
                 script: script(&session.script)?,
                 renew_url: session.renew_url.clone().map(leak),
+                token_cookie: None,
             })
         })
         .transpose()?;

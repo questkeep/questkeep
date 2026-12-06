@@ -21,14 +21,15 @@ use serde_json::Value;
 use super::STEAM_SOURCE;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
-    AccountAuth, AccountStatus, AuthError, Clock, LoginWindow, REFRESH_MARGIN_SECS, TokenStore,
-    WebSession, WebSessionPage, capture_whole, query_param, system_clock,
+    AccountAuth, AccountStatus, AuthError, Clock, LoginWindow, REFRESH_MARGIN_SECS, TokenCookie,
+    TokenStore, WebSession, WebSessionPage, capture_whole, query_param, system_clock, url_decode,
 };
 
 /// The page the login window opens; Steam returns to the store front page after signing in.
 pub const LOGIN_URL: &str = "https://store.steampowered.com/login/?redir=explore%2F";
-/// The store page the hidden window loads to renew the token.
-pub const SESSION_URL: &str = "https://store.steampowered.com/explore/";
+/// The page the hidden window loads to renew the token: Steam hands the web API token out there
+/// as JSON to a signed-in session.
+pub const SESSION_URL: &str = "https://steamcommunity.com/chat/clientjstoken";
 /// Navigations to this address carry what the store page reported; the window never loads it.
 pub const CAPTURE_PREFIX: &str = "https://questkeep.invalid/steam-session";
 
@@ -47,9 +48,31 @@ pub const LOGIN_WINDOW: LoginWindow = LoginWindow {
         url: SESSION_URL,
         script: include_str!("session.js"),
         renew_url: None,
+        token_cookie: Some(TokenCookie {
+            url: "https://steamcommunity.com/",
+            name: "steamLoginSecure",
+            build: capture_from_cookie,
+        }),
     }),
     capture: |url| capture_whole(url, CAPTURE_PREFIX),
 };
+/// Steam keeps the web API token in the HttpOnly `steamLoginSecure` cookie
+/// (`<steam id>||<token>`, percent-encoded). The page only reports that it is signed in
+/// (`?cookie=1&name=...`); the shell reads the cookie and this makes the capture address.
+fn capture_from_cookie(capture: &str, value: &str) -> Option<String> {
+    let rest = capture.strip_prefix(CAPTURE_PREFIX)?.strip_prefix('?')?;
+    query_param(rest, "cookie")?;
+    let decoded = url_decode(value);
+    let (steam_id, token) = decoded.split_once("||")?;
+    let name = rest
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("name="))
+        .unwrap_or("");
+    Some(format!(
+        "{CAPTURE_PREFIX}?steamid={steam_id}&token={token}&name={name}"
+    ))
+}
+
 /// Assumed lifetime of a token whose expiry cannot be read.
 const DEFAULT_LIFETIME_SECS: i64 = 3600;
 
@@ -332,6 +355,32 @@ impl AccountAuth for SteamAccount {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_cookie_becomes_a_capture() {
+        let page = format!("{CAPTURE_PREFIX}?cookie=1&name=Marc%20S");
+        let built =
+            super::capture_from_cookie(&page, "76561198000000001%7C%7Caaaaaaaa.bbbbbbbb.cccccccc")
+                .unwrap();
+        assert_eq!(
+            built,
+            format!(
+                "{CAPTURE_PREFIX}?steamid=76561198000000001&token=aaaaaaaa.bbbbbbbb.cccccccc&name=Marc%20S"
+            )
+        );
+        let session = parse_capture(&built).unwrap().unwrap();
+        assert_eq!(session.steam_id, "76561198000000001");
+        assert_eq!(session.display_name.as_deref(), Some("Marc S"));
+        // Not a cookie capture, or no cookie value: left alone.
+        assert_eq!(
+            super::capture_from_cookie(
+                &format!("{CAPTURE_PREFIX}?signedout=1"),
+                "1%7C%7Caaaaaaaa.bbbbbbbb.cccccccc"
+            ),
+            None
+        );
+        assert_eq!(super::capture_from_cookie(&page, "garbage"), None);
+    }
+
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
     use super::*;

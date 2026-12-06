@@ -67,6 +67,7 @@ pub const ACCOUNT_SPEC: WebAccountSpec = WebAccountSpec {
             // The token page needs EA's session cookie, which ends with the browser; the
             // website login signs in again from the "remember me" cookie without asking.
             renew_url: Some(LOGIN_URL),
+            token_cookie: None,
         }),
         capture: |url| {
             (is_capture(url, CAPTURE_PREFIX) || is_capture(url, LOGIN_DONE_PREFIX))

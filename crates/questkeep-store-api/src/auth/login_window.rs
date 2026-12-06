@@ -61,6 +61,20 @@ pub struct WebSessionPage {
     /// "remember me" cookie stays). It ends in a capture of the login window, or the script
     /// reports a signed-out session on it.
     pub renew_url: Option<&'static str>,
+    /// A session cookie the page cannot read (HttpOnly) that holds what the store hands over.
+    pub token_cookie: Option<TokenCookie>,
+}
+
+/// A cookie the shell reads out of the store's profile once a page has reported a capture.
+#[derive(Debug, Clone, Copy)]
+pub struct TokenCookie {
+    /// The address whose cookies are read.
+    pub url: &'static str,
+    /// The cookie's name.
+    pub name: &'static str,
+    /// Makes the final capture address from the page's capture (`capture`) and the cookie's
+    /// value; `None` keeps the page's capture as it is (a capture that needs no cookie).
+    pub build: fn(capture: &str, value: &str) -> Option<String>,
 }
 
 impl WebSessionPage {
@@ -263,6 +277,7 @@ mod tests {
             url: "https://a.test/",
             script: "var reportSignedOut = REPORT_SIGNED_OUT;",
             renew_url: None,
+            token_cookie: None,
         };
         assert_eq!(page.script(true), "var reportSignedOut = true;");
         assert_eq!(page.script(false), "var reportSignedOut = false;");

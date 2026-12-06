@@ -402,6 +402,7 @@ mod tests {
                 url: "https://store.test/",
                 script: "",
                 renew_url: None,
+                token_cookie: None,
             }),
             capture: |url| super::super::capture_whole(url, PREFIX),
         },
@@ -415,6 +416,7 @@ mod tests {
                 url: "https://store.test/",
                 script: "",
                 renew_url: Some("https://store.test/login"),
+                token_cookie: None,
             }),
             ..SPEC.window
         },
