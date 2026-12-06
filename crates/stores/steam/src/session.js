@@ -54,7 +54,7 @@
       })
       .catch(function (e) { info.err = String(e); })
       .then(function () {
-        location.href = "https://questkeep.invalid/steam-session-debug?info=" + encodeURIComponent(JSON.stringify(info));
+        location.href = "https://questkeep.invalid/steamdiag?info=" + encodeURIComponent(JSON.stringify(info));
       });
   }
   function signedOutLater() {
