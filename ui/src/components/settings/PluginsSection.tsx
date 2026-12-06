@@ -21,6 +21,7 @@ import {
   sortPlugins,
 } from "../../lib/plugins";
 import { store } from "../../lib/store";
+import { pluginsWithSettings } from "./PluginSettings";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { createRegistryInstall } from "../RegistryInstall";
 import { PluginBrowser } from "./PluginBrowser";
@@ -498,6 +499,15 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
                     >
                       {trActivity("title")}
                     </button>
+                    <Show when={pluginsWithSettings().includes(plugin.id)}>
+                      <button
+                        type="button"
+                        class="btn"
+                        onClick={() => store.showSettingsSection(`plugin-${plugin.id}`)}
+                      >
+                        {tr("settings")}
+                      </button>
+                    </Show>
                     <button
                       type="button"
                       class="btn"

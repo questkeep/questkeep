@@ -403,7 +403,7 @@ api.ui.addStyles(".mine { … }"); // CSS text; files belong in extension.styles
 
 **Settings**
 
-Settings declared in `plugin.json` get a control in Settings, in a section named after the
+Settings declared in `plugin.json` get a control in Settings, on a page named after the
 plugin, without any code:
 
 | `type` | Control | Value | Extra fields |

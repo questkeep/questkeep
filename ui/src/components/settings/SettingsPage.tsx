@@ -72,7 +72,7 @@ interface PageDef {
   id: string;
   /** A message key, or the text itself (a plugin name). */
   title: TitleKey | (() => string);
-  group: "app" | "library" | "system";
+  group: "app" | "library" | "system" | "plugins";
   /** Hidden pages are left out of the nav. */
   visible?: () => boolean;
   parts: PartDef[];
@@ -178,11 +178,12 @@ const PAGES: PageDef[] = [
   },
 ];
 
-const GROUPS = ["app", "library", "system"] as const;
+const GROUPS = ["app", "library", "system", "plugins"] as const;
 const GROUP_TITLES = {
   app: "groupApp",
   library: "groupLibrary",
   system: "groupSystem",
+  plugins: "groupPlugins",
 } as const;
 
 /** One page per plugin with settings; kept, so the page does not rebuild them. */
@@ -194,7 +195,7 @@ function pluginPage(pluginId: string): PageDef {
     page = {
       id,
       title: () => store.plugins().find((p) => p.id === pluginId)?.name ?? pluginId,
-      group: "system",
+      group: "plugins",
       parts: [{ id, title: "plugins", component: () => <PluginSettings plugin={pluginId} /> }],
     };
     pluginPages.set(pluginId, page);

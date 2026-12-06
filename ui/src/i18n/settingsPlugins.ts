@@ -67,6 +67,7 @@ const en = {
     "You can install anyway and choose this folder later in the plugin's settings.",
   folderSetupHint: "Choose {folders} in Settings > Plugins > {name} > Folders to list its games.",
   reload: "Reload",
+  settings: "Settings",
   reloadDisabled: "Enable the plugin first",
   reloadHint: "Copy the plugin from its source again and restart it",
   enable: "Enable",
@@ -165,6 +166,7 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSetupHint:
       "Wähle {folders} unter Einstellungen > Plugins > {name} > Ordner, um die Spiele aufzulisten.",
     reload: "Neu laden",
+    settings: "Einstellungen",
     reloadDisabled: "Aktiviere zuerst das Plugin",
     reloadHint: "Das Plugin erneut aus der Quelle kopieren und neu starten",
     enable: "Aktivieren",
@@ -260,6 +262,7 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSetupHint:
       "Choisissez {folders} dans Paramètres > Plugins > {name} > Dossiers pour lister ses jeux.",
     reload: "Recharger",
+    settings: "Paramètres",
     reloadDisabled: "Activez d'abord le plugin",
     reloadHint: "Recopier le plugin depuis sa source et le redémarrer",
     enable: "Activer",
@@ -356,6 +359,7 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSetupHint:
       "Scegli {folders} in Impostazioni > Plugin > {name} > Cartelle per elencare i suoi giochi.",
     reload: "Ricarica",
+    settings: "Impostazioni",
     reloadDisabled: "Attiva prima il plugin",
     reloadHint: "Ricopia il plugin dall'origine e riavvialo",
     enable: "Attiva",
@@ -450,6 +454,7 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSetupHint:
       "Elige {folders} en Ajustes > Plugins > {name} > Carpetas para listar sus juegos.",
     reload: "Recargar",
+    settings: "Ajustes",
     reloadDisabled: "Activa primero el complemento",
     reloadHint: "Copiar de nuevo el complemento desde su origen y reiniciarlo",
     enable: "Activar",
@@ -545,6 +550,7 @@ export const settingsPlugins: Translations<typeof en> = {
     folderSetupHint:
       "Escolha {folders} em Configurações > Plugins > {name} > Pastas para listar seus jogos.",
     reload: "Recarregar",
+    settings: "Configurações",
     reloadDisabled: "Ative o plugin primeiro",
     reloadHint: "Copiar o plugin de novo da origem e reiniciá-lo",
     enable: "Ativar",

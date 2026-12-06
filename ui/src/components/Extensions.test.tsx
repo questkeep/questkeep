@@ -335,6 +335,9 @@ describe("plugin settings", () => {
     expect(pluginsWithSettings()).toEqual(["ext"]);
     render(() => <SettingsPage />);
     const nav = within(screen.getByRole("navigation", { name: "Settings sections" }));
+    // Plugins' settings sit in a group of their own below System.
+    const groups = nav.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(groups.indexOf("Plugins")).toBe(groups.indexOf("System") + 1);
     expect(nav.getByRole("button", { name: "Ext" })).toBeInTheDocument();
     expect(nav.queryByRole("button", { name: "Plain" })).toBeNull();
     fireEvent.click(nav.getByRole("button", { name: "Ext" }));
