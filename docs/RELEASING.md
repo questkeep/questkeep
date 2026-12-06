@@ -44,7 +44,8 @@ pnpm changeset status                                 # current version, pending
    1. `prepare` computes current/next version and the notes. No changesets: stop.
    2. `build` (Windows, Ubuntu 22.04) writes the version into `src-tauri/tauri.conf.json`,
       `Cargo.toml` (workspace version both crates inherit), `ui/package.json` and the two crate
-      entries in `Cargo.lock`, builds `qk` (`node scripts/build-cli.mjs --archive <version>`: into
+      entries in `Cargo.lock` (the release commit also sets the crates' version in the example
+      store's own lockfile, `scripts/release/example-lock.mjs`), builds `qk` (`node scripts/build-cli.mjs --archive <version>`: into
       `src-tauri/binaries/` for the bundle, plus `qk_X.Y.Z_windows_x64.zip` / `qk_X.Y.Z_linux_x86_64.tar.gz` with
       the license files for portable and AppImage users), then runs `pnpm tauri build` with
       `src-tauri/tauri.cli-<os>.conf.json` (Windows: `<install>\bin\qk.exe`, put on the user's PATH by

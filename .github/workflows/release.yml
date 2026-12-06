@@ -275,10 +275,13 @@ jobs:
         run: |
           pnpm exec questkeep-changeset version --write "$VERSION"
           pnpm exec questkeep-changeset consume --list "$RUNNER_TEMP/artifacts/release-meta/consumed.txt"
+          # The example store has its own lockfile that follows the app version.
+          node scripts/release/example-lock.mjs examples/plugins/example-store/Cargo.lock "$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .changeset Cargo.toml Cargo.lock src-tauri/Cargo.toml src-tauri/tauri.conf.json \
-            crates/questkeep-core/Cargo.toml ui/package.json docs/ROADMAP.md
+            crates/questkeep-core/Cargo.toml ui/package.json docs/ROADMAP.md \
+            examples/plugins/example-store/Cargo.lock
           git commit -m "chore(release): v${VERSION}"
           git tag -a "v${VERSION}" -m "Questkeep v${VERSION}"
           git push origin HEAD:main

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildLatestJson, updaterPlatforms } from "./lib.mjs";
+import { buildLatestJson, bumpOwnCrates, updaterPlatforms } from "./lib.mjs";
 
 test("updaterPlatforms and buildLatestJson", () => {
   assert.deepEqual(updaterPlatforms("Questkeep_0.2.0_x64-setup.exe"), [
@@ -33,4 +33,39 @@ test("updaterPlatforms and buildLatestJson", () => {
       },
     },
   });
+});
+
+test("bumpOwnCrates sets the version of path crates only", () => {
+  const lock = [
+    "# generated",
+    "version = 4",
+    "",
+    '[[package]]',
+    'name = "questkeep-plugin-sdk"',
+    'version = "0.7.0"',
+    'dependencies = [',
+    ' "serde",',
+    ']',
+    "",
+    '[[package]]',
+    'name = "questkeep-store-model"',
+    'version = "0.7.0"',
+    "",
+    '[[package]]',
+    'name = "questkeep-elsewhere"',
+    'version = "1.2.3"',
+    'source = "registry+https://github.com/rust-lang/crates.io-index"',
+    "",
+    '[[package]]',
+    'name = "serde"',
+    'version = "0.7.0"',
+    "",
+  ].join("\n");
+  const { text, changed } = bumpOwnCrates(lock, "0.8.2");
+  assert.deepEqual(changed, ["questkeep-plugin-sdk", "questkeep-store-model"]);
+  assert.equal(text, lock.replace('sdk"\nversion = "0.7.0"', 'sdk"\nversion = "0.8.2"').replace('model"\nversion = "0.7.0"', 'model"\nversion = "0.8.2"'));
+  // Nothing to do the second time, and CRLF files keep their line endings.
+  assert.deepEqual(bumpOwnCrates(text, "0.8.2").changed, []);
+  const crlf = bumpOwnCrates(lock.replaceAll("\n", "\r\n"), "0.8.2").text;
+  assert.ok(crlf.includes('version = "0.8.2"\r\n') && !crlf.includes('version = "0.7.0"\r\n\r\n[[package]]\r\nname = "questkeep'));
 });

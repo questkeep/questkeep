@@ -29,3 +29,24 @@ export function updaterPlatforms(file) {
   if (/\.rpm$/i.test(file)) return ["linux-x86_64-rpm"];
   return [];
 }
+
+/**
+ * Sets the version of the workspace's own crates (`questkeep-*` packages without a `source`, so
+ * path dependencies) in the text of a Cargo.lock. The example store has its own lockfile that
+ * follows the app version; cargo would rewrite it at the next build otherwise. Returns the new
+ * text and the names it changed.
+ */
+export function bumpOwnCrates(lock, version) {
+  const changed = [];
+  const text = lock
+    .split(/(?=^\[\[package\]\]\r?$)/m)
+    .map((block) => {
+      const name = /^name = "(questkeep-[^"]*)"\r?$/m.exec(block)?.[1];
+      if (!name || /^source = /m.test(block)) return block;
+      const next = block.replace(/^(version = ")[^"]*(")/m, `$1${version}$2`);
+      if (next !== block) changed.push(name);
+      return next;
+    })
+    .join("");
+  return { text, changed };
+}
