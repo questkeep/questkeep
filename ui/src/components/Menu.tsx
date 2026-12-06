@@ -1,7 +1,8 @@
 import Check from "lucide-solid/icons/check";
 import ChevronRight from "lucide-solid/icons/chevron-right";
-import { createSignal, Index, Match, onMount, Show, Switch, type JSX } from "solid-js";
+import { createSignal, Index, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import { nextMenuIndex } from "../lib/addGameOptions";
+import { movingToward, TRAP_DELAY_MS, type Point } from "../lib/menuTrap";
 import { Popover, type PopoverAnchor } from "./Popover";
 
 export type MenuEntry =
@@ -53,6 +54,8 @@ export interface MenuProps {
   inside?: () => (Element | undefined)[];
   /** Set for submenus: ArrowLeft goes back to the parent. */
   onBack?: () => void;
+  /** Receives the menu's panel element (and undefined when it goes away). */
+  onPanel?: (panel: HTMLDivElement | undefined) => void;
 }
 
 /**
@@ -63,6 +66,58 @@ export function Menu(props: MenuProps) {
   const buttons: (HTMLButtonElement | undefined)[] = [];
   const [openSub, setOpenSub] = createSignal<number | null>(null);
   let panel: HTMLDivElement | undefined;
+  // Moving toward an open submenu crosses the items above or below its trigger: those wait
+  // while the pointer stays inside the triangle between its last spot on the trigger and the
+  // submenu's near edge.
+  let subPanel: HTMLDivElement | undefined;
+  let fromPoint: Point | undefined;
+  let waiting: (() => void) | undefined;
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function cancelWait() {
+    clearTimeout(waitTimer);
+    waiting = undefined;
+  }
+  onCleanup(cancelWait);
+
+  const headingForSub = (event: PointerEvent) =>
+    openSub() !== null &&
+    fromPoint !== undefined &&
+    subPanel !== undefined &&
+    movingToward(
+      { x: event.clientX, y: event.clientY },
+      fromPoint,
+      subPanel.getBoundingClientRect(),
+    );
+
+  /** Runs `action` now, or after a short wait while the pointer is heading for the submenu. */
+  function leave(event: PointerEvent, change: () => void) {
+    cancelWait();
+    const action = () => {
+      fromPoint = undefined;
+      change();
+    };
+    if (!headingForSub(event)) {
+      action();
+      return;
+    }
+    waiting = action;
+    waitTimer = setTimeout(() => {
+      const run = waiting;
+      waiting = undefined;
+      run?.();
+    }, TRAP_DELAY_MS);
+  }
+
+  /** The pointer moved on an item that is waiting: once it turns away, that item takes over. */
+  function nudge(event: PointerEvent) {
+    if (waiting && !headingForSub(event)) {
+      clearTimeout(waitTimer);
+      const run = waiting;
+      waiting = undefined;
+      run();
+    }
+  }
 
   const actionable = () =>
     props.entries
@@ -110,7 +165,10 @@ export function Menu(props: MenuProps) {
       class="menu"
       role="menu"
       label={props.label}
-      ref={(el) => (panel = el)}
+      ref={(el) => {
+        panel = el;
+        props.onPanel?.(el);
+      }}
       inside={props.inside}
       onClose={props.onClose}
       onKeyDown={onKeyDown}
@@ -137,7 +195,17 @@ export function Menu(props: MenuProps) {
                     aria-haspopup="menu"
                     aria-expanded={openSub() === index}
                     onClick={() => setOpenSub(index)}
-                    onPointerEnter={() => setOpenSub(index)}
+                    onPointerEnter={(event) => {
+                      if (openSub() === index) cancelWait();
+                      else leave(event, () => setOpenSub(index));
+                    }}
+                    onPointerMove={(event) => {
+                      if (openSub() === index) {
+                        fromPoint = { x: event.clientX, y: event.clientY };
+                      } else {
+                        nudge(event);
+                      }
+                    }}
                   >
                     <span class="menu__icon">{sub().icon?.()}</span>
                     <span class="menu__label">{sub().label}</span>
@@ -154,6 +222,10 @@ export function Menu(props: MenuProps) {
                         entries={sub().entries()}
                         inside={() => [panel, ...(props.inside?.() ?? [])]}
                         onClose={props.onClose}
+                        onPanel={(el) => {
+                          subPanel = el;
+                          el?.addEventListener("pointerenter", cancelWait);
+                        }}
                         onBack={() => {
                           setOpenSub(null);
                           buttons[index]?.focus();
@@ -177,7 +249,8 @@ export function Menu(props: MenuProps) {
                     classList={{ "menu__item--danger": it().danger === true }}
                     tabIndex={-1}
                     disabled={it().disabled}
-                    onPointerEnter={() => setOpenSub(null)}
+                    onPointerEnter={(event) => leave(event, () => setOpenSub(null))}
+                    onPointerMove={nudge}
                     onClick={() => choose(it())}
                   >
                     <span class="menu__icon">
