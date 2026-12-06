@@ -231,6 +231,7 @@ export function makePlugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
     watch: false,
     registry: null,
     loaded: true,
+    suspended: false,
     error: null,
     providers: ["example-store"],
     hasExtension: false,

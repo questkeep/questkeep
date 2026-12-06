@@ -38,6 +38,7 @@ import { SettingsPage } from "./components/settings/SettingsPage";
 import { StatisticsPage } from "./components/StatisticsPage";
 import { ActivityPage } from "./components/ActivityPage";
 import { ActivityDrawer } from "./components/ActivityDrawer";
+import { SafeModeBanner } from "./components/SafeModeBanner";
 import { Sidebar } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
@@ -214,6 +215,7 @@ export function App() {
       <TitleBar onAdd={() => setAdding(true)} commandRef={(handle) => (commandBar = handle)} />
       <Sidebar />
       <div class="app__main">
+        <SafeModeBanner />
         {/* Stays mounted (just hidden) on other pages so the filter box keeps its text. */}
         <div hidden={store.page() !== "library"}>
           <TopBar keywordRef={(handle) => (keywordFilter = handle)} />

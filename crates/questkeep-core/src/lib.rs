@@ -30,6 +30,7 @@ pub mod price_sites;
 pub mod programs;
 pub mod providers;
 pub mod resume;
+pub mod safe_mode;
 pub mod scripts;
 pub mod seed;
 pub mod settings;

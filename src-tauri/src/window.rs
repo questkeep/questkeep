@@ -90,6 +90,9 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     };
     let keep_hidden = keep_hidden();
     let mut builder = tauri::WebviewWindowBuilder::from_config(app, config)?;
+    if crate::safe_mode::active() {
+        builder = builder.initialization_script(crate::safe_mode::WINDOW_FLAG_SCRIPT);
+    }
     if keep_hidden {
         tracing::info!("QUESTKEEP_HIDDEN=1: creating the window hidden");
         builder = builder.visible(false).focused(false).skip_taskbar(true);

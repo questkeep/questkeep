@@ -139,6 +139,11 @@ impl DataPaths {
         self.root.join("window.json")
     }
 
+    /// When Questkeep started and ended lately (see [`crate::safe_mode`]).
+    pub fn starts_file(&self) -> PathBuf {
+        self.root.join("starts.log")
+    }
+
     /// What the window showed before an update restart (see [`crate::resume`]).
     pub fn resume_file(&self) -> PathBuf {
         self.root.join("resume.json")

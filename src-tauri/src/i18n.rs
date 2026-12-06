@@ -246,6 +246,10 @@ pub struct StartTexts {
     pub failed: &'static str,
     pub download_update: &'static str,
     pub close: &'static str,
+    /// Asked when Questkeep was started and closed again and again.
+    pub crash_loop: &'static str,
+    pub start_safe_mode: &'static str,
+    pub start_normally: &'static str,
 }
 
 pub fn start_texts(lang: Lang) -> StartTexts {
@@ -266,6 +270,13 @@ Update Questkeep to open it.",
 {error}",
             download_update: "Download update",
             close: "Close",
+            crash_loop: "Questkeep was started and closed several times in a short while. A plugin or theme may be the cause.
+
+Safe mode starts Questkeep with all plugins switched off and the default theme, so you can turn off whatever causes the problem. Nothing is deleted, and the next normal start is as before.
+
+Start in safe mode?",
+            start_safe_mode: "Start in safe mode",
+            start_normally: "Start normally",
         },
         Lang::De => StartTexts {
             in_use: "Questkeep {version} ({path}) verwendet diese Bibliothek bereits:
@@ -283,6 +294,13 @@ Aktualisiere Questkeep, um sie zu öffnen.",
 {error}",
             download_update: "Update herunterladen",
             close: "Schließen",
+            crash_loop: "Questkeep wurde in kurzer Zeit mehrmals gestartet und wieder beendet. Ein Plugin oder Theme könnte die Ursache sein.
+
+Der abgesicherte Modus startet Questkeep mit ausgeschalteten Plugins und dem Standard-Theme, damit du die Ursache abschalten kannst. Es wird nichts gelöscht, und der nächste normale Start ist wie zuvor.
+
+Im abgesicherten Modus starten?",
+            start_safe_mode: "Abgesichert starten",
+            start_normally: "Normal starten",
         },
         Lang::Fr => StartTexts {
             in_use: "Questkeep {version} ({path}) utilise déjà cette bibliothèque :
@@ -300,6 +318,13 @@ Mettez Questkeep à jour pour l'ouvrir.",
 {error}",
             download_update: "Télécharger la mise à jour",
             close: "Fermer",
+            crash_loop: "Questkeep a été démarré et fermé plusieurs fois en peu de temps. Un plugin ou un thème en est peut-être la cause.
+
+Le mode sans échec démarre Questkeep sans aucun plugin et avec le thème par défaut, pour que vous puissiez désactiver ce qui pose problème. Rien n'est supprimé, et le prochain démarrage normal sera comme avant.
+
+Démarrer en mode sans échec ?",
+            start_safe_mode: "Mode sans échec",
+            start_normally: "Démarrage normal",
         },
         Lang::It => StartTexts {
             in_use: "Questkeep {version} ({path}) sta già usando questa libreria:
@@ -317,6 +342,13 @@ Aggiorna Questkeep per aprirla.",
 {error}",
             download_update: "Scarica l'aggiornamento",
             close: "Chiudi",
+            crash_loop: "Questkeep è stato avviato e chiuso più volte in poco tempo. La causa potrebbe essere un plugin o un tema.
+
+La modalità provvisoria avvia Questkeep senza plugin e con il tema predefinito, così puoi disattivare ciò che causa il problema. Non viene eliminato nulla e il prossimo avvio normale sarà come prima.
+
+Avviare in modalità provvisoria?",
+            start_safe_mode: "Modalità provvisoria",
+            start_normally: "Avvio normale",
         },
         Lang::Es => StartTexts {
             in_use: "Questkeep {version} ({path}) ya está usando esta biblioteca:
@@ -334,6 +366,13 @@ Actualiza Questkeep para abrirla.",
 {error}",
             download_update: "Descargar actualización",
             close: "Cerrar",
+            crash_loop: "Questkeep se ha iniciado y cerrado varias veces en poco tiempo. La causa puede ser un complemento o un tema.
+
+El modo seguro inicia Questkeep sin complementos y con el tema predeterminado, para que puedas desactivar lo que causa el problema. No se elimina nada y el próximo inicio normal será como antes.
+
+¿Iniciar en modo seguro?",
+            start_safe_mode: "Modo seguro",
+            start_normally: "Inicio normal",
         },
         Lang::Pt => StartTexts {
             in_use: "O Questkeep {version} ({path}) já está usando esta biblioteca:
@@ -351,6 +390,13 @@ Atualize o Questkeep para abri-la.",
 {error}",
             download_update: "Baixar atualização",
             close: "Fechar",
+            crash_loop: "O Questkeep foi iniciado e fechado várias vezes em pouco tempo. Um plugin ou tema pode ser a causa.
+
+O modo de segurança inicia o Questkeep sem plugins e com o tema padrão, para que você possa desativar o que causa o problema. Nada é excluído e a próxima inicialização normal será como antes.
+
+Iniciar em modo de segurança?",
+            start_safe_mode: "Modo de segurança",
+            start_normally: "Início normal",
         },
     }
 }

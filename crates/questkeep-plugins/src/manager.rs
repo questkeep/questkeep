@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
@@ -51,6 +52,8 @@ pub struct PluginInfo {
     pub registry: Option<RegistryState>,
     /// Enabled and running.
     pub loaded: bool,
+    /// Safe mode: nothing runs, whatever is enabled. The list and the files stay as they are.
+    pub suspended: bool,
     /// Why the plugin could not be loaded or reloaded.
     pub error: Option<String>,
     /// Ids of the plugin's loaded stores.
@@ -217,8 +220,10 @@ impl Plugin {
         }
     }
 
-    fn info(&self) -> PluginInfo {
+    fn info(&self, suspended: bool) -> PluginInfo {
         let manifest = self.manifest.as_ref();
+        // What the UI would run (extensions, themes) is not handed out in safe mode.
+        let runs = self.entry.enabled && !suspended;
         PluginInfo {
             id: self.entry.id.clone(),
             name: manifest.map_or_else(|| self.entry.id.clone(), |m| m.name.clone()),
@@ -234,16 +239,15 @@ impl Plugin {
             watch: self.entry.watch,
             registry: self.entry.registry.clone(),
             loaded: self.loaded,
+            suspended,
             error: self.error.clone(),
             providers: self.providers.iter().map(|p| p.id().to_string()).collect(),
             has_extension: manifest.is_some_and(|m| m.extension.is_some()),
-            extension: manifest
-                .filter(|_| self.entry.enabled)
-                .and_then(|m| m.extension.clone()),
+            extension: manifest.filter(|_| runs).and_then(|m| m.extension.clone()),
             revision: self.revision,
             themes: manifest.map_or(0, |m| m.themes.len() as u32),
             theme_defs: manifest
-                .filter(|_| self.entry.enabled)
+                .filter(|_| runs)
                 .map(|m| m.themes.clone())
                 .unwrap_or_default(),
             permissions: manifest.map(PluginPermissions::of).unwrap_or_default(),
@@ -276,6 +280,8 @@ struct Inner {
     changing: Mutex<()>,
     /// One registry download or install at a time (taken before `changing`).
     registry_ops: Mutex<()>,
+    /// Safe mode: plugins are listed and can be switched off, but none is loaded.
+    suspended: AtomicBool,
 }
 
 /// The installed plugins. Clones share one list.
@@ -309,8 +315,19 @@ impl PluginManager {
                 plugins: Mutex::new(Vec::new()),
                 changing: Mutex::new(()),
                 registry_ops: Mutex::new(()),
+                suspended: AtomicBool::new(false),
             }),
         }
+    }
+
+    /// Safe mode: no plugin is loaded (its stores, extension and themes stay off) while this is
+    /// set; what is enabled stays enabled. Call before [`load_enabled`](Self::load_enabled).
+    pub fn set_suspended(&self, suspended: bool) {
+        self.inner.suspended.store(suspended, Ordering::SeqCst);
+    }
+
+    fn suspended(&self) -> bool {
+        self.inner.suspended.load(Ordering::SeqCst)
     }
 
     /// Hands the stores the app's keyring and website sessions. Call before
@@ -342,7 +359,12 @@ impl PluginManager {
 
     /// Every installed plugin, in install order.
     pub fn list(&self) -> Vec<PluginInfo> {
-        self.inner.plugins().iter().map(Plugin::info).collect()
+        let suspended = self.suspended();
+        self.inner
+            .plugins()
+            .iter()
+            .map(|p| p.info(suspended))
+            .collect()
     }
 
     /// Whether any installed plugin came from the plugin registry (and so may get updates).
@@ -915,7 +937,7 @@ impl PluginManager {
             .plugins()
             .iter()
             .find(|p| p.entry.id == id)
-            .map(Plugin::info)
+            .map(|p| p.info(self.suspended()))
             .ok_or_else(|| PluginError::NotFound(id.to_string()))
     }
 
@@ -1031,7 +1053,7 @@ impl Inner {
             }
         });
         let (manifest, outcome) = match manifest {
-            Ok(manifest) if enabled => {
+            Ok(manifest) if enabled && !self.suspended.load(Ordering::SeqCst) => {
                 let outcome = self.load_providers(&manifest, &dir, &chosen);
                 (Some(manifest), outcome)
             }
@@ -1060,7 +1082,7 @@ impl Inner {
                     self.registry.insert(provider.clone());
                 }
                 plugin.providers = providers;
-                plugin.loaded = enabled;
+                plugin.loaded = enabled && !self.suspended.load(Ordering::SeqCst);
                 plugin.error = None;
             }
             Err(err) => {
@@ -1416,6 +1438,36 @@ mod tests {
         // Its settings go with its data.
         manager.remove("ext", true).unwrap();
         assert!(!fx.paths.plugin_data_dir().join("ext").exists());
+    }
+
+    #[test]
+    fn safe_mode_loads_nothing_but_keeps_the_list() {
+        let fx = Fixture::new();
+        let manager = fx.manager();
+        let source = fx.root.join("src/theme-pack");
+        write_plugin(&source, "theme-pack", "1.0.0");
+        manager.install(&source).unwrap();
+
+        let safe = fx.manager();
+        safe.set_suspended(true);
+        safe.load_enabled();
+        let info = safe.list().remove(0);
+        // Still switched on (nothing was changed), but not running and handing out nothing.
+        assert!(info.enabled && info.suspended && !info.loaded);
+        assert_eq!(info.error, None);
+        assert!(info.theme_defs.is_empty() && info.extension.is_none());
+        assert_eq!(info.themes, 1);
+
+        // Switching it off works, and so does switching it on: it still does not run.
+        assert!(!safe.set_enabled("theme-pack", false).unwrap().enabled);
+        let on = safe.set_enabled("theme-pack", true).unwrap();
+        assert!(on.enabled && !on.loaded && on.theme_defs.is_empty());
+
+        // The next normal start runs it again.
+        let normal = fx.manager();
+        normal.load_enabled();
+        let info = normal.list().remove(0);
+        assert!(info.loaded && !info.suspended && info.theme_defs.len() == 1);
     }
 
     #[test]

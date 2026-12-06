@@ -44,6 +44,7 @@ const STATUS_LABEL = {
   loaded: "statusLoaded",
   disabled: "statusDisabled",
   failed: "statusFailed",
+  suspended: "statusSuspended",
 } as const;
 
 /** A plugin folder or .zip file from the system dialog; null when cancelled. */

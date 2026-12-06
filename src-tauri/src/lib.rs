@@ -12,6 +12,7 @@ mod i18n;
 mod install_kind;
 mod plugin_files;
 mod protocol;
+mod safe_mode;
 mod signin;
 mod startup;
 mod tray;
@@ -196,6 +197,8 @@ fn build_state(app: &tauri::AppHandle, paths: DataPaths) -> Result<Started, star
     );
     // Before anything touches the library: a second process on the same data folder stops here.
     let pipe = startup::claim_library(&paths)?;
+    // Safe mode (asked for, or offered after a restart loop) is decided before any plugin loads.
+    let safe = safe_mode::decide(&paths);
 
     // Only the images folder is reachable through the asset protocol.
     if let Err(err) = app
@@ -250,6 +253,7 @@ fn build_state(app: &tauri::AppHandle, paths: DataPaths) -> Result<Started, star
     // their secrets in the same keyring (under their own names) and use the same hidden windows
     // for website sessions.
     let plugins = PluginManager::new(paths.clone(), providers.clone(), events.clone());
+    plugins.set_suspended(safe);
     plugins.set_services(PluginServices {
         secrets: keyring.clone(),
         web: Some(web_session),
@@ -465,6 +469,20 @@ fn note_second_start(app: &tauri::AppHandle, started: Option<&str>) {
     let _ = app.emit_to(window::MAIN_WINDOW, NOTICE_EVENT, ());
 }
 
+/// `--safe-mode` reached an instance that is already running normally: it cannot switch over, so
+/// say how to get there.
+fn note_safe_mode_ignored(app: &tauri::AppHandle) {
+    tracing::info!("--safe-mode handed over to a running instance that is not in safe mode");
+    if let Some(lifecycle) = app.try_state::<window::Lifecycle>() {
+        lifecycle.push_notice(
+            "Questkeep is already running, so it cannot start in safe mode now. \
+             Choose Exit in the tray first, then start it with --safe-mode."
+                .to_string(),
+        );
+    }
+    let _ = app.emit_to(window::MAIN_WINDOW, NOTICE_EVENT, ());
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     console::release_own_console();
@@ -475,6 +493,9 @@ pub fn run() {
     if !cfg!(debug_assertions) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             note_second_start(app, args.first().map(String::as_str));
+            if questkeep_core::safe_mode::requested(&args) && !safe_mode::active() {
+                note_safe_mode_ignored(app);
+            }
             // A link or --start/--show/--search: the request decides about the window.
             if let Some(request) = questkeep_core::external::parse_request(&args) {
                 external::handle(app, request);
@@ -762,6 +783,7 @@ pub fn run() {
                 state.metadata.close();
                 // Stops trackers and saves the elapsed time of running games.
                 state.launcher.shutdown();
+                safe_mode::note_exit(state.library.paths());
             }
         }
         _ => {}

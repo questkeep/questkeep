@@ -2,7 +2,7 @@ import type { PluginFolder } from "../bindings/PluginFolder";
 import type { PluginInfo } from "../bindings/PluginInfo";
 
 export type PluginKind = "store" | "extension" | "theme";
-export type PluginStatus = "loaded" | "disabled" | "failed";
+export type PluginStatus = "loaded" | "disabled" | "failed" | "suspended";
 
 /** What a plugin brings, in display order. */
 export function pluginKinds(plugin: PluginInfo): PluginKind[] {
@@ -22,9 +22,13 @@ export function pluginIconPath(plugin: Pick<PluginInfo, "icon" | "revision">): s
   return icon ? `@${plugin.revision}/${icon.replace(/\\/g, "/")}` : null;
 }
 
-/** A disabled plugin is just off; an enabled one that is not running (or has an error) failed. */
+/**
+ * A disabled plugin is just off; so is an enabled one in safe mode. An enabled one that is not
+ * running (or has an error) failed.
+ */
 export function pluginStatus(plugin: PluginInfo): PluginStatus {
   if (!plugin.enabled) return "disabled";
+  if (plugin.suspended) return "suspended";
   if (plugin.error !== null || !plugin.loaded) return "failed";
   return "loaded";
 }

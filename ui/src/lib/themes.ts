@@ -14,6 +14,7 @@ import type { Appearance } from "../bindings/Appearance";
 import type { ColorScheme } from "../bindings/ColorScheme";
 import { BUILTIN_THEMES } from "../themes";
 import { contrastColor, normalizeHex } from "./color";
+import { isSafeMode } from "./safeMode";
 
 interface ParamBase {
   /** Letters, digits and dashes; becomes `--qk-param-<key>`. */
@@ -321,6 +322,16 @@ export function applyResolved(applied: AppliedTheme): void {
 }
 
 function reapply(): void {
+  // Safe mode: the default theme (the chosen light/dark scheme stays), nothing remembered.
+  if (isSafeMode()) {
+    applyResolved(
+      resolveAppearance(
+        { ...DEFAULT_APPEARANCE, scheme: current?.scheme ?? "system" },
+        systemDark(),
+      ),
+    );
+    return;
+  }
   const shown = preview ? preview(current ?? DEFAULT_APPEARANCE) : current;
   if (!shown) return;
   const applied = resolveAppearance(shown, systemDark());
@@ -400,7 +411,8 @@ export function cachedTheme(): AppliedTheme | null {
  * `applyAppearance`.
  */
 export function applyCachedAppearance(): void {
-  const cached = cachedTheme();
+  // The cached theme may be the very one that is the problem: safe mode never shows it.
+  const cached = isSafeMode() ? null : cachedTheme();
   if (cached) applyResolved(cached);
   else applyResolved(resolveAppearance(DEFAULT_APPEARANCE, systemDark()));
 }

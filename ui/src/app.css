@@ -141,6 +141,24 @@ ul {
   min-width: 0;
   min-height: 0;
 }
+.safe-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--qk-space-3);
+  padding: var(--qk-space-2) var(--qk-space-3);
+  background: var(--qk-color-warn-soft);
+  border-bottom: 1px solid var(--qk-color-warn-border);
+  color: var(--qk-color-warn);
+  font-size: var(--qk-font-size-sm);
+}
+.safe-banner__text {
+  flex: 1;
+  min-width: 0;
+}
+.safe-banner__button {
+  flex: none;
+}
 .app__content {
   position: relative;
   flex: 1;

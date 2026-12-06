@@ -34,6 +34,10 @@ registry: RegistryState | null,
  */
 loaded: boolean, 
 /**
+ * Safe mode: nothing runs, whatever is enabled. The list and the files stay as they are.
+ */
+suspended: boolean, 
+/**
  * Why the plugin could not be loaded or reloaded.
  */
 error: string | null, 

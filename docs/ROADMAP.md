@@ -134,6 +134,7 @@ popup's More menu, and hidden games in Explore.
 
 ## Done in v0.8.2
 
+- Safe mode (`--safe-mode`): starts with all plugins off and the default theme and an always visible banner; offered in a message box when Questkeep was started and closed several times in a few minutes.
 - Game logos that would hardly show on the page's background get a light or dark glow; one in practically the background's own color is replaced by the name.
 
 ## Next
