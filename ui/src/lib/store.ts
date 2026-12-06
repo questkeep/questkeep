@@ -728,6 +728,12 @@ function createAppStore() {
     });
     void loadStart();
   }
+      // A group picked in the group list may not hold the game: show all groups.
+      if (target) {
+        updateUi(target.id, (state) =>
+          Object.keys(state.pickedGroup).length === 0 ? state : { ...state, pickedGroup: {} },
+        );
+      }
 
   /** Shows an extension's page, if it is registered. */
   function showPluginPage(id: `plugin:${string}`) {
