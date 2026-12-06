@@ -127,7 +127,8 @@ pub fn tree(layout: &Layout, data: &PopupData, focus: Option<usize>, scale: f32)
                 .map(|item| item.rect),
         )
     };
-    let mut root_children = Vec::new();
+    // The groups in reading order: favorites, quick launch, recent games.
+    let mut recent_group = None;
     if !recent.is_empty() || layout.empty_recent.is_some() {
         let mut label = data.texts.recent.clone();
         if recent.is_empty() {
@@ -135,8 +136,9 @@ pub fn tree(layout: &Layout, data: &PopupData, focus: Option<usize>, scale: f32)
         }
         let area = rects(&recent).or(layout.empty_recent);
         nodes.push((RECENT_GROUP, group(&label, area, recent)));
-        root_children.push(RECENT_GROUP);
+        recent_group = Some(RECENT_GROUP);
     }
+    let mut root_children = Vec::new();
     if !favorites.is_empty() {
         let mut node = group(&data.texts.favorites, layout.favorites_clip, favorites);
         node.set_clips_children();
@@ -151,7 +153,17 @@ pub fn tree(layout: &Layout, data: &PopupData, focus: Option<usize>, scale: f32)
         ));
         root_children.push(LAUNCHERS_GROUP);
     }
-    root_children.extend(footer);
+    root_children.extend(recent_group);
+    // The bar sits first, or last when the taskbar is at the top and the bar below the body.
+    if layout
+        .items
+        .first()
+        .is_some_and(|i| i.kind == ItemKind::OpenButton)
+    {
+        root_children.splice(0..0, footer);
+    } else {
+        root_children.extend(footer);
+    }
 
     let mut root = Node::new(Role::Window);
     root.set_label("Questkeep");
@@ -194,6 +206,7 @@ mod tests {
     fn data() -> PopupData {
         PopupData {
             light: false,
+            bar_bottom: false,
             games: PopupGames {
                 recent: vec![game(1, "Hades"), game(2, "Celeste")],
                 favorites: vec![game(3, "Hollow Knight")],
@@ -236,12 +249,12 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "Hades",
-                "Celeste",
+                "Open Questkeep",
+                "Exit Questkeep",
                 "Hollow Knight",
                 "Open Steam",
-                "Open Questkeep",
-                "Exit Questkeep"
+                "Hades",
+                "Celeste"
             ]
         );
         for i in 0..l.items.len() {
@@ -252,18 +265,18 @@ mod tests {
         }
         assert_eq!(
             node(&t, RECENT_GROUP).children(),
-            &[item_node(0), item_node(1)]
+            &[item_node(4), item_node(5)]
         );
         assert_eq!(node(&t, FAVORITES_GROUP).children(), &[item_node(2)]);
         assert!(node(&t, FAVORITES_GROUP).clips_children());
         assert_eq!(
             node(&t, ROOT).children(),
             &[
-                RECENT_GROUP,
+                item_node(0),
+                item_node(1),
                 FAVORITES_GROUP,
                 LAUNCHERS_GROUP,
-                item_node(4),
-                item_node(5)
+                RECENT_GROUP
             ]
         );
         assert_eq!(node(&t, ROOT).transform(), Some(&Affine::scale(1.5)));

@@ -236,6 +236,8 @@ fn run_with(
     };
     register_class()?;
     let (work, scale) = monitor_for(anchor);
+    let mut data = data;
+    data.bar_bottom = layout::bar_at_bottom(anchor, work);
     let light = data.light;
     let _ = lap();
     let renderer = Renderer::new()?;
@@ -1293,6 +1295,7 @@ mod tests {
     fn screen_readers_see_and_invoke_the_items() {
         let data = PopupData {
             light: false,
+            bar_bottom: false,
             games: PopupGames {
                 recent: vec![PopupGame {
                     id: Uuid::from_u128(1),
@@ -1340,7 +1343,7 @@ mod tests {
             let names: Vec<&str> = buttons.iter().map(|(n, _)| n.as_str()).collect();
             assert_eq!(
                 names,
-                ["Hades", "Open Steam", "Open Questkeep", "Exit Questkeep"]
+                ["Open Steam", "Hades", "Open Questkeep", "Exit Questkeep"]
             );
             buttons
         };

@@ -512,6 +512,7 @@ fn popup_data(app: &AppHandle) -> questkeep_tray_popup::PopupData {
     };
     PopupData {
         light,
+        bar_bottom: false,
         games: PopupGames {
             recent: model.games.recent.into_iter().map(game).collect(),
             favorites: model.games.favorites.into_iter().map(game).collect(),

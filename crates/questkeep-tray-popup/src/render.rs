@@ -106,6 +106,9 @@ const ICON_RADIUS: f32 = 6.0;
 const BITMAP_ICON_RADIUS: f32 = 4.0;
 const BUTTON_RADIUS: f32 = 8.0;
 const FOCUS_WIDTH: f32 = 2.0;
+const ICON_BUTTON_GLYPH: f32 = 18.0;
+const ICON_EXIT: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>"#;
+const ICON_UPDATE: &str = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>"#;
 const FONT: windows::core::PCWSTR = w!("Segoe UI Variable Text");
 
 fn rgb(hex: u32, alpha: f32) -> D2D1_COLOR_F {
@@ -735,9 +738,9 @@ impl Painter<'_> {
                     }
                 }
                 ItemKind::UpdateButton => {
-                    let Some(version) = data.update.as_deref() else {
+                    if data.update.is_none() {
                         continue;
-                    };
+                    }
                     let bg = self.brush(
                         if pressed {
                             pal.border
@@ -751,7 +754,7 @@ impl Painter<'_> {
                     self.fill(r, BUTTON_RADIUS, &bg);
                     let accent = self.brush(pal.accent, 1.0)?;
                     self.stroke(inflate(r, -0.5), BUTTON_RADIUS, &accent, 1.0);
-                    self.centered_text(&data.texts.update_label(version), r, &accent);
+                    self.icon_button(r, ICON_UPDATE, pal.accent);
                     if focused {
                         self.stroke(inflate(r, 2.5), BUTTON_RADIUS + 2.5, &focus, FOCUS_WIDTH);
                     }
@@ -761,7 +764,7 @@ impl Painter<'_> {
                         let bg = self.brush(if pressed { pal.border } else { pal.hover }, 1.0)?;
                         self.fill(r, BUTTON_RADIUS, &bg);
                     }
-                    self.centered_text(&data.texts.exit, r, if hovered { &text } else { &muted });
+                    self.icon_button(r, ICON_EXIT, if hovered { pal.text } else { pal.muted });
                     if focused {
                         self.stroke(inflate(r, 2.5), BUTTON_RADIUS + 2.5, &focus, FOCUS_WIDTH);
                     }
@@ -827,6 +830,21 @@ impl Painter<'_> {
             context.SetTransform(&previous);
         }
         Ok(())
+    }
+
+    /// A square button's glyph, centered.
+    fn icon_button(&self, r: Rect, markup: &str, color: u32) {
+        let size = ICON_BUTTON_GLYPH;
+        let glyph = snapped(
+            Rect::new(
+                r.x + (r.w - size) / 2.0,
+                r.y + (r.h - size) / 2.0,
+                size,
+                size,
+            ),
+            self.scale,
+        );
+        let _ = self.svg(markup, glyph, color);
     }
 
     fn centered_text(&self, label: &str, r: Rect, brush: &ID2D1Brush) {
@@ -980,6 +998,7 @@ mod tests {
         };
         PopupData {
             light: false,
+            bar_bottom: false,
             games: PopupGames {
                 recent: covers
                     .iter()
@@ -1012,6 +1031,7 @@ mod tests {
             let (cover, icon) = sample_images(dir.path());
             let data = PopupData {
                 light: false,
+                bar_bottom: false,
                 games: PopupGames {
                     recent: vec![
                         game(
@@ -1074,8 +1094,15 @@ mod tests {
             let l = layout(&data.content(), 0.0, |t| renderer.measure(t));
             let images = prepare(&data, &l, scale);
             if checks {
-                assert!(images.get(0).is_some(), "cover prepared");
-                assert!(images.get(3).is_some(), "icon prepared");
+                let at = |kind| l.items.iter().position(|i| i.kind == kind).unwrap();
+                assert!(
+                    images.get(at(crate::layout::ItemKind::Tile(0))).is_some(),
+                    "cover prepared"
+                );
+                assert!(
+                    images.get(at(crate::layout::ItemKind::Row(0))).is_some(),
+                    "icon prepared"
+                );
             }
             let (w, h) = (
                 (l.width * scale).round() as u32,

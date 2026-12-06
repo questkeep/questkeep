@@ -2,18 +2,16 @@
 //! is unit tested here; the Windows renderer only draws what this computes.
 //!
 //! ```text
-//! Recently started
-//! [tile] [tile] [tile] [tile]      cover tiles, 2:3, up to two rows
-//! [tile] [tile] ...
-//! Favorites
-//! (icon) Name                      rows, scrollable when there are many
-//! Quick launch
-//! [logo] [icon] [logo] [...]       store launchers and apps, logo or icon above the name,
-//!                                  four per row, up to the chosen number of rows; the last
-//!                                  tile opens a menu with the rest when they do not fit
-//! ─────────────────────────────
-//! [Open Questkeep] [Update to x.y]   [Exit]
+//! [Open Questkeep]                  [Update] [Exit]   the bar (below the body when the taskbar
+//! ─────────────────────────────────────────────────   is at the top of the screen)
+//! Favorites      Quick launch
+//! (icon) Name    [logo] [icon] [logo] [...]            tiles, four per row; the last tile opens
+//! (icon) Name                                          a menu with the rest when they do not fit
+//! (icon) Name    Recently started
+//! (icon) Name    [tile] [tile] [tile] [tile]           cover tiles, 2:3, up to two rows
+//!                [tile] [tile] ...
 //! ```
+//! The favorites column (rows, scrollable) is bottom aligned and left out when there are none.
 
 use uuid::Uuid;
 
@@ -33,7 +31,12 @@ pub const MAX_LAUNCHER_ROWS: usize = 3;
 pub const LAUNCHER_HEIGHT: f32 = 64.0;
 pub const LAUNCHER_ICON_SIZE: f32 = 24.0;
 pub const BUTTON_GAP: f32 = 8.0;
-pub const FOOTER_HEIGHT: f32 = 52.0;
+/// The bar with the Open, Update and Exit buttons (above the body, or below it when the taskbar
+/// is at the top of the screen).
+pub const BAR_HEIGHT: f32 = 52.0;
+/// Width of the favorites column, shown to the left of the rest.
+pub const FAVORITES_WIDTH: f32 = 176.0;
+pub const COLUMN_GAP: f32 = 14.0;
 pub const BUTTON_HEIGHT: f32 = 34.0;
 pub const BUTTON_PADDING: f32 = 16.0;
 pub const EMPTY_HEIGHT: f32 = 36.0;
@@ -242,6 +245,8 @@ pub struct Content {
     pub launcher_rows: usize,
     /// Version of an available app update.
     pub update: Option<String>,
+    /// The bar goes below the body instead of above it (the taskbar is at the top of the screen).
+    pub bar_bottom: bool,
     pub texts: PopupTexts,
 }
 
@@ -263,80 +268,70 @@ pub struct Layout {
     pub overflow_from: Option<usize>,
 }
 
-/// Lays the popup out. `measure` returns the width of a label in logical pixels (button and pill
-/// widths depend on it); `scroll` is the favorites scroll offset, clamped to the valid range.
+/// Lays the popup out. `measure` returns the width of a label in logical pixels (the Open button's
+/// width depends on it); `scroll` is the favorites scroll offset, clamped to the valid range.
 pub fn layout(content: &Content, scroll: f32, measure: impl Fn(&str) -> f32) -> Layout {
+    let texts = &content.texts;
+    let has_favorites = !content.favorites.is_empty();
+    let main_x = if has_favorites {
+        PADDING + FAVORITES_WIDTH + COLUMN_GAP
+    } else {
+        PADDING
+    };
     let inner = WIDTH - 2.0 * PADDING;
+    let width = main_x + inner + PADDING;
     let mut items = Vec::new();
     let mut labels = Vec::new();
-    let mut y = PADDING / 2.0;
 
-    let texts = &content.texts;
-    labels.push((
-        texts.recent.clone(),
-        Rect::new(PADDING, y, inner, LABEL_HEIGHT),
-    ));
-    y += LABEL_HEIGHT;
-    let mut empty_recent = None;
-    let tiles = content.recent.len().min(MAX_TILES);
-    if tiles == 0 {
-        empty_recent = Some(Rect::new(PADDING, y, inner, EMPTY_HEIGHT));
-        y += EMPTY_HEIGHT;
-    } else {
-        let tile_w = (inner - TILE_GAP * (COLUMNS as f32 - 1.0)) / COLUMNS as f32;
-        let tile_h = (tile_w * 1.5).round();
-        for (i, id) in content.recent.iter().take(MAX_TILES).enumerate() {
-            let (row, col) = (i / COLUMNS, i % COLUMNS);
-            let rect = Rect::new(
-                PADDING + col as f32 * (tile_w + TILE_GAP),
-                y + row as f32 * (tile_h + TILE_GAP),
-                tile_w,
-                tile_h,
-            );
-            items.push(Item {
-                kind: ItemKind::Tile(i),
-                action: Action::Launch(*id),
-                rect,
+    // The bar (Open, Update, Exit) is laid out at y = 0 first and moved to the bottom afterwards
+    // when the taskbar is at the top of the screen.
+    let bar = |y: f32| -> Vec<Item> {
+        let mut bar = Vec::new();
+        let button_y = y + (BAR_HEIGHT - BUTTON_HEIGHT) / 2.0;
+        let open_w = (measure(&texts.open) + 2.0 * BUTTON_PADDING).ceil();
+        bar.push(Item {
+            kind: ItemKind::OpenButton,
+            action: Action::OpenWindow,
+            rect: Rect::new(PADDING, button_y, open_w, BUTTON_HEIGHT),
+        });
+        let mut right = width - PADDING;
+        right -= BUTTON_HEIGHT;
+        let exit = Rect::new(right, button_y, BUTTON_HEIGHT, BUTTON_HEIGHT);
+        if content.update.is_some() {
+            bar.push(Item {
+                kind: ItemKind::UpdateButton,
+                action: Action::ShowUpdate,
+                rect: Rect::new(
+                    right - BUTTON_GAP - BUTTON_HEIGHT,
+                    button_y,
+                    BUTTON_HEIGHT,
+                    BUTTON_HEIGHT,
+                ),
             });
         }
-        let rows = tiles.div_ceil(COLUMNS);
-        y += rows as f32 * tile_h + (rows as f32 - 1.0) * TILE_GAP;
+        bar.push(Item {
+            kind: ItemKind::ExitButton,
+            action: Action::Exit,
+            rect: exit,
+        });
+        bar
+    };
+
+    let body_top = if content.bar_bottom { 0.0 } else { BAR_HEIGHT };
+    if !content.bar_bottom {
+        items.extend(bar(0.0));
     }
 
-    let mut favorites_clip = None;
-    let mut max_scroll = 0.0;
+    // Main column: quick launch above the recently started games.
+    let mut y = body_top + PADDING / 2.0;
     let mut overflow_from = None;
-    if !content.favorites.is_empty() {
-        y += SECTION_GAP;
-        labels.push((
-            texts.favorites.clone(),
-            Rect::new(PADDING, y, inner, LABEL_HEIGHT),
-        ));
-        y += LABEL_HEIGHT;
-        let visible = content.favorites.len().min(MAX_VISIBLE_ROWS);
-        let clip = Rect::new(PADDING, y, inner, visible as f32 * ROW_HEIGHT);
-        max_scroll = (content.favorites.len() - visible) as f32 * ROW_HEIGHT;
-        let scroll = scroll.clamp(0.0, max_scroll);
-        for (i, id) in content.favorites.iter().enumerate() {
-            let rect = Rect::new(PADDING, y + i as f32 * ROW_HEIGHT, inner, ROW_HEIGHT);
-            items.push(Item {
-                kind: ItemKind::Row(i),
-                action: Action::Launch(*id),
-                rect: rect.offset_y(-scroll),
-            });
-        }
-        favorites_clip = Some(clip);
-        y += clip.h;
-    }
-
+    let tile_w = (inner - TILE_GAP * (COLUMNS as f32 - 1.0)) / COLUMNS as f32;
     if !content.launchers.is_empty() {
-        y += SECTION_GAP;
         labels.push((
             texts.launchers.clone(),
-            Rect::new(PADDING, y, inner, LABEL_HEIGHT),
+            Rect::new(main_x, y, inner, LABEL_HEIGHT),
         ));
         y += LABEL_HEIGHT;
-        let tile_w = (inner - TILE_GAP * (COLUMNS as f32 - 1.0)) / COLUMNS as f32;
         let capacity = content.launcher_rows.clamp(1, MAX_LAUNCHER_ROWS) * COLUMNS;
         let more = content.launchers.len() > capacity;
         // With a menu the last slot is its tile.
@@ -345,11 +340,12 @@ pub fn layout(content: &Content, scroll: f32, measure: impl Fn(&str) -> f32) -> 
         } else {
             content.launchers.len()
         };
+        let top = y;
         let tile = |i: usize| {
             let (row, col) = (i / COLUMNS, i % COLUMNS);
             Rect::new(
-                PADDING + col as f32 * (tile_w + TILE_GAP),
-                y + row as f32 * (LAUNCHER_HEIGHT + TILE_GAP),
+                main_x + col as f32 * (tile_w + TILE_GAP),
+                top + row as f32 * (LAUNCHER_HEIGHT + TILE_GAP),
                 tile_w,
                 LAUNCHER_HEIGHT,
             )
@@ -371,40 +367,100 @@ pub fn layout(content: &Content, scroll: f32, measure: impl Fn(&str) -> f32) -> 
         }
         let rows = (shown + usize::from(more)).div_ceil(COLUMNS);
         y += rows as f32 * LAUNCHER_HEIGHT + (rows as f32 - 1.0) * TILE_GAP;
+        y += SECTION_GAP;
     }
 
-    y += PADDING;
-    let separator_y = y;
-    let button_y = y + (FOOTER_HEIGHT - BUTTON_HEIGHT) / 2.0;
-    let open_w = (measure(&texts.open) + 2.0 * BUTTON_PADDING).ceil();
-    let exit_w = (measure(&texts.exit) + 2.0 * BUTTON_PADDING).ceil();
-    items.push(Item {
-        kind: ItemKind::OpenButton,
-        action: Action::OpenWindow,
-        rect: Rect::new(PADDING, button_y, open_w, BUTTON_HEIGHT),
-    });
-    if let Some(version) = &content.update {
-        let update_w = (measure(&texts.update_label(version)) + 2.0 * BUTTON_PADDING).ceil();
-        items.push(Item {
-            kind: ItemKind::UpdateButton,
-            action: Action::ShowUpdate,
-            rect: Rect::new(
-                PADDING + open_w + BUTTON_GAP,
-                button_y,
-                update_w,
-                BUTTON_HEIGHT,
-            ),
-        });
+    labels.push((
+        texts.recent.clone(),
+        Rect::new(main_x, y, inner, LABEL_HEIGHT),
+    ));
+    y += LABEL_HEIGHT;
+    let mut empty_recent = None;
+    let tiles = content.recent.len().min(MAX_TILES);
+    if tiles == 0 {
+        empty_recent = Some(Rect::new(main_x, y, inner, EMPTY_HEIGHT));
+        y += EMPTY_HEIGHT;
+    } else {
+        let tile_h = (tile_w * 1.5).round();
+        for (i, id) in content.recent.iter().take(MAX_TILES).enumerate() {
+            let (row, col) = (i / COLUMNS, i % COLUMNS);
+            items.push(Item {
+                kind: ItemKind::Tile(i),
+                action: Action::Launch(*id),
+                rect: Rect::new(
+                    main_x + col as f32 * (tile_w + TILE_GAP),
+                    y + row as f32 * (tile_h + TILE_GAP),
+                    tile_w,
+                    tile_h,
+                ),
+            });
+        }
+        let rows = tiles.div_ceil(COLUMNS);
+        y += rows as f32 * tile_h + (rows as f32 - 1.0) * TILE_GAP;
     }
-    items.push(Item {
-        kind: ItemKind::ExitButton,
-        action: Action::Exit,
-        rect: Rect::new(WIDTH - PADDING - exit_w, button_y, exit_w, BUTTON_HEIGHT),
-    });
+    let main_bottom = y;
+
+    // Favorites: a column on the left, bottom aligned with the main column.
+    let mut favorites_clip = None;
+    let mut max_scroll = 0.0;
+    let mut body_bottom = main_bottom;
+    if has_favorites {
+        let visible = content.favorites.len().min(MAX_VISIBLE_ROWS);
+        let block = LABEL_HEIGHT + visible as f32 * ROW_HEIGHT;
+        body_bottom = body_bottom.max(body_top + PADDING / 2.0 + block);
+        let block_top = body_bottom - block;
+        labels.push((
+            texts.favorites.clone(),
+            Rect::new(PADDING, block_top, FAVORITES_WIDTH, LABEL_HEIGHT),
+        ));
+        let list_top = block_top + LABEL_HEIGHT;
+        let clip = Rect::new(
+            PADDING,
+            list_top,
+            FAVORITES_WIDTH,
+            visible as f32 * ROW_HEIGHT,
+        );
+        max_scroll = (content.favorites.len() - visible) as f32 * ROW_HEIGHT;
+        let scroll = scroll.clamp(0.0, max_scroll);
+        let mut rows = Vec::new();
+        for (i, id) in content.favorites.iter().enumerate() {
+            let rect = Rect::new(
+                PADDING,
+                list_top + i as f32 * ROW_HEIGHT,
+                FAVORITES_WIDTH,
+                ROW_HEIGHT,
+            );
+            rows.push(Item {
+                kind: ItemKind::Row(i),
+                action: Action::Launch(*id),
+                rect: rect.offset_y(-scroll),
+            });
+        }
+        favorites_clip = Some(clip);
+        // Reading order: the favorites column comes before the main column.
+        let first_main = items
+            .iter()
+            .position(|i| {
+                !matches!(
+                    i.kind,
+                    ItemKind::OpenButton | ItemKind::UpdateButton | ItemKind::ExitButton
+                )
+            })
+            .unwrap_or(items.len());
+        items.splice(first_main..first_main, rows);
+    }
+
+    let body_bottom = body_bottom + PADDING;
+    let (height, separator_y) = if content.bar_bottom {
+        items.extend(bar(body_bottom));
+        (body_bottom + BAR_HEIGHT, body_bottom)
+    } else {
+        (body_bottom, BAR_HEIGHT)
+    };
 
     Layout {
-        width: WIDTH,
-        height: (separator_y + FOOTER_HEIGHT).ceil(),
+        width,
+        height: height.ceil(),
         items,
         labels,
         empty_recent,
@@ -562,6 +618,15 @@ fn overlaps_y(a: &Rect, b: &Rect) -> bool {
     a.y < b.bottom() && b.y < a.bottom()
 }
 
+/// Whether the taskbar is at the top of the screen, so the popup opens below the icon and its bar
+/// belongs at the bottom, away from the taskbar. Read from where the icon is: above the work area
+/// (a top taskbar), or inside it in the upper half (an auto-hidden taskbar).
+pub fn bar_at_bottom(anchor: ScreenRect, work: ScreenRect) -> bool {
+    let (cx, cy) = (anchor.x + anchor.w / 2, anchor.y + anchor.h / 2);
+    let inside_x = cx >= work.x && cx < work.x + work.w;
+    cy < work.y || (inside_x && cy >= work.y && cy < work.y + work.h / 2)
+}
+
 /// A rectangle in physical screen pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScreenRect {
@@ -613,6 +678,7 @@ mod tests {
                 .collect(),
             launcher_rows: MAX_LAUNCHER_ROWS,
             update: None,
+            bar_bottom: false,
             texts: PopupTexts::default(),
         }
     }
@@ -626,37 +692,115 @@ mod tests {
         layout.items.iter().map(|i| i.kind).collect()
     }
 
+    fn at(layout: &Layout, kind: ItemKind) -> usize {
+        layout.items.iter().position(|i| i.kind == kind).unwrap()
+    }
+
     #[test]
-    fn full_popup_has_tiles_rows_launchers_and_buttons_in_tab_order() {
+    fn full_popup_has_bar_favorites_launchers_and_tiles_in_tab_order() {
         let l = layout(&content(10, 2, 2), 0.0, measure);
         let k = kinds(&l);
         assert_eq!(
             k.len(),
-            8 + 2 + 2 + 2,
+            2 + 2 + 2 + 8,
             "recent is capped at two rows of tiles"
         );
-        assert_eq!(k[0], ItemKind::Tile(0));
-        assert_eq!(k[8], ItemKind::Row(0));
-        assert_eq!(k[10], ItemKind::Launcher(0));
-        assert_eq!(l.items[10].action, Action::OpenLauncher("store0".into()));
-        assert_eq!(k[12], ItemKind::OpenButton);
-        assert_eq!(k[13], ItemKind::ExitButton);
+        assert_eq!(k[0], ItemKind::OpenButton);
+        assert_eq!(k[1], ItemKind::ExitButton);
+        assert_eq!(k[2], ItemKind::Row(0));
+        assert_eq!(k[4], ItemKind::Launcher(0));
+        assert_eq!(l.items[4].action, Action::OpenLauncher("store0".into()));
+        assert_eq!(k[6], ItemKind::Tile(0));
         assert_eq!(
             l.labels.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
-            vec!["Recently started", "Favorites", "Quick launch"]
+            vec!["Quick launch", "Recently started", "Favorites"]
         );
-        // Everything inside the popup, and the footer at the bottom.
+        // Everything inside the popup, and the bar above the body.
         for item in &l.items {
-            assert!(item.rect.x >= PADDING - 0.01 && item.rect.right() <= WIDTH - PADDING + 0.01);
+            assert!(item.rect.x >= PADDING - 0.01 && item.rect.right() <= l.width - PADDING + 0.01);
             assert!(item.rect.bottom() <= l.height);
         }
-        assert!(l.items[13].rect.y > l.separator_y);
+        assert!(l.items[0].rect.bottom() <= l.separator_y);
+        assert!(l.items[6].rect.y > l.separator_y);
+    }
+
+    #[test]
+    fn launchers_come_above_the_recent_tiles_and_favorites_are_bottom_aligned_on_the_left() {
+        let l = layout(&content(8, 2, 4), 0.0, measure);
+        let launcher = l.items[at(&l, ItemKind::Launcher(0))].rect;
+        let tile = l.items[at(&l, ItemKind::Tile(0))].rect;
+        let first = l.items[at(&l, ItemKind::Row(0))].rect;
+        let last = l.items[at(&l, ItemKind::Row(1))].rect;
+        assert!(launcher.bottom() < tile.y);
+        assert!(
+            last.right() < launcher.x && last.right() < tile.x,
+            "favorites on the left"
+        );
+        let last_tile = l.items[at(&l, ItemKind::Tile(7))].rect;
+        assert!(
+            (last.bottom() - last_tile.bottom()).abs() < 0.01,
+            "bottom aligned"
+        );
+        assert!(first.y > l.separator_y);
+    }
+
+    #[test]
+    fn without_favorites_the_popup_is_narrower() {
+        let with = layout(&content(4, 1, 0), 0.0, measure);
+        let without = layout(&content(4, 0, 0), 0.0, measure);
+        assert_eq!(without.width, WIDTH);
+        assert_eq!(with.width, WIDTH + FAVORITES_WIDTH + COLUMN_GAP);
+    }
+
+    #[test]
+    fn the_bar_moves_below_the_body_when_the_taskbar_is_at_the_top() {
+        let mut c = content(4, 1, 2);
+        c.update = Some("0.9.0".into());
+        let top = layout(&c, 0.0, measure);
+        c.bar_bottom = true;
+        let bottom = layout(&c, 0.0, measure);
+        assert_eq!(top.height, bottom.height);
+        let open_top = top.items[at(&top, ItemKind::OpenButton)].rect;
+        let open_bottom = bottom.items[at(&bottom, ItemKind::OpenButton)].rect;
+        assert!(open_top.y < top.separator_y);
+        assert!(open_bottom.y > bottom.separator_y);
+        assert!(
+            (bottom.height - open_bottom.bottom() - (BAR_HEIGHT - BUTTON_HEIGHT) / 2.0).abs()
+                < 0.01
+        );
+        // The body starts at the top, and the tab order ends with the bar.
+        assert_eq!(bottom.items[0].kind, ItemKind::Row(0));
+        assert_eq!(
+            bottom.items.last().map(|i| i.kind),
+            Some(ItemKind::ExitButton)
+        );
+    }
+
+    #[test]
+    fn the_bar_follows_the_taskbar_edge() {
+        let icon = |x, y| ScreenRect { x, y, w: 24, h: 40 };
+        let rect = |x, y, w, h| ScreenRect { x, y, w, h };
+        let top = rect(0, 48, 1920, 1032);
+        assert!(bar_at_bottom(icon(1800, 4), top), "top taskbar");
+        let bottom = rect(0, 0, 1920, 1032);
+        assert!(!bar_at_bottom(icon(1800, 1032), bottom), "bottom taskbar");
+        let right = rect(0, 0, 1872, 1080);
+        assert!(!bar_at_bottom(icon(1880, 500), right), "right taskbar");
+        let left = rect(48, 0, 1872, 1080);
+        assert!(!bar_at_bottom(icon(4, 500), left), "left taskbar");
+        let full = rect(0, 0, 1920, 1080);
+        assert!(bar_at_bottom(icon(1800, 10), full), "auto-hidden, top");
+        assert!(
+            !bar_at_bottom(icon(1800, 1060), full),
+            "auto-hidden, bottom"
+        );
     }
 
     #[test]
     fn tiles_are_portrait_and_in_four_columns() {
         let l = layout(&content(5, 0, 0), 0.0, measure);
-        let (a, b, e) = (l.items[0].rect, l.items[1].rect, l.items[4].rect);
+        let rect = |n| l.items[at(&l, ItemKind::Tile(n))].rect;
+        let (a, b, e) = (rect(0), rect(1), rect(4));
         assert!((a.h / a.w - 1.5).abs() < 0.02);
         assert!((b.x - a.right() - TILE_GAP).abs() < 0.01);
         assert_eq!(e.x, a.x, "fifth tile starts the second row");
@@ -706,30 +850,32 @@ mod tests {
         let clip = l.favorites_clip.unwrap();
         assert_eq!(clip.h, MAX_VISIBLE_ROWS as f32 * ROW_HEIGHT);
         assert_eq!(l.max_scroll, 4.0 * ROW_HEIGHT);
-        assert!(l.visible(&l.items[0]));
-        assert!(!l.visible(&l.items[7]));
+        let row = |l: &Layout, n| at(l, ItemKind::Row(n));
+        assert!(l.visible(&l.items[row(&l, 0)]));
+        assert!(!l.visible(&l.items[row(&l, 7)]));
         // Row 7 sits below the clip: clicking where it would be does not hit it.
-        let r = l.items[7].rect;
-        assert_ne!(l.hit(r.x + 5.0, r.y + 5.0), Some(7));
+        let r = l.items[row(&l, 7)].rect;
+        assert_ne!(l.hit(r.x + 5.0, r.y + 5.0), Some(row(&l, 7)));
 
         // Scrolled to the end: row 9 is visible, row 0 is not; scroll is clamped.
         let l = layout(&c, 10_000.0, measure);
-        assert!(l.visible(&l.items[9]));
-        assert!(!l.visible(&l.items[0]));
-        let r = l.items[9].rect;
-        assert_eq!(l.hit(r.x + 5.0, r.y + 5.0), Some(9));
+        assert!(l.visible(&l.items[row(&l, 9)]));
+        assert!(!l.visible(&l.items[row(&l, 0)]));
+        let r = l.items[row(&l, 9)].rect;
+        assert_eq!(l.hit(r.x + 5.0, r.y + 5.0), Some(row(&l, 9)));
     }
 
     #[test]
     fn reveal_scrolls_just_enough() {
         let c = content(0, 10, 0);
         let l = layout(&c, 0.0, measure);
-        assert_eq!(l.reveal(2, 0.0), 0.0);
-        assert_eq!(l.reveal(7, 0.0), 2.0 * ROW_HEIGHT);
+        let row = |l: &Layout, n| at(l, ItemKind::Row(n));
+        assert_eq!(l.reveal(row(&l, 2), 0.0), 0.0);
+        assert_eq!(l.reveal(row(&l, 7), 0.0), 2.0 * ROW_HEIGHT);
         let l = layout(&c, 4.0 * ROW_HEIGHT, measure);
-        assert_eq!(l.reveal(0, 4.0 * ROW_HEIGHT), 0.0);
+        assert_eq!(l.reveal(row(&l, 0), 4.0 * ROW_HEIGHT), 0.0);
         // Non-row items never scroll.
-        assert_eq!(l.reveal(10, 40.0), 40.0);
+        assert_eq!(l.reveal(0, 40.0), 40.0);
     }
 
     #[test]
@@ -749,8 +895,9 @@ mod tests {
             "fifth launcher starts the second row"
         );
         assert!((tiles[4].y - tiles[0].bottom() - TILE_GAP).abs() < 0.01);
-        assert!(tiles.iter().all(|t| t.right() <= WIDTH - PADDING + 0.01));
-        assert!(tiles[5].bottom() < l.separator_y);
+        assert!(tiles.iter().all(|t| t.right() <= l.width - PADDING + 0.01));
+        assert!(tiles[0].y > l.separator_y);
+        assert!(tiles[5].bottom() < l.height);
     }
 
     #[test]
@@ -839,8 +986,9 @@ mod tests {
     #[test]
     fn hit_testing() {
         let l = layout(&content(3, 1, 1), 0.0, measure);
-        let t = l.items[1].rect;
-        assert_eq!(l.hit(t.x + 1.0, t.y + 1.0), Some(1));
+        let one = at(&l, ItemKind::Tile(1));
+        let t = l.items[one].rect;
+        assert_eq!(l.hit(t.x + 1.0, t.y + 1.0), Some(one));
         assert_eq!(
             l.hit(t.x - TILE_GAP / 2.0, t.y + 1.0),
             None,
@@ -852,37 +1000,59 @@ mod tests {
     #[test]
     fn arrow_keys_move_through_the_grid_and_sections() {
         let l = layout(&content(6, 2, 1), 0.0, measure);
-        let nav = |from, n| navigate(&l, Some(from), n);
+        let nav = |from: ItemKind, n| navigate(&l, Some(at(&l, from)), n).map(|i| l.items[i].kind);
         assert_eq!(navigate(&l, None, Nav::Down), Some(0));
-        assert_eq!(nav(0, Nav::Right), Some(1));
-        assert_eq!(nav(1, Nav::Down), Some(5), "tile below");
-        assert_eq!(nav(0, Nav::Left), Some(0), "edge: stays");
+        assert_eq!(nav(ItemKind::Tile(0), Nav::Right), Some(ItemKind::Tile(1)));
         assert_eq!(
-            nav(3, Nav::Down),
-            Some(5),
+            nav(ItemKind::Tile(1), Nav::Down),
+            Some(ItemKind::Tile(5)),
+            "tile below"
+        );
+        assert_eq!(
+            nav(ItemKind::Tile(3), Nav::Down),
+            Some(ItemKind::Tile(5)),
             "no tile below: nearest in the next row"
         );
         assert_eq!(
-            nav(5, Nav::Down),
-            Some(6),
-            "from the grid into the favorites"
+            nav(ItemKind::Tile(1), Nav::Up),
+            Some(ItemKind::Launcher(0)),
+            "launchers sit above the tiles"
         );
-        assert_eq!(nav(6, Nav::Down), Some(7));
-        assert_eq!(nav(7, Nav::Down), Some(8), "into the launchers");
-        assert_eq!(nav(8, Nav::Down), Some(9), "to Open Questkeep");
-        assert_eq!(nav(9, Nav::Right), Some(10), "to Exit");
-        assert_eq!(nav(6, Nav::Up), Some(5), "back up to the nearest tile");
+        assert_eq!(
+            nav(ItemKind::Launcher(0), Nav::Up),
+            Some(ItemKind::OpenButton)
+        );
+        assert_eq!(
+            nav(ItemKind::OpenButton, Nav::Right),
+            Some(ItemKind::ExitButton)
+        );
+        assert_eq!(
+            nav(ItemKind::Row(0), Nav::Right),
+            Some(ItemKind::Tile(4)),
+            "from the favorites into the tiles beside them"
+        );
+        assert_eq!(nav(ItemKind::Tile(4), Nav::Left), Some(ItemKind::Row(0)));
+        assert_eq!(nav(ItemKind::Row(0), Nav::Down), Some(ItemKind::Row(1)));
     }
 
     #[test]
     fn arrows_reach_scrolled_out_rows() {
         let l = layout(&content(0, 10, 0), 0.0, measure);
-        let mut at = Some(0);
+        let mut current = Some(at(&l, ItemKind::Row(0)));
         for _ in 0..9 {
-            at = navigate(&l, at, Nav::Down);
+            current = navigate(&l, current, Nav::Down);
         }
-        assert_eq!(at, Some(9));
-        assert_eq!(navigate(&l, at, Nav::Down), Some(10), "then the footer");
+        assert_eq!(current, Some(at(&l, ItemKind::Row(9))));
+        assert_eq!(
+            navigate(&l, current, Nav::Down),
+            current,
+            "the end of the list"
+        );
+        assert_eq!(
+            navigate(&l, Some(at(&l, ItemKind::Row(0))), Nav::Up),
+            Some(at(&l, ItemKind::OpenButton)),
+            "up to the bar"
+        );
     }
 
     #[test]

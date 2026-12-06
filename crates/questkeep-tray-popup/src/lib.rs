@@ -110,6 +110,8 @@ pub struct PopupData {
     pub launcher_rows: usize,
     /// Version of an available app update.
     pub update: Option<String>,
+    /// Set by the popup itself from where the taskbar is; the bar then goes below the body.
+    pub bar_bottom: bool,
     pub texts: PopupTexts,
 }
 
@@ -121,6 +123,7 @@ impl PopupData {
             launchers: self.launchers.iter().map(PopupLauncher::action).collect(),
             launcher_rows: self.launcher_rows,
             update: self.update.clone(),
+            bar_bottom: self.bar_bottom,
             texts: self.texts.clone(),
         }
     }

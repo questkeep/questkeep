@@ -704,6 +704,7 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **The Add game menu is sectioned, with a quick-access list on top** (2026-11-27, spec
   `docs/superpowers/specs/2026-11-27-title-bar-menu-design.md`): Add, Compare on, Buy from,
   Activate on; the user picks entries for the top (Settings → Window and tray). Stores report
+- **The tray popup's bar sits away from the taskbar:** Open Questkeep, Update and Exit are one bar, on top normally and below the body when the taskbar is at the top (`layout::bar_at_bottom`, read from where the tray icon is relative to the work area, so it also covers auto-hidden taskbars; no Windows-version check is needed, Windows 11 simply never has a top taskbar). Favorites are a left column (left out when empty), quick launch is above the recent covers, and Update and Exit are icon buttons (screen readers still get their text labels).
   "Buy from" and "Activate on" as `add_game_options` with a `section`, replacing `shop_url`
   (plugins' `shop_url` still becomes a "Buy from" entry). "Activate on" only opens the store's
   key redemption: detecting the store from a pasted key was dropped, as formats collide (Microsoft,
