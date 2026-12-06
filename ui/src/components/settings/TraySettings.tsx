@@ -45,7 +45,6 @@ const loadApps = () => api.listGames({ ...defaultQuery(), kind: "apps" });
  */
 export function TraySettings(props: { model: SettingsModel }) {
   const [apps] = createResource(loadApps);
-  const [adding, setAdding] = createSignal("");
   const [editing, setEditing] = createSignal(false);
   /** Key of the entry being dragged, and the order while dragging (saved when it is dropped). */
   const [dragged, setDragged] = createSignal<string | null>(null);
@@ -118,10 +117,10 @@ export function TraySettings(props: { model: SettingsModel }) {
     void save(moveItem(current, index, by), key);
   }
 
-  function add() {
-    const item = parseQuickKey(adding());
+  /** Picking an entry adds it at once; the select goes back to its placeholder. */
+  function add(key: string) {
+    const item = parseQuickKey(key);
     if (!item) return;
-    setAdding("");
     void save(withQuickItem(items(), item));
   }
 
@@ -251,13 +250,10 @@ export function TraySettings(props: { model: SettingsModel }) {
               <Select
                 id="quick-launch-add"
                 class="input settings-row__input"
-                value={adding()}
+                value=""
                 options={addOptions()}
-                onChange={(key) => setAdding(key)}
+                onChange={(key) => add(key)}
               />
-              <button type="button" class="btn" disabled={adding() === ""} onClick={add}>
-                {tr("quickLaunchAddButton")}
-              </button>
             </div>
           </div>
           <Show when={tray().quickLaunch !== null}>
