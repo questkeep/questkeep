@@ -127,6 +127,94 @@ pub fn read_tags(path: &Path) -> Result<HashMap<String, Vec<String>>, ProviderEr
     Ok(out)
 }
 
+/// Writes the user's tags into Galaxy's database: for every game in `desired` (GOG product id ->
+/// tag names) the tags Galaxy has are made equal to the names, for the Galaxy user that has tags
+/// (the one with the most, when several). The database must not be in use by Galaxy (the caller
+/// checks); it is copied to `<name>.questkeep-backup` before the first change, and every change
+/// runs in one transaction. Returns whether anything changed.
+pub fn write_tags(
+    path: &Path,
+    desired: &HashMap<String, Vec<String>>,
+) -> Result<bool, ProviderError> {
+    let io = |e: rusqlite::Error| {
+        ProviderError::Parse(format!(
+            "could not write the GOG Galaxy database {}: {e}",
+            path.display()
+        ))
+    };
+    let mut conn = Connection::open(path).map_err(io)?;
+    let user: Option<i64> = conn
+        .query_row(
+            "SELECT userId FROM UserReleaseTags GROUP BY userId ORDER BY COUNT(*) DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    let user = match user {
+        Some(user) => user,
+        // No tags yet: the user is the one who has played games.
+        None => conn
+            .query_row("SELECT userId FROM GameTimes LIMIT 1", [], |r| r.get(0))
+            .map_err(|_| ProviderError::Parse("GOG Galaxy has no user to write tags for".into()))?,
+    };
+    let tx = conn.transaction().map_err(io)?;
+    let mut changed = false;
+    let mut ids: Vec<&String> = desired.keys().collect();
+    ids.sort();
+    for id in ids {
+        let key = format!("gog_{id}");
+        let wanted: Vec<&str> = desired[id]
+            .iter()
+            .map(|n| n.trim())
+            .filter(|n| !n.is_empty())
+            .collect();
+        let have: Vec<String> = {
+            let mut stmt = tx
+                .prepare("SELECT tag FROM UserReleaseTags WHERE userId = ?1 AND releaseKey = ?2")
+                .map_err(io)?;
+            stmt.query_map(rusqlite::params![user, key], |r| r.get::<_, String>(0))
+                .map_err(io)?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(io)?
+        };
+        for tag in &have {
+            if !wanted.contains(&tag.trim()) {
+                tx.execute(
+                    "DELETE FROM UserReleaseTags WHERE userId = ?1 AND releaseKey = ?2 AND tag = ?3",
+                    rusqlite::params![user, key, tag],
+                )
+                .map_err(io)?;
+                changed = true;
+            }
+        }
+        for tag in wanted {
+            if !have.iter().any(|h| h.trim() == tag) {
+                tx.execute(
+                    "INSERT INTO UserReleaseTags (userId, releaseKey, tag) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![user, key, tag],
+                )
+                .map_err(io)?;
+                changed = true;
+            }
+        }
+    }
+    if !changed {
+        return Ok(false);
+    }
+    // The backup is taken before the commit, from the file as Galaxy left it.
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(".questkeep-backup");
+    let backup = PathBuf::from(backup);
+    if !backup.exists() {
+        std::fs::copy(path, &backup).map_err(|source| ProviderError::Io {
+            path: backup.display().to_string(),
+            source,
+        })?;
+    }
+    tx.commit().map_err(io)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +288,54 @@ mod tests {
             .execute_batch("CREATE TABLE GameTimes(x);")
             .unwrap();
         assert!(read_tags(&old).is_err());
+    }
+
+    #[test]
+    fn writes_tags_with_a_backup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("galaxy-2.0.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE UserReleaseTags(userId INT64, releaseKey TEXT, tag TEXT);
+             INSERT INTO UserReleaseTags VALUES
+               (1, 'gog_10', 'Old'), (1, 'gog_10', 'Keep'), (1, 'gog_20', 'Other'),
+               (1, 'steam_5', 'Steam tag');",
+        )
+        .unwrap();
+        drop(conn);
+        let desired: HashMap<String, Vec<String>> = [
+            (
+                "10".to_string(),
+                vec!["Keep".to_string(), "New".to_string()],
+            ),
+            ("30".to_string(), vec!["Fresh".to_string()]),
+        ]
+        .into();
+        assert!(write_tags(&path, &desired).unwrap());
+        let tags = read_tags(&path).unwrap();
+        assert_eq!(tags["10"], vec!["Keep", "New"]);
+        assert_eq!(
+            tags["20"],
+            vec!["Other"],
+            "games not in the map are left alone"
+        );
+        assert_eq!(tags["30"], vec!["Fresh"]);
+        let conn = Connection::open(&path).unwrap();
+        let steam: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM UserReleaseTags WHERE releaseKey = 'steam_5'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(steam, 1);
+        let mut backup = path.as_os_str().to_owned();
+        backup.push(".questkeep-backup");
+        assert!(std::path::Path::new(&backup).is_file());
+        assert!(
+            !write_tags(&path, &desired).unwrap(),
+            "nothing left to change"
+        );
     }
 
     /// Read-only look at this machine: `cargo test -p questkeep-core galaxy_db -- --ignored --nocapture`.

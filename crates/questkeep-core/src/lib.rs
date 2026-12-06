@@ -9,6 +9,7 @@ pub mod activity;
 pub mod auto_categories;
 pub mod automation;
 pub mod backup;
+pub mod category_write_back;
 pub mod db;
 pub mod error;
 pub mod events;

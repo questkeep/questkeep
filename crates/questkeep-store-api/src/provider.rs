@@ -33,6 +33,22 @@ pub enum ProviderError {
     Network(String),
 }
 
+/// The key of the store option "write categories to the store" in `settings.providers.<id>`; the
+/// library adds the option to the settings of every provider whose
+/// [`can_write_categories`](LibraryProvider::can_write_categories) is true.
+pub const WRITE_CATEGORIES_OPTION: &str = "writeCategories";
+
+/// The option the library shows for such a provider.
+pub fn write_categories_option(store_name: &str) -> questkeep_store_model::settings::StoreOption {
+    questkeep_store_model::settings::StoreOption {
+        key: WRITE_CATEGORIES_OPTION.into(),
+        label: format!("Write categories to {store_name}"),
+        hint: format!(
+            "Changes to your categories here are copied into {store_name}'s own grouping (its collections or tags). It is only written while {store_name} is not running, and a backup of the file is kept next to it."
+        ),
+    }
+}
+
 /// A store integration that reports games. Implementations must be plain data in, plain data out
 /// (no UI or database access) so they can later run as sandboxed plugins.
 pub trait LibraryProvider: Send + Sync {
@@ -103,6 +119,26 @@ pub trait LibraryProvider: Send + Sync {
         _config: &serde_json::Value,
     ) -> Result<Option<HashMap<String, Vec<String>>>, ProviderError> {
         Ok(None)
+    }
+    /// Whether [`write_categories`](Self::write_categories) can work on this machine (the UI only
+    /// offers "Write categories to <store>" for such providers). Must be cheap.
+    fn can_write_categories(&self) -> bool {
+        false
+    }
+    /// Writes the user's categories into the store's own grouping (the counterpart of
+    /// [`scan_categories`](Self::scan_categories)). `desired` has an entry for every game of this
+    /// store that Questkeep knows, with the category names the game should have (empty: none), so
+    /// a game missing from a list is to be taken out of that store category. Games not in the
+    /// map, and store categories the store keeps for itself (dynamic collections, favorites,
+    /// hidden), are left alone. Only called while the store's client is not running (the library
+    /// checks [`launcher_process`](Self::launcher_process)); implementations should back up what
+    /// they change and write it atomically. `Ok(())` also when nothing had to change.
+    fn write_categories(
+        &self,
+        _config: &serde_json::Value,
+        _desired: &HashMap<String, Vec<String>>,
+    ) -> Result<(), ProviderError> {
+        Err(ProviderError::Unsupported)
     }
     /// Store metadata (description, genres, ...). Called from a background thread with at most
     /// one request in flight per provider; `Ok(None)` means the store has no data for this game.

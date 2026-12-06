@@ -138,7 +138,15 @@ impl ProviderRegistry {
                     installed,
                     syncable: p.can_scan() && (installed || p.has_owned_source(&config)),
                     add_game_options: available_options(p.as_ref(), &config),
-                    settings: p.settings(),
+                    settings: {
+                        let mut settings = p.settings();
+                        if p.can_write_categories() {
+                            settings
+                                .options
+                                .push(questkeep_store_api::write_categories_option(p.name()));
+                        }
+                        settings
+                    },
                     launcher_close: p.launcher_process().map(|l| l.close),
                 }
             })

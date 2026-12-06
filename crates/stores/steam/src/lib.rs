@@ -395,6 +395,34 @@ impl LibraryProvider for SteamProvider {
             .iter()
             .find_map(|root| categories::read_root(root)))
     }
+
+    fn can_write_categories(&self) -> bool {
+        self.roots
+            .iter()
+            .any(|root| categories::can_write_root(root))
+    }
+
+    fn write_categories(
+        &self,
+        _config: &serde_json::Value,
+        desired: &HashMap<String, Vec<String>>,
+    ) -> Result<(), ProviderError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        for root in &self.roots {
+            if !categories::can_write_root(root) {
+                continue;
+            }
+            return categories::write_root(root, desired, now)
+                .map(|_| ())
+                .map_err(|source| ProviderError::Io {
+                    path: root.display().to_string(),
+                    source,
+                });
+        }
+        Err(ProviderError::Unsupported)
+    }
 }
 
 impl SteamProvider {

@@ -188,6 +188,28 @@ fn uuids(ids: HashSet<String>) -> Vec<Uuid> {
 }
 
 impl Database {
+    /// The category names of every game of `source` (by store game id, in name order), an empty
+    /// list for a game without categories: what the store's own grouping should say. A combined
+    /// game's categories belong to its entry, so every copy gets them.
+    pub fn store_categories(&self, source: &str) -> Result<HashMap<String, Vec<String>>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT g.source_game_id, c.name FROM games g              LEFT JOIN game_category_links l ON l.game_id = COALESCE(g.merged_into, g.id)              LEFT JOIN categories c ON c.id = l.category_id              WHERE g.source = ?1 AND g.source_game_id IS NOT NULL ORDER BY c.name COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([source], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?;
+        let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        for row in rows {
+            let (id, name) = row?;
+            let list = out.entry(id).or_default();
+            if let Some(name) = name {
+                list.push(name);
+            }
+        }
+        Ok(out)
+    }
+
     /// Every category in the user's order, with its game count and store mappings.
     pub fn list_categories(&self) -> Result<Vec<Category>> {
         let conn = self.conn();
@@ -1039,5 +1061,28 @@ mod tests {
         assert_eq!(names(&db, steam), vec!["Pick"]);
         assert_eq!(names(&db, epic), vec!["Pick"]);
         assert!(by_name(&db, "Pick").auto_keep);
+    }
+
+    #[test]
+    fn store_categories_list_every_game_of_the_store_with_its_entry_categories() {
+        let db = db();
+        let one = store_game(&db, "steam", "1");
+        store_game(&db, "steam", "2");
+        let other = store_game(&db, "gog", "9");
+        let rpg = db.create_category("RPG").unwrap();
+        let done = db.create_category("Done").unwrap();
+        db.set_game_categories(one, &[rpg.id.clone(), done.id.clone()])
+            .unwrap();
+        db.set_game_categories(other, &[rpg.id]).unwrap();
+        let steam = db.store_categories("steam").unwrap();
+        assert_eq!(steam["1"], ["Done", "RPG"]);
+        assert!(
+            steam["2"].is_empty(),
+            "a game without categories is listed too"
+        );
+        assert_eq!(steam.len(), 2, "only this store's games");
+        // Combining joins the categories; each copy has those of its entry.
+        db.combine_games(other, &[one]).unwrap();
+        assert_eq!(db.store_categories("steam").unwrap()["1"], ["Done", "RPG"]);
     }
 }

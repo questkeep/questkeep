@@ -178,6 +178,195 @@ pub fn read_root(root: &Path) -> Option<Categories> {
     merged
 }
 
+/// The app id as Steam's own lists write it: a number when it is one.
+fn app_value(app: &str) -> Value {
+    app.parse::<u64>()
+        .map_or_else(|_| Value::String(app.to_string()), Value::from)
+}
+
+/// The ids of the list `field` of a collection, as text.
+fn id_list(collection: &Value, field: &str) -> Vec<String> {
+    collection
+        .get(field)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|app| match app {
+            Value::Number(n) => Some(n.to_string()),
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A stable id for a collection Questkeep creates (`uc-` and twelve hex digits of the name).
+fn new_collection_id(name: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in name.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("uc-{:012x}", hash & 0xffff_ffff_ffff)
+}
+
+/// `desired` (app id -> collection names, an entry for every game to set) applied to the text of a
+/// `cloud-storage-namespace-1.json`: static collections gain or lose the apps, collections that
+/// are missing are created, each changed entry gets the timestamp `now` (Steam syncs the newer
+/// one). Dynamic collections, `favorite`, `hidden` and deleted entries are never changed. `None`
+/// when nothing changes or the text is not the expected array.
+pub fn apply_to_cloud_storage(text: &str, desired: &Categories, now: u64) -> Option<String> {
+    let mut doc: Value = serde_json::from_str(text).ok()?;
+    let entries = doc.as_array_mut()?;
+    let mut changed = false;
+    // Names of every live collection, so a new one never duplicates a name Steam already has.
+    let mut taken: Vec<String> = Vec::new();
+    let mut version: u64 = 0;
+    for entry in entries.iter() {
+        let meta = entry.get(1);
+        if let Some(v) = meta
+            .and_then(|m| m.get("version"))
+            .and_then(Value::as_str)
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            version = version.max(v);
+        }
+        let key = entry.get(0).and_then(Value::as_str).unwrap_or_default();
+        if key.starts_with("user-collections.")
+            && meta
+                .and_then(|m| m.get("is_deleted"))
+                .and_then(Value::as_bool)
+                != Some(true)
+            && let Some(name) = meta
+                .and_then(|m| m.get("value"))
+                .and_then(Value::as_str)
+                .and_then(|v| serde_json::from_str::<Value>(v).ok())
+                .and_then(|c| {
+                    c.get("name")
+                        .and_then(Value::as_str)
+                        .map(|n| n.trim().to_string())
+                })
+        {
+            taken.push(name);
+        }
+    }
+    for entry in entries.iter_mut() {
+        let Some((name, members)) = static_collection(entry) else {
+            continue;
+        };
+        let Some(meta) = entry.get_mut(1) else {
+            continue;
+        };
+        let Some(mut collection) = meta
+            .get("value")
+            .and_then(Value::as_str)
+            .and_then(|v| serde_json::from_str::<Value>(v).ok())
+        else {
+            continue;
+        };
+        let name = name.trim().to_string();
+        let mut added = id_list(&collection, "added");
+        let mut removed = id_list(&collection, "removed");
+        let mut touched = false;
+        for (app, names) in desired {
+            let wanted = names.iter().any(|n| n.trim() == name);
+            let member = members.contains(app);
+            if wanted && !member {
+                if !added.contains(app) {
+                    added.push(app.clone());
+                }
+                removed.retain(|r| r != app);
+                touched = true;
+            } else if !wanted && member {
+                added.retain(|a| a != app);
+                touched = true;
+            }
+        }
+        if touched {
+            collection["added"] = added.iter().map(|a| app_value(a)).collect();
+            collection["removed"] = removed.iter().map(|a| app_value(a)).collect();
+            meta["value"] = Value::String(collection.to_string());
+            meta["timestamp"] = Value::from(now);
+            changed = true;
+        }
+    }
+    // Categories Steam does not have yet.
+    let mut fresh: Vec<(String, Vec<String>)> = Vec::new();
+    let mut apps: Vec<&String> = desired.keys().collect();
+    apps.sort();
+    for app in apps {
+        for name in &desired[app] {
+            let name = name.trim();
+            if name.is_empty() || taken.iter().any(|t| t == name) {
+                continue;
+            }
+            match fresh.iter_mut().find(|(n, _)| n == name) {
+                Some((_, list)) => list.push(app.clone()),
+                None => fresh.push((name.to_string(), vec![app.clone()])),
+            }
+        }
+    }
+    for (name, list) in fresh {
+        version += 1;
+        let id = new_collection_id(&name);
+        let key = format!("user-collections.{id}");
+        let value = serde_json::json!({
+            "id": id,
+            "name": name,
+            "added": list.iter().map(|a| app_value(a)).collect::<Vec<_>>(),
+            "removed": Vec::<Value>::new(),
+        });
+        entries.push(serde_json::json!([
+            key,
+            {"key": key, "timestamp": now, "value": value.to_string(), "version": version.to_string()}
+        ]));
+        changed = true;
+    }
+    changed.then(|| doc.to_string())
+}
+
+/// Writes `desired` into the `cloud-storage-namespace-1.json` of the same user [`read_root`]
+/// reads. Steam must not be running (it keeps the file and writes it back); the caller checks.
+/// The old file is copied to `<name>.questkeep-backup` first (kept from the first change, so it
+/// holds what Steam wrote last before Questkeep touched it), the new one is written to a
+/// temporary file and renamed over it. `Ok(false)` when nothing had to change or there is no such
+/// file (old Steam's tags are not written).
+pub fn write_root(root: &Path, desired: &Categories, now: u64) -> std::io::Result<bool> {
+    let Some(dir) = user_dirs(root).into_iter().find(|d| {
+        d.join("config")
+            .join("cloudstorage")
+            .join("cloud-storage-namespace-1.json")
+            .is_file()
+    }) else {
+        return Ok(false);
+    };
+    let path = dir
+        .join("config")
+        .join("cloudstorage")
+        .join("cloud-storage-namespace-1.json");
+    let text = std::fs::read_to_string(&path)?;
+    let Some(updated) = apply_to_cloud_storage(&text, desired, now) else {
+        return Ok(false);
+    };
+    let backup = path.with_extension("json.questkeep-backup");
+    if !backup.exists() {
+        std::fs::copy(&path, &backup)?;
+    }
+    let temp = path.with_extension("json.questkeep-new");
+    std::fs::write(&temp, updated)?;
+    std::fs::rename(&temp, &path)?;
+    Ok(true)
+}
+
+/// Whether there is a file [`write_root`] could change.
+pub fn can_write_root(root: &Path) -> bool {
+    user_dirs(root).iter().any(|d| {
+        d.join("config")
+            .join("cloudstorage")
+            .join("cloud-storage-namespace-1.json")
+            .is_file()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,5 +487,66 @@ mod tests {
             "{{{",
         );
         assert!(read_root(tmp.path()).is_none());
+    }
+
+    fn sorted(mut names: Vec<String>) -> Vec<String> {
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn written_categories_read_back_and_a_second_write_changes_nothing() {
+        let desired: Categories = [
+            (
+                "10".to_string(),
+                vec!["Done".to_string(), "Backlog".to_string()],
+            ),
+            ("20".to_string(), vec!["RPG".to_string()]),
+            ("30".to_string(), vec![]),
+            ("99".to_string(), vec!["RPG".to_string()]),
+        ]
+        .into();
+        let updated = apply_to_cloud_storage(&json_doc(), &desired, 1234).unwrap();
+        let map = parse_cloud_storage(&updated).unwrap();
+        assert_eq!(
+            sorted(map["10"].clone()),
+            ["Backlog", "Done"],
+            "RPG left, Backlog is new"
+        );
+        assert_eq!(map["20"], ["RPG"]);
+        assert_eq!(map["99"], ["RPG"], "added to the existing collection");
+        // What Steam keeps for itself stays: the dynamic collection, favorite and hidden.
+        let doc: Value = serde_json::from_str(&updated).unwrap();
+        let text = doc.to_string();
+        assert!(text.contains("uc-dyn") && text.contains("filterSpec"));
+        assert!(
+            text.contains("user-collections.favorite") && text.contains("user-collections.hidden")
+        );
+        assert!(text.contains("\"timestamp\":1234"));
+        assert!(
+            apply_to_cloud_storage(&updated, &desired, 5000).is_none(),
+            "nothing left to do"
+        );
+        assert!(apply_to_cloud_storage("not json", &desired, 1).is_none());
+    }
+
+    #[test]
+    fn writing_a_root_backs_up_the_file_once_and_replaces_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let file = root.join("userdata/111/config/cloudstorage/cloud-storage-namespace-1.json");
+        assert!(!can_write_root(root));
+        write(&file, &json_doc());
+        assert!(can_write_root(root));
+        let desired: Categories = [("20".to_string(), vec![])].into();
+        assert!(write_root(root, &desired, 7).unwrap());
+        let backup = file.with_extension("json.questkeep-backup");
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), json_doc());
+        assert!(!read_root(root).unwrap().contains_key("20"));
+        // A second change keeps the first backup.
+        let more: Categories = [("10".to_string(), vec![])].into();
+        assert!(write_root(root, &more, 8).unwrap());
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), json_doc());
+        assert!(!write_root(root, &more, 9).unwrap());
     }
 }

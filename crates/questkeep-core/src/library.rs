@@ -173,6 +173,13 @@ impl Library {
         let notifications =
             crate::notifications::Notifications::open(paths.notifications_file(), &events);
         notifications.watch(&events);
+        crate::category_write_back::watch(
+            db.clone(),
+            providers.clone(),
+            settings.clone(),
+            notifications.clone(),
+            &events,
+        );
         let scripts = crate::scripts::Scripts::new(
             db.clone(),
             paths.clone(),

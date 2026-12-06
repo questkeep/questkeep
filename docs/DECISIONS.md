@@ -910,3 +910,15 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   outlives app restarts, so a write that fails on a stale pipe (`CallError::NotSent`) goes out
   once more on a new connection. A connection that breaks after the request went out is only
   dropped: the request may have run, and repeating it could, say, add a game twice.
+
+## Writing categories to stores
+
+- **Opt-in per store, only while the client is closed.** Steam and GOG Galaxy rewrite their files
+  on exit, so a change made while they run would be lost or corrupt the file. The worker waits
+  (one notification) and writes after the process is gone; the settle delay batches bursts of edits.
+- **Backup once, atomic replace.** The first write keeps `<file>.questkeep-backup`; Steam's JSON is
+  written to a temp file and renamed, GOG's SQLite changes run in one transaction.
+- **Steam: only static collections.** Dynamic, favorite, hidden and deleted collections are never
+  edited; missing collections are created with a deterministic `uc-<hash>` id.
+- **Plugins get the same hook** (`can_write_categories` / `write_categories`) plus a `write` flag on
+  `permissions.folders`, the only way a plugin gets a read-write mount besides `/data`.
