@@ -29,11 +29,33 @@
           var token = j && j.data && j.data.webapi_token;
           if (token) report(user, token);
           else if (reportSignedOut) signedOutLater();
+          else diagnose(user, config, el);
         })
-        .catch(function () { if (reportSignedOut) signedOutLater(); });
+        .catch(function () { if (reportSignedOut) signedOutLater(); else diagnose(user, config, el); });
     } else if (reportSignedOut) {
       signedOutLater();
+    } else if (document.location.pathname.indexOf("/explore") === 0) {
+      diagnose(user, config, el);
     }
+  }
+  // TEMPORARY diagnostics: key names only, never values.
+  function diagnose(user, config, el) {
+    var info = {
+      attrs: el ? Array.prototype.map.call(el.attributes, function (a) { return a.name; }) : null,
+      userKeys: user ? Object.keys(user) : null,
+      loggedIn: !!(user && user.logged_in),
+      cfgKeys: config ? Object.keys(config) : null
+    };
+    fetch("/pointssummary/ajaxgetasyncconfig", { credentials: "same-origin" })
+      .then(function (r) { info.status = r.status; return r.text(); })
+      .then(function (t) {
+        info.len = t.length;
+        try { var j = JSON.parse(t); info.dataKeys = j && j.data ? Object.keys(j.data) : null; } catch (e) { info.parse = "no"; }
+      })
+      .catch(function (e) { info.err = String(e); })
+      .then(function () {
+        location.href = "https://questkeep.invalid/steam-session-debug?info=" + encodeURIComponent(JSON.stringify(info));
+      });
   }
   function signedOutLater() {
     setTimeout(function () { location.href = target + "?signedout=1"; }, 5000);

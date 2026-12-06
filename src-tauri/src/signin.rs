@@ -74,6 +74,11 @@ pub async fn run(
                 tracing::debug!(
                     host = url.host_str().unwrap_or(""),
                     path = url.path(),
+                    query = if url.host_str() == Some("questkeep.invalid") {
+                        url.query().unwrap_or("")
+                    } else {
+                        ""
+                    },
                     "sign-in window navigates"
                 );
                 true
