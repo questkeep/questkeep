@@ -134,7 +134,7 @@ export const deleteCategory = (id: string) => invoke<void>("delete_category", { 
 /** Sets (or with null clears) an auto category's filter; matching games get it now and later. */
 export const setCategoryFilter = (id: string, filter: GameQuery | null) =>
   invoke<Category>("set_category_filter", { id, filter });
-/** Puts the categories in this order. */
+export const openDevtools = () => invoke<void>("open_devtools");
 export const setCategoryAutoKeep = (id: string, keep: boolean) =>
   invoke<Category>("set_category_auto_keep", { id, keep });
 export const reorderCategories = (ids: string[]) => invoke<void>("reorder_categories", { ids });

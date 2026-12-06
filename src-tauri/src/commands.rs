@@ -1207,18 +1207,6 @@ pub async fn set_category_filter(
     .await
 }
 
-#[tauri::command]
-pub async fn delete_category(
-    state: State<'_, Arc<AppState>>,
-    caller: Caller,
-    id: String,
-) -> CmdResult<()> {
-    acting(state, caller, move |s| s.library.delete_category(&id)).await
-}
-
-#[tauri::command]
-pub async fn reorder_categories(
-    state: State<'_, Arc<AppState>>,
 /// Sets whether games keep an auto category when they stop matching its filter.
 #[tauri::command]
 pub async fn set_category_auto_keep(
@@ -1245,6 +1233,18 @@ pub async fn merge_categories(
     from: String,
     into: String,
 ) -> CmdResult<Category> {
+#[tauri::command]
+pub async fn delete_category(
+    state: State<'_, Arc<AppState>>,
+    caller: Caller,
+    id: String,
+) -> CmdResult<()> {
+    acting(state, caller, move |s| s.library.delete_category(&id)).await
+}
+
+#[tauri::command]
+pub async fn reorder_categories(
+    state: State<'_, Arc<AppState>>,
     acting(state, caller, move |s| {
         s.library.merge_categories(&from, &into)
     })
