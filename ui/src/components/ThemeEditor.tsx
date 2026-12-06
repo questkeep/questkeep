@@ -3,6 +3,7 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { themeEditorText } from "../i18n/themeEditor";
+import * as api from "../lib/api";
 import { themeEditor, type EditTarget } from "../lib/themeEditor";
 import { appliedAppearance, themes, type Scheme } from "../lib/themes";
 import { baseTheme, isBaseMissing } from "../lib/userThemeStore";
@@ -264,6 +265,14 @@ export function ThemeEditor() {
           onPointerDown={startDrag}
         >
           <h2 class="theme-editor__title">{tr("title")}</h2>
+          <button
+            type="button"
+            class="btn btn--small btn--ghost"
+            data-tooltip={tr("devtoolsHint")}
+            onClick={() => void api.openDevtools().catch(() => undefined)}
+          >
+            {tr("devtools")}
+          </button>
           <button type="button" class="btn btn--small btn--ghost" onClick={toggleDock}>
             {dockLabel()}
           </button>

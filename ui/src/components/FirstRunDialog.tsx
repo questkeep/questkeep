@@ -14,10 +14,11 @@ import { AccountsSection } from "./settings/AccountsSection";
 import { GridDbField, IgdbFields, IgdbSteps } from "./settings/KeyFields";
 import { createSettingsModel } from "./settings/useSettings";
 import { Modal } from "./Modal";
+import { PluginBrowser } from "./settings/PluginBrowser";
 
 const tr = translator(setup);
 
-type Step = "welcome" | "stores" | "keys" | "warn";
+type Step = "welcome" | "stores" | "plugins" | "keys" | "warn";
 
 /** What stays empty without IGDB; shown before the setup ends without a key. */
 const WITHOUT_IGDB = ["without1", "without2", "without3", "without4"] as const;
@@ -35,6 +36,7 @@ export function FirstRunDialog() {
   /** A picked backup waiting for confirmation, and the status while one is being restored. */
   const [importCheck, setImportCheck] = createSignal<BackupImportCheck | null>(null);
   const [restoring, setRestoring] = createSignal<string | null>(null);
+  const [browsing, setBrowsing] = createSignal(false);
   let primary: HTMLButtonElement | undefined;
 
   async function chooseBackup() {
@@ -97,13 +99,14 @@ export function FirstRunDialog() {
   // Each step starts on its primary button, so Enter and Tab work right away.
   createEffect(on(step, () => queueMicrotask(() => primary?.focus()), { defer: true }));
 
-  const dots = () => (step() === "welcome" ? 1 : step() === "stores" ? 2 : 3);
+  const dots = () =>
+    step() === "welcome" ? 1 : step() === "stores" ? 2 : step() === "plugins" ? 3 : 4;
 
   return (
     <Modal title={tr("title")} wide onClose={onClose}>
       <div class="setup" onKeyDown={onKeyDown}>
         <div class="setup__dots" aria-label={tr("step", { n: dots() })} role="img">
-          <For each={[1, 2, 3]}>
+          <For each={[1, 2, 3, 4]}>
             {(n) => <span class="setup__dot" classList={{ "setup__dot--on": n <= dots() }} />}
           </For>
         </div>
@@ -117,6 +120,13 @@ export function FirstRunDialog() {
             <Match when={step() === "stores"}>
               <h3 class="setup__title">{tr("storesTitle")}</h3>
               <AccountsSection model={model} />
+            </Match>
+            <Match when={step() === "plugins"}>
+              <h3 class="setup__title">{tr("pluginsTitle")}</h3>
+              <p class="muted">{tr("pluginsText")}</p>
+              <button type="button" class="btn" onClick={() => setBrowsing(true)}>
+                {tr("browsePlugins")}
+              </button>
             </Match>
             <Match when={step() === "keys"}>
               <h3 class="setup__title">{tr("keysTitle")}</h3>
@@ -191,13 +201,26 @@ export function FirstRunDialog() {
                 ref={(el) => (primary = el)}
                 type="button"
                 class="btn btn--primary"
+                onClick={() => setStep("plugins")}
+              >
+                {tr("next")}
+              </button>
+            </Match>
+            <Match when={step() === "plugins"}>
+              <button type="button" class="btn btn--ghost" onClick={() => setStep("stores")}>
+                {tr("back")}
+              </button>
+              <button
+                ref={(el) => (primary = el)}
+                type="button"
+                class="btn btn--primary"
                 onClick={() => setStep("keys")}
               >
                 {tr("next")}
               </button>
             </Match>
             <Match when={step() === "keys"}>
-              <button type="button" class="btn btn--ghost" onClick={() => setStep("stores")}>
+              <button type="button" class="btn btn--ghost" onClick={() => setStep("plugins")}>
                 {tr("back")}
               </button>
               <span class="setup__buttons">
@@ -232,6 +255,9 @@ export function FirstRunDialog() {
           </Switch>
         </footer>
       </div>
+      <Show when={browsing()}>
+        <PluginBrowser onClose={() => setBrowsing(false)} />
+      </Show>
       <Show when={importCheck()} keyed>
         {(check) => (
           <BackupImportDialog

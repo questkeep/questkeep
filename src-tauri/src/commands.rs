@@ -776,6 +776,18 @@ pub async fn set_group_merges(
     blocking(state, move |s| s.library.set_group_merges(field, merges)).await
 }
 
+/// Opens the web inspector of the main window (its own window), for working on themes: finding
+/// selectors and trying CSS. Release builds include it through tauri's `devtools` feature.
+#[tauri::command]
+pub fn open_devtools(app: tauri::AppHandle) -> CmdResult<()> {
+    use tauri::Manager;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "The main window is not open.".to_string())?;
+    window.open_devtools();
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn save_settings(
     app: tauri::AppHandle,

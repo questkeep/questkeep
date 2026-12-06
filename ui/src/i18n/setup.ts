@@ -2,11 +2,15 @@ import type { Translations } from ".";
 
 const en = {
   title: "Set up Questkeep",
-  step: "Step {n} of 3",
+  step: "Step {n} of 4",
   welcomeTitle: "Welcome to Questkeep",
   welcomeText:
     "All your PC games from every store in one library. Questkeep already looks for installed stores; the next two steps let you sign in to stores and set up optional keys for richer game details. Everything here can be changed later in Settings.",
   storesTitle: "Your stores",
+  pluginsTitle: "Plugins (optional)",
+  pluginsText:
+    "Plugins add stores, themes and features. Install the ones you want now, or later in Settings, Plugins.",
+  browsePlugins: "Browse plugins…",
   keysTitle: "Richer game details (optional)",
   keysIntro:
     "Questkeep gets most details from your stores. Two free services add more; both need a key from your own free account, stored only in your system's credential store.",
@@ -43,11 +47,15 @@ export const setup: Translations<typeof en> = {
   en,
   de: {
     title: "Questkeep einrichten",
-    step: "Schritt {n} von 3",
+    step: "Schritt {n} von 4",
     welcomeTitle: "Willkommen bei Questkeep",
     welcomeText:
       "Alle deine PC-Spiele aus allen Stores in einer Bibliothek. Questkeep sucht bereits nach installierten Stores; in den nächsten zwei Schritten kannst du dich bei Stores anmelden und optionale Schlüssel für ausführlichere Spieldetails einrichten. Alles hier lässt sich später in den Einstellungen ändern.",
     storesTitle: "Deine Stores",
+    pluginsTitle: "Plugins (optional)",
+    pluginsText:
+      "Plugins fügen Stores, Themes und Funktionen hinzu. Installiere jetzt, was du willst, oder später unter Einstellungen, Plugins.",
+    browsePlugins: "Plugins durchsuchen…",
     keysTitle: "Ausführlichere Spieldetails (optional)",
     keysIntro:
       "Questkeep bekommt die meisten Details von deinen Stores. Zwei kostenlose Dienste liefern mehr; beide brauchen einen Schlüssel aus deinem eigenen kostenlosen Konto, der nur im Anmeldeinformationsspeicher deines Systems abgelegt wird.",
@@ -80,11 +88,15 @@ export const setup: Translations<typeof en> = {
   },
   fr: {
     title: "Configurer Questkeep",
-    step: "Étape {n} sur 3",
+    step: "Étape {n} sur 4",
     welcomeTitle: "Bienvenue dans Questkeep",
     welcomeText:
       "Tous vos jeux PC de toutes les boutiques dans une seule bibliothèque. Questkeep recherche déjà les boutiques installées ; les deux prochaines étapes vous permettent de vous connecter aux boutiques et de configurer des clés facultatives pour des détails de jeu plus riches. Tout cela peut être modifié plus tard dans les paramètres.",
     storesTitle: "Vos boutiques",
+    pluginsTitle: "Plugins (facultatif)",
+    pluginsText:
+      "Les plugins ajoutent des boutiques, des thèmes et des fonctions. Installez ceux que vous voulez maintenant, ou plus tard dans Paramètres, Plugins.",
+    browsePlugins: "Parcourir les plugins…",
     keysTitle: "Des détails de jeu plus riches (facultatif)",
     keysIntro:
       "Questkeep obtient la plupart des détails auprès de vos boutiques. Deux services gratuits en ajoutent ; tous deux demandent une clé issue de votre propre compte gratuit, conservée uniquement dans le gestionnaire d'identifiants de votre système.",
@@ -119,11 +131,15 @@ export const setup: Translations<typeof en> = {
   },
   it: {
     title: "Configura Questkeep",
-    step: "Passo {n} di 3",
+    step: "Passo {n} di 4",
     welcomeTitle: "Benvenuto in Questkeep",
     welcomeText:
       "Tutti i tuoi giochi per PC di ogni store in un'unica libreria. Questkeep cerca già gli store installati; i prossimi due passi ti permettono di accedere agli store e di configurare chiavi facoltative per dettagli di gioco più ricchi. Tutto questo si può cambiare in seguito nelle impostazioni.",
     storesTitle: "I tuoi store",
+    pluginsTitle: "Plugin (facoltativo)",
+    pluginsText:
+      "I plugin aggiungono store, temi e funzioni. Installa quelli che vuoi ora, o più tardi in Impostazioni, Plugin.",
+    browsePlugins: "Sfoglia i plugin…",
     keysTitle: "Dettagli di gioco più ricchi (facoltativo)",
     keysIntro:
       "Questkeep ricava la maggior parte dei dettagli dai tuoi store. Due servizi gratuiti ne aggiungono altri; entrambi richiedono una chiave del tuo account gratuito, salvata solo nell'archivio delle credenziali del sistema.",
@@ -157,11 +173,15 @@ export const setup: Translations<typeof en> = {
   },
   es: {
     title: "Configurar Questkeep",
-    step: "Paso {n} de 3",
+    step: "Paso {n} de 4",
     welcomeTitle: "Te damos la bienvenida a Questkeep",
     welcomeText:
       "Todos tus juegos de PC de todas las tiendas en una sola biblioteca. Questkeep ya busca las tiendas instaladas; los dos pasos siguientes te permiten iniciar sesión en las tiendas y configurar claves opcionales para obtener más detalles de los juegos. Todo esto se puede cambiar después en la configuración.",
     storesTitle: "Tus tiendas",
+    pluginsTitle: "Plugins (opcional)",
+    pluginsText:
+      "Los plugins añaden tiendas, temas y funciones. Instala ahora los que quieras, o más tarde en Ajustes, Plugins.",
+    browsePlugins: "Explorar plugins…",
     keysTitle: "Más detalles de los juegos (opcional)",
     keysIntro:
       "Questkeep obtiene la mayoría de los detalles de tus tiendas. Dos servicios gratuitos aportan más; ambos necesitan una clave de tu propia cuenta gratuita, que se guarda solo en el almacén de credenciales de tu sistema.",
@@ -197,11 +217,15 @@ export const setup: Translations<typeof en> = {
   },
   pt: {
     title: "Configurar o Questkeep",
-    step: "Etapa {n} de 3",
+    step: "Etapa {n} de 4",
     welcomeTitle: "Bem-vindo ao Questkeep",
     welcomeText:
       "Todos os seus jogos de PC de todas as lojas em uma só biblioteca. O Questkeep já procura as lojas instaladas; as próximas duas etapas permitem entrar nas lojas e configurar chaves opcionais para detalhes mais completos dos jogos. Tudo isso pode ser alterado depois em Configurações.",
     storesTitle: "Suas lojas",
+    pluginsTitle: "Plugins (opcional)",
+    pluginsText:
+      "Plugins adicionam lojas, temas e recursos. Instale agora os que quiser, ou depois em Configurações, Plugins.",
+    browsePlugins: "Procurar plugins…",
     keysTitle: "Detalhes mais completos dos jogos (opcional)",
     keysIntro:
       "O Questkeep obtém a maioria dos detalhes das suas lojas. Dois serviços gratuitos acrescentam mais; ambos precisam de uma chave da sua própria conta gratuita, guardada somente no cofre de credenciais do seu sistema.",

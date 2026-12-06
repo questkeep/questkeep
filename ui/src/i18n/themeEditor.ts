@@ -2,6 +2,9 @@ import type { Translations } from ".";
 
 const en = {
   title: "Theme editor",
+  devtools: "Developer tools",
+  devtoolsHint:
+    "Opens the web inspector in its own window: pick elements, find selectors and try CSS.",
   name: "Name",
   base: "Based on",
   baseMissing: "“{id}” is not available right now. Until it is, the theme builds on Questkeep.",
@@ -77,6 +80,9 @@ export const themeEditorText: Translations<typeof en> = {
   en,
   de: {
     title: "Design-Editor",
+    devtools: "Entwicklertools",
+    devtoolsHint:
+      "Öffnet den Web-Inspektor in einem eigenen Fenster: Elemente auswählen, Selektoren finden und CSS ausprobieren.",
     name: "Name",
     base: "Basiert auf",
     baseMissing: "„{id}“ ist gerade nicht verfügbar. Bis dahin baut das Design auf Questkeep auf.",
@@ -148,6 +154,9 @@ export const themeEditorText: Translations<typeof en> = {
   },
   fr: {
     title: "Éditeur de thème",
+    devtools: "Outils de développement",
+    devtoolsHint:
+      "Ouvre l'inspecteur web dans sa propre fenêtre : choisir des éléments, trouver des sélecteurs et essayer du CSS.",
     name: "Nom",
     base: "Basé sur",
     baseMissing:
@@ -220,6 +229,9 @@ export const themeEditorText: Translations<typeof en> = {
   },
   it: {
     title: "Editor dei temi",
+    devtools: "Strumenti per sviluppatori",
+    devtoolsHint:
+      "Apre l'ispettore web in una finestra a parte: scegli elementi, trova selettori e prova il CSS.",
     name: "Nome",
     base: "Basato su",
     baseMissing:
@@ -292,6 +304,9 @@ export const themeEditorText: Translations<typeof en> = {
   },
   es: {
     title: "Editor de temas",
+    devtools: "Herramientas de desarrollo",
+    devtoolsHint:
+      "Abre el inspector web en su propia ventana: elige elementos, encuentra selectores y prueba CSS.",
     name: "Nombre",
     base: "Basado en",
     baseMissing:
@@ -364,6 +379,9 @@ export const themeEditorText: Translations<typeof en> = {
   },
   pt: {
     title: "Editor de temas",
+    devtools: "Ferramentas de desenvolvedor",
+    devtoolsHint:
+      "Abre o inspetor web em uma janela própria: escolha elementos, encontre seletores e teste CSS.",
     name: "Nome",
     base: "Baseado em",
     baseMissing: "“{id}” não está disponível no momento. Até lá, o tema se baseia no Questkeep.",
