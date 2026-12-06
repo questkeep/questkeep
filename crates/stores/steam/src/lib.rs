@@ -438,7 +438,8 @@ impl SteamProvider {
         for game in games {
             if let Some(s) = stats.get(&game.source_game_id) {
                 game.playtime_seconds = Some(s.playtime_seconds);
-                game.last_played = s.last_played;
+                // Steam also stamps games it only installed; without playtime that is no play.
+                game.last_played = s.last_played.filter(|_| s.playtime_seconds > 0);
             }
         }
     }
@@ -902,6 +903,7 @@ mod tests {
             r#""UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "Apps" {
                 "620" { "Playtime" "30" "LastPlayed" "1700000000" }
                 "99" { "Playtime" "5" }
+                "413150" { "LastPlayed" "1700000001" }
             } } } } }"#,
         )
         .unwrap();
@@ -912,7 +914,9 @@ mod tests {
         assert_eq!(portal.playtime_seconds, Some(1800));
         assert_eq!(portal.last_played.unwrap().timestamp(), 1_700_000_000);
         let other = games.iter().find(|g| g.source_game_id == "413150").unwrap();
-        assert_eq!(other.playtime_seconds, None);
+        // Stamped by an install, never played: no last played.
+        assert_eq!(other.playtime_seconds, Some(0));
+        assert_eq!(other.last_played, None);
         assert_eq!(games.len(), 4);
     }
 

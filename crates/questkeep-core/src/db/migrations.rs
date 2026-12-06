@@ -516,6 +516,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     WHERE logo_path IS NULL AND merged_into IS NULL
         AND json_extract(COALESCE(extra, '{}'), '$.userLogo') IS NULL;
     "#,
+    // 23: Steam stamped games it only installed with a last played date; they are not played.
+    r#"
+    UPDATE games SET last_played = NULL
+    WHERE source = 'steam' AND playtime_seconds = 0 AND play_count = 0
+        AND last_played IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM play_sessions s WHERE s.game_id = games.id);
+    "#,
 ];
 
 /// Latest schema version this build knows.

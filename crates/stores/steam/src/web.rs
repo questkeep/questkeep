@@ -20,15 +20,26 @@ pub(crate) enum HttpFailure {
 }
 
 pub(crate) fn http_get(url: &str, secret: Option<&str>) -> Result<String, HttpFailure> {
+    http_get_final(url, secret).map(|(body, _)| body)
+}
+
+/// Like [`http_get`], with the address the body came from (after redirects).
+pub(crate) fn http_get_final(
+    url: &str,
+    secret: Option<&str>,
+) -> Result<(String, String), HttpFailure> {
+    use ureq::ResponseExt;
     let http = questkeep_store_api::http_agent();
     let mut response = http.get(url).call().map_err(|e| match e {
         ureq::Error::StatusCode(code) => HttpFailure::Status(code),
         other => HttpFailure::Other(redact(&other.to_string(), secret)),
     })?;
-    response
+    let last = response.get_uri().to_string();
+    let body = response
         .body_mut()
         .read_to_string()
-        .map_err(|e| HttpFailure::Other(redact(&e.to_string(), secret)))
+        .map_err(|e| HttpFailure::Other(redact(&e.to_string(), secret)))?;
+    Ok((body, last))
 }
 
 /// Removes the secret (and its URL-encoded form) from a message.
@@ -485,7 +496,7 @@ pub fn parse_owned_games(body: &str) -> Result<Vec<ImportedGame>, ProviderError>
         let last_played = entry
             .get("rtime_last_played")
             .and_then(Value::as_i64)
-            .filter(|&t| t > 0)
+            .filter(|&t| t > 0 && minutes > 0)
             .and_then(|t| DateTime::from_timestamp(t, 0));
         owned.push(ImportedGame {
             installed: false,

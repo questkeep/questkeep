@@ -9,7 +9,7 @@ use serde_json::Value;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::model::{Achievement, Achievements, GameNews, NewsItem};
 
-use crate::web::{Credential, HttpFailure, encode, http_get};
+use crate::web::{Credential, HttpFailure, encode, http_get, http_get_final};
 
 const API: &str = "https://api.steampowered.com";
 /// Where Steam's `{STEAM_CLAN_IMAGE}` placeholder in news points to.
@@ -467,11 +467,38 @@ pub fn fetch_community_unlocks(
     let url = format!(
         "https://steamcommunity.com/profiles/{steam_id}/stats/{app_id}/achievements/?xml=1&l=english"
     );
-    match http_get(&url, None) {
-        Ok(body) => Ok(parse_community_achievements(&body)),
+    match http_get_final(&url, None) {
+        Ok((body, last)) => {
+            if let Some(unlocks) = parse_community_achievements(&body) {
+                return Ok(Some(unlocks));
+            }
+            // Some apps are redirected to a stats page named after the game (".../stats/
+            // OrcsMustDie2?tab=achievements"), which drops the XML request; ask that page again.
+            let Some(name) = stats_page_name(&last, steam_id).filter(|n| n != app_id) else {
+                return Ok(None);
+            };
+            let named = format!(
+                "https://steamcommunity.com/profiles/{steam_id}/stats/{name}/achievements/?xml=1&l=english"
+            );
+            match http_get(&named, None) {
+                Ok(body) => Ok(parse_community_achievements(&body)),
+                Err(HttpFailure::Status(400 | 404)) => Ok(None),
+                Err(other) => Err(failure(other)),
+            }
+        }
         Err(HttpFailure::Status(400 | 404)) => Ok(None),
         Err(other) => Err(failure(other)),
     }
+}
+
+/// The game name a community stats address was redirected to (`.../stats/<name>?...`), when it
+/// is a plain name.
+fn stats_page_name(url: &str, steam_id: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    let rest = path.split_once(&format!("/profiles/{steam_id}/stats/"))?.1;
+    let name = rest.split('/').next()?;
+    (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .then(|| name.to_string())
 }
 
 /// An achievement as the game defines it.
@@ -943,6 +970,21 @@ mod tests {
         assert_eq!(
             parse_player_achievements(r#"{"playerstats":{"success":true}}"#).unwrap(),
             Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn finds_the_game_name_a_stats_page_was_redirected_to() {
+        let id = "76561198012937914";
+        let url =
+            format!("https://steamcommunity.com/profiles/{id}/stats/OrcsMustDie2?tab=achievements");
+        assert_eq!(stats_page_name(&url, id).as_deref(), Some("OrcsMustDie2"));
+        let numeric =
+            format!("https://steamcommunity.com/profiles/{id}/stats/201790/achievements/?xml=1");
+        assert_eq!(stats_page_name(&numeric, id).as_deref(), Some("201790"));
+        assert_eq!(
+            stats_page_name("https://steamcommunity.com/login/", id),
+            None
         );
     }
 
