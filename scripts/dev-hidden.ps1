@@ -55,7 +55,7 @@ try {
     $env:QUESTKEEP_APP_VERSION = (pnpm --silent changeset dev-version).Trim()
   }
   Write-Host "Dev build presents version $env:QUESTKEEP_APP_VERSION"
-  $conf = "{`"build`":{`"devUrl`":`"http://localhost:$VitePort`",`"beforeDevCommand`":`"pnpm --dir ui dev --port $VitePort`"}}"
+  $conf = "{`"build`":{`"devUrl`":`"http://localhost:$VitePort`",`"beforeDevCommand`":`"pnpm --dir ui dev --port $VitePort --bypass-lock`"}}"
   if ($AppArgs.Count -gt 0) { pnpm tauri dev --config $conf -- -- @AppArgs } else { pnpm tauri dev --config $conf }
 } finally {
   Pop-Location
