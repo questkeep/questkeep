@@ -33,6 +33,11 @@ addGameOptions: Array<AddGameOption>,
  */
 settings: StoreSettings, 
 /**
+ * The store can take over the library's categories (see
+ * [`LibraryProvider::write_categories`]): Settings shows the button.
+ */
+canWriteCategories?: boolean, 
+/**
  * How the store's launcher is closed after playing, when it can be (see
  * [`LibraryProvider::launcher_process`]); `None` hides the setting.
  */

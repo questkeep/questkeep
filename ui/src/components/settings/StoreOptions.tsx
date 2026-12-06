@@ -12,6 +12,7 @@ import {
 } from "../../lib/launcherClose";
 import { providerFlag } from "../../lib/providerSettings";
 import type { SettingsModel } from "./useSettings";
+import { WriteCategories } from "./WriteCategories";
 
 const tr = translator(settingsAccounts);
 
@@ -36,6 +37,8 @@ export function StoreOptions(props: {
   storeName: string;
   options: readonly StoreOption[];
   launcherClose: LauncherClose | null;
+  /** The store can take over the library's categories: shows the button. */
+  canWriteCategories?: boolean;
   model: SettingsModel;
 }) {
   return (
@@ -64,6 +67,9 @@ export function StoreOptions(props: {
               </div>
             )}
           </For>
+          <Show when={props.canWriteCategories}>
+            <WriteCategories providerId={props.providerId} storeName={props.storeName} />
+          </Show>
           <Show when={props.launcherClose}>
             {(close) => (
               <div class="account__options">

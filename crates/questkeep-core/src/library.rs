@@ -173,13 +173,6 @@ impl Library {
         let notifications =
             crate::notifications::Notifications::open(paths.notifications_file(), &events);
         notifications.watch(&events);
-        crate::category_write_back::watch(
-            db.clone(),
-            providers.clone(),
-            settings.clone(),
-            notifications.clone(),
-            &events,
-        );
         let scripts = crate::scripts::Scripts::new(
             db.clone(),
             paths.clone(),
@@ -1669,6 +1662,36 @@ impl Library {
             tracing::warn!(%err, "could not forget the account");
         }
         Ok(account.status())
+    }
+
+    /// Gives a store the library's categories of its games (Steam collections, GOG Galaxy tags),
+    /// unless its client is running: then nothing is written and the outcome says so.
+    pub fn write_store_categories(
+        &self,
+        provider_id: &str,
+    ) -> Result<crate::category_write_back::CategoryWriteOutcome> {
+        let provider = self
+            .providers
+            .get(provider_id)
+            .ok_or_else(|| CoreError::UnknownProvider(provider_id.to_string()))?;
+        let settings = self.settings();
+        let config = settings.provider_config(provider_id);
+        provider.configure(config);
+        let outcome = crate::category_write_back::write_store(
+            &self.db,
+            provider.as_ref(),
+            config,
+            &crate::launcher::SystemProbe::new(),
+        )?;
+        tracing::info!(
+            target: "activity",
+            source = format!("store:{provider_id}").as_str(),
+            kind = "categoriesWritten",
+            store = provider_id,
+            outcome = ?outcome,
+            "categories written to the store"
+        );
+        Ok(outcome)
     }
 
     /// Runs a provider's installed-games scan, plus its owned-games scan when supported and

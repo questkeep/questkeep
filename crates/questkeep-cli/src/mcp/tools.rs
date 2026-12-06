@@ -386,6 +386,17 @@ pub fn all() -> Vec<Tool> {
             true,
             true,
         ),
+        change(
+            "write_store_categories",
+            "Write categories to a store",
+            "Gives a store the user's categories of its games (Steam collections, GOG Galaxy tags) and backs up the store's file first. Does nothing and answers status clientRunning while the store's client is running: ask the user to close it, then call again.",
+            object(
+                json!({
+                    "store": string("A store id from list_stores whose canWriteCategories is true"),
+                }),
+                &["store"],
+            ),
+        ),
         tool(
             "scan_stores",
             "Sync stores",
@@ -697,6 +708,10 @@ pub fn call(ctx: &mut Context, name: &str, args: &Value) -> Result<Value, Fail> 
             )?;
             Ok(json!({ "ok": true }))
         }
+        "write_store_categories" => ctx.call(
+            "stores.writeCategories",
+            json!({ "store": text(args, "store")? }),
+        ),
         "scan_stores" => Ok(
             json!({ "results": ctx.call("stores.scan", json!({ "store": optional(args, "store")? }))? }),
         ),

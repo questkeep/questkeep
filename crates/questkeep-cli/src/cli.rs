@@ -299,6 +299,12 @@ impl SortField {
 pub enum StoreCommand {
     /// The stores, whether their client is installed, and their accounts.
     List,
+    /// Give a store your categories of its games (Steam collections, GOG Galaxy tags). The
+    /// store's client must be closed; otherwise nothing is written and the command fails.
+    WriteCategories {
+        /// Store id, e.g. steam (see `qk store list`).
+        store: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

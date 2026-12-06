@@ -38,6 +38,10 @@ pub struct ProviderInfo {
     pub add_game_options: Vec<AddGameOption>,
     /// The store's own settings (see [`LibraryProvider::settings`]).
     pub settings: StoreSettings,
+    /// The store can take over the library's categories (see
+    /// [`LibraryProvider::write_categories`]): Settings shows the button.
+    #[ts(as = "Option<bool>", optional)]
+    pub can_write_categories: bool,
     /// How the store's launcher is closed after playing, when it can be (see
     /// [`LibraryProvider::launcher_process`]); `None` hides the setting.
     pub launcher_close: Option<questkeep_store_api::model::LauncherClose>,
@@ -138,15 +142,8 @@ impl ProviderRegistry {
                     installed,
                     syncable: p.can_scan() && (installed || p.has_owned_source(&config)),
                     add_game_options: available_options(p.as_ref(), &config),
-                    settings: {
-                        let mut settings = p.settings();
-                        if p.can_write_categories() {
-                            settings
-                                .options
-                                .push(questkeep_store_api::write_categories_option(p.name()));
-                        }
-                        settings
-                    },
+                    settings: p.settings(),
+                    can_write_categories: p.can_write_categories(),
                     launcher_close: p.launcher_process().map(|l| l.close),
                 }
             })
@@ -215,6 +212,7 @@ mod tests {
                 syncable: false,
                 add_game_options: Vec::new(),
                 settings: StoreSettings::default(),
+                can_write_categories: false,
                 launcher_close: None,
             }]
         );

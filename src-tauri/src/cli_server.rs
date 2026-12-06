@@ -374,6 +374,10 @@ fn call(state: &AppState, app: &tauri::AppHandle, method: &str, p: &Value) -> An
                 .collect();
             Ok(Value::Array(results))
         }
+        "stores.writeCategories" => {
+            let store: String = req(p, "store")?;
+            to_value(&lib.write_store_categories(&store).map_err(core)?)
+        }
         "exclusions.list" => to_value(&lib.import_exclusions().map_err(core)?),
         "exclusions.remove" => {
             let store: String = req(p, "store")?;

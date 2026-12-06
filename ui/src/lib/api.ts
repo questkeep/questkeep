@@ -62,6 +62,7 @@ import type { UpdateCheck } from "../bindings/UpdateCheck";
 import type { RegistryListing } from "../bindings/RegistryListing";
 import type { RegistryPluginPreview } from "../bindings/RegistryPluginPreview";
 import type { ProviderInfo } from "../bindings/ProviderInfo";
+import type { CategoryWriteOutcome } from "../bindings/CategoryWriteOutcome";
 import type { ScanSummary } from "../bindings/ScanSummary";
 import type { LibraryView } from "../bindings/LibraryView";
 import type { NewView } from "../bindings/NewView";
@@ -275,6 +276,9 @@ export function pluginFileUrl(id: string, path: string): string {
 export const listProviders = () => invoke<ProviderInfo[]>("list_providers");
 export const scanLibrary = (providerId: string) =>
   invoke<ScanSummary>("scan_library", { providerId });
+/** Gives a store the library's categories; `clientRunning` when its client must be closed first. */
+export const writeStoreCategories = (providerId: string) =>
+  invoke<CategoryWriteOutcome>("write_store_categories", { providerId });
 /** Scans every store; progress arrives as core events. */
 export const scanAllLibraries = () => invoke<void>("scan_all_libraries");
 /** `copyId` picks one store's copy of a game owned in several; by default the core picks. */

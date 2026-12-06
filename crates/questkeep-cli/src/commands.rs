@@ -44,6 +44,7 @@ pub fn run(ctx: &mut Context, command: Command) -> Result<(), Fail> {
         }
         Command::Scan { store } => scan(ctx, store),
         Command::Store(StoreCommand::List) => stores(ctx),
+        Command::Store(StoreCommand::WriteCategories { store }) => write_categories(ctx, &store),
         Command::Exclusion(command) => exclusion(ctx, command),
         Command::Category(command) => category(ctx, command),
         Command::Duplicates(command) => duplicates(ctx, command),
@@ -619,6 +620,27 @@ fn scan(ctx: &mut Context, store: Option<String>) -> Result<(), Fail> {
         // The results are printed already; with --json the error repeats them on stderr.
         return Err(fail);
     }
+    Ok(())
+}
+
+fn write_categories(ctx: &mut Context, store: &str) -> Result<(), Fail> {
+    let outcome = ctx.call("stores.writeCategories", json!({ "store": store }))?;
+    if ctx.printed_json(&outcome) {
+        return Ok(());
+    }
+    if outcome["status"] == json!("clientRunning") {
+        let mut fail = Fail::new(
+            exit::FAILED,
+            "clientRunning",
+            format!("{store} is running. Close it and run the command again."),
+        );
+        fail.data = Some(outcome);
+        return Err(fail);
+    }
+    println!(
+        "{store}: categories written for {} games",
+        text(&outcome["games"])
+    );
     Ok(())
 }
 

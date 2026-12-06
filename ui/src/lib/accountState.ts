@@ -57,6 +57,7 @@ export interface StoreRow {
   settings: StoreSettings;
   /** How the store's launcher is closed after playing; null: it has no closable launcher. */
   launcherClose: LauncherClose | null;
+  canWriteCategories?: boolean;
 }
 
 /**
@@ -75,6 +76,7 @@ export function storeRows(providers: readonly ProviderInfo[], accounts: readonly
       account: accounts.find((a) => a.provider === p.id) ?? null,
       settings: p.settings,
       launcherClose: p.launcherClose,
+      canWriteCategories: p.canWriteCategories,
     }))
     .filter((row) => row.canScan || row.account !== null);
   for (const account of accounts) {

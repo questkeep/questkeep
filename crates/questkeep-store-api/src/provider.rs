@@ -33,22 +33,6 @@ pub enum ProviderError {
     Network(String),
 }
 
-/// The key of the store option "write categories to the store" in `settings.providers.<id>`; the
-/// library adds the option to the settings of every provider whose
-/// [`can_write_categories`](LibraryProvider::can_write_categories) is true.
-pub const WRITE_CATEGORIES_OPTION: &str = "writeCategories";
-
-/// The option the library shows for such a provider.
-pub fn write_categories_option(store_name: &str) -> questkeep_store_model::settings::StoreOption {
-    questkeep_store_model::settings::StoreOption {
-        key: WRITE_CATEGORIES_OPTION.into(),
-        label: format!("Write categories to {store_name}"),
-        hint: format!(
-            "Changes to your categories here are copied into {store_name}'s own grouping (its collections or tags). It is only written while {store_name} is not running, and a backup of the file is kept next to it."
-        ),
-    }
-}
-
 /// A store integration that reports games. Implementations must be plain data in, plain data out
 /// (no UI or database access) so they can later run as sandboxed plugins.
 pub trait LibraryProvider: Send + Sync {

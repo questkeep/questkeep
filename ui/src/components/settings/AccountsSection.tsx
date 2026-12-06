@@ -532,6 +532,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
                           storeName={entry.name}
                           options={entry.settings.options}
                           launcherClose={entry.launcherClose}
+                          canWriteCategories={entry.canWriteCategories}
                           model={props.model}
                         />
                         {/* Ending the account comes last, away from the head. */}

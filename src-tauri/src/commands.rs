@@ -418,6 +418,20 @@ pub async fn scan_library(
     .await
 }
 
+/// Gives a store the library's categories of its games (Steam collections, GOG Galaxy tags).
+/// `ClientRunning` when the store's client must be closed first; nothing is written then.
+#[tauri::command]
+pub async fn write_store_categories(
+    state: State<'_, Arc<AppState>>,
+    caller: Caller,
+    provider_id: String,
+) -> CmdResult<questkeep_core::category_write_back::CategoryWriteOutcome> {
+    acting(state, caller, move |s| {
+        s.library.write_store_categories(&provider_id)
+    })
+    .await
+}
+
 /// Runs one of a provider's "Add game" menu entries. For a way to add games (e.g. Prism
 /// Launcher's "Add Instance" dialog) a worker then checks the provider every few seconds for up to
 /// ten minutes and imports the first new game it sees, so the game shows up without a manual

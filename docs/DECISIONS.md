@@ -913,9 +913,12 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
 
 ## Writing categories to stores
 
-- **Opt-in per store, only while the client is closed.** Steam and GOG Galaxy rewrite their files
-  on exit, so a change made while they run would be lost or corrupt the file. The worker waits
-  (one notification) and writes after the process is gone; the settle delay batches bursts of edits.
+- **A button, not automatic.** Writing after every category change or sync meant waiting for the
+  store's client to close, which the user could not see or steer (a notification said "close it").
+  The user edits categories freely and presses "Write categories to <store>" once; if the client
+  runs, a dialog asks to close it and offers "Try again". Nothing is written behind their back.
+- **Only while the client is closed.** Steam and GOG Galaxy rewrite their files on exit, so a change
+  made while they run would be lost or corrupt the file; the call answers `clientRunning` instead.
 - **Backup once, atomic replace.** The first write keeps `<file>.questkeep-backup`; Steam's JSON is
   written to a temp file and renamed, GOG's SQLite changes run in one transaction.
 - **Steam: only static collections.** Dynamic, favorite, hidden and deleted collections are never

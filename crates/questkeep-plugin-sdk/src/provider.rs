@@ -131,7 +131,7 @@ pub trait Provider {
     /// Writes the user's categories into the store's own grouping: for every game in `desired`
     /// (store game id -> category names, empty for none) the store's categories become exactly
     /// these. Called only while the store's client is not running (the app checks
-    /// [`launcher_process`](Self::launcher_process)) and only when the user turned the option on.
+    /// [`launcher_process`](Self::launcher_process)) and only when the user asks for it (a button in Settings).
     /// Needs a writable folder (`permissions.folders[].write`) where the store keeps its data.
     fn write_categories(
         &self,
