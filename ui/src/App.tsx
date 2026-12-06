@@ -262,7 +262,10 @@ export function App() {
         >
           <div
             class="app__content"
-            classList={{ "app__content--unpinned": unpinned() }}
+            classList={{
+              "app__content--unpinned": unpinned(),
+              "app__content--loading": store.viewLoading(),
+            }}
             ref={observeContent}
             style={{ "--qk-panel-width": `${panelWidth()}px` }}
           >

@@ -9468,7 +9468,15 @@ label[for="quick-launch-add"] {
   height: var(--qk-tool-icon-preview-size);
 }
 
-/* Over the games while a newly opened view loads (fades in late, so quick loads show nothing). */
+/*
+ * While a newly opened view loads, what the content area holds is the previous view's games in
+ * the new view's layout: hidden at once, so nothing flashes. The spinner over it fades in late,
+ * so quick loads show a blank for a moment and nothing else.
+ */
+.app__content--loading > :not(.app__loading) {
+  visibility: hidden;
+}
+/* Over the games while a newly opened view loads. */
 .app__loading {
   position: absolute;
   inset: 0;
