@@ -427,13 +427,22 @@ function DrivesCard(props: { stats: Statistics }) {
 
 function LibraryCard(props: { stats: Statistics }) {
   const total = () => props.stats.completion.reduce((n, c) => n + c.count, 0);
+  /** In the order of the status list (Settings), games without a status last. */
+  const completion = () => {
+    const ids = store.completion().statuses.map((s) => s.id);
+    const position = (status: string | null) => {
+      const index = status === null ? -1 : ids.indexOf(status);
+      return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+    };
+    return props.stats.completion.toSorted((a, b) => position(a.status) - position(b.status));
+  };
   const statusName = (status: string | null) =>
     status === null ? tr("noStatus") : store.valueName("completionStatus", status);
   const decadeMax = () => Math.max(1, ...props.stats.decades.map((d) => d.count));
   return (
     <Card icon={<CircleCheck class="icon" aria-hidden="true" />} title={tr("completion")}>
       <span class="stats-split" aria-hidden="true">
-        <For each={props.stats.completion}>
+        <For each={completion()}>
           {(item, i) => (
             <span
               style={{
@@ -445,7 +454,7 @@ function LibraryCard(props: { stats: Statistics }) {
         </For>
       </span>
       <ul class="stats-legend">
-        <For each={props.stats.completion}>
+        <For each={completion()}>
           {(item, i) => (
             <li>
               <span
