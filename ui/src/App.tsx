@@ -5,6 +5,7 @@ import {
   readCssPx,
   readSplitBreakpoint,
 } from "./lib/layoutMode";
+import LoaderCircle from "lucide-solid/icons/loader-circle";
 import { translator } from "./i18n";
 import { shellCommon } from "./i18n/shellCommon";
 import { clampWidth } from "./lib/viewUi";
@@ -263,6 +264,11 @@ export function App() {
             ref={observeContent}
             style={{ "--qk-panel-width": `${panelWidth()}px` }}
           >
+            <Show when={store.viewLoading()}>
+              <div class="app__loading" role="status" aria-label={tr("loadingView")}>
+                <LoaderCircle class="icon icon--spin" aria-hidden="true" />
+              </div>
+            </Show>
             <Show when={store.groupList()}>
               <GroupList />
             </Show>

@@ -121,9 +121,9 @@ describe("DetailsView", () => {
     expect(screen.queryByRole("option", { name: "Game 4999" })).toBeNull();
   });
 
-  it("shows a hint when the library is empty", async () => {
+  it("shows an empty message instead of a game when the view has none", async () => {
     await load([]);
     render(() => <DetailsView listWidth={320} minListWidth={240} maxListWidth={600} />);
-    expect(screen.getByText("Select a game to see its details.")).toBeInTheDocument();
+    expect(document.querySelector(".dview__page")).toHaveTextContent(/No games to show/);
   });
 });

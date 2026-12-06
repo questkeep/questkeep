@@ -590,6 +590,8 @@
   --qk-duplicates-max-height: 60vh;
   --qk-category-picker-max-height: 240px;
   --qk-spin-duration: 1s;
+  /* The loading overlay of a view appears only when loading takes longer than this. */
+  --qk-loading-delay: 150ms;
   --qk-running-dot-size: 8px;
   /* Multi-select panel: the fanned cover stack. */
   --qk-stack-cover-width: 120px;

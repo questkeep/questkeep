@@ -197,6 +197,8 @@ function createAppStore() {
   const [loading, setLoading] = createSignal(false);
   /** What each view remembers (panel, selection, collapsed groups); Explore's is never saved. */
   const [viewUi, setViewUi] = createSignal<Readonly<Record<string, ViewUiState>>>({});
+  /** A view was just opened and its games are not in yet. */
+  const [viewLoading, setViewLoading] = createSignal(false);
   // Before any view is open (tests, startup) the selection lives under this key, never saved.
   const NO_VIEW = "";
   const uiOf = (id: string | null) => viewUi()[id ?? NO_VIEW] ?? DEFAULT_VIEW_UI;
@@ -515,11 +517,13 @@ function createAppStore() {
       });
       void refreshCounts();
     } catch (error) {
+        setViewLoading(false);
       if (seq !== requestSeq) return;
       setLoading(false);
       pushToast("error", errorMessage(error));
     }
   }
+      setViewLoading(false);
 
   function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
     clearTimeout(refreshTimer);
@@ -563,6 +567,7 @@ function createAppStore() {
         setKeyword(null);
         setDetailsOpen(false);
         setMulti(new Set<string>());
+        setViewLoading(true);
       }
       setActiveViewId(id);
       setPinnedGame(null);
@@ -1704,6 +1709,7 @@ function createAppStore() {
     loadProviders,
     loadPlugins,
     loadPluginUpdates,
+    viewLoading,
     update,
     setUpdate,
     updateOpen,

@@ -1,5 +1,6 @@
 import { translator } from "../i18n";
 import { gameChrome } from "../i18n/gameChrome";
+import { libraryList } from "../i18n/libraryList";
 import { createEffect, Show } from "solid-js";
 import { store } from "../lib/store";
 import { DetailsPanel } from "./DetailsPanel";
@@ -8,6 +9,7 @@ import { MultiSelectPanel } from "./MultiSelectPanel";
 import { Splitter } from "./Splitter";
 
 const tr = translator(gameChrome);
+const trList = translator(libraryList);
 
 /**
  * The "details" library view: a narrow, virtualized list on the left and the selected game's
@@ -19,11 +21,18 @@ export function DetailsView(props: {
   minListWidth: number;
   maxListWidth: number;
 }) {
-  // Nothing selected (first visit, or the selection was filtered out): show the first game.
+  // Nothing selected (first visit, or the selection was filtered out): show the game that took
+  // the selected one's place, or the first game.
+  let lastIndex = 0;
   createEffect(() => {
-    if (store.selectedIndex() >= 0) return;
-    const first = store.games()[0];
-    if (first) store.selectGame(first.id);
+    const index = store.selectedIndex();
+    if (index >= 0) {
+      lastIndex = index;
+      return;
+    }
+    const games = store.games();
+    const next = games[Math.min(lastIndex, games.length - 1)];
+    if (next) store.selectGame(next.id);
   });
 
   return (
@@ -44,8 +53,15 @@ export function DetailsView(props: {
           when={store.isMulti()}
           fallback={
             <Show
-              when={store.selectedGame()}
-              fallback={<p class="dview__empty muted">{tr("selectToSee")}</p>}
+              // A view without games shows no game (the last one is only kept while filtered out).
+              when={store.games().length > 0 || store.loading() ? store.selectedGame() : undefined}
+              fallback={
+                <p class="dview__empty muted">
+                  {store.games().length === 0 && !store.loading()
+                    ? trList("empty")
+                    : tr("selectToSee")}
+                </p>
+              }
             >
               {(game) => (
                 <DetailsPanel game={game()} variant="page" onClose={() => store.closeDetails()} />
