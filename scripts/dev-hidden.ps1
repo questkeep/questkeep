@@ -6,6 +6,8 @@
 #    with a limited number of parallel build jobs
 param(
   [int]$Port = 9222,
+  # The page server of this instance; the user's own `pnpm dev` keeps 1420.
+  [int]$VitePort = 1421,
   [int]$Jobs = [Math]::Max(1, [Math]::Floor([Environment]::ProcessorCount / 3)),
   [switch]$Portable,
   # Demo data for screenshots (see docs/screenshots.md): implies -Portable; sign-ins stay in
@@ -24,9 +26,12 @@ if ($Demo) {
 (Get-Process -Id $PID).PriorityClass = "BelowNormal"
 $env:CARGO_BUILD_JOBS = "$Jobs"
 $env:QUESTKEEP_HIDDEN = "1"
+# Own build folder, so this never touches (or waits for) the user's dev build in target\debug, and
+# its portable library is target\hidden\debug\data, never the user's.
+$env:CARGO_TARGET_DIR = Join-Path $root "target\hidden"
 # Own WebView2 profile: a running installed Questkeep uses the default one with different browser
 # arguments, and WebView2 refuses to share a profile across differing arguments (0x8007139F).
-$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root "target\debug\webview2-hidden"
+$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root "target\hidden\webview2"
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = @(
   "--remote-debugging-port=$Port",
   "--disable-background-timer-throttling",
@@ -34,8 +39,8 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = @(
   "--disable-backgrounding-occluded-windows"
 ) -join " "
 
-# Optional throwaway data dir under target/debug/data instead of the real library.
-$marker = Join-Path $root "target\debug\portable.txt"
+# Optional throwaway data dir under target\hidden\debug\data instead of the real library.
+$marker = Join-Path $root "target\hidden\debug\portable.txt"
 if ($Portable) {
   New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null
   New-Item -ItemType File -Force $marker | Out-Null
@@ -50,7 +55,8 @@ try {
     $env:QUESTKEEP_APP_VERSION = (pnpm --silent changeset dev-version).Trim()
   }
   Write-Host "Dev build presents version $env:QUESTKEEP_APP_VERSION"
-  if ($AppArgs.Count -gt 0) { pnpm tauri dev -- -- @AppArgs } else { pnpm tauri dev }
+  $conf = "{`"build`":{`"devUrl`":`"http://localhost:$VitePort`",`"beforeDevCommand`":`"pnpm --dir ui dev --port $VitePort`"}}"
+  if ($AppArgs.Count -gt 0) { pnpm tauri dev --config $conf -- -- @AppArgs } else { pnpm tauri dev --config $conf }
 } finally {
   Pop-Location
 }

@@ -20,7 +20,7 @@ Guide for humans and coding agents working on Questkeep.
 | List installed Steam games (dev tool) | `cargo run -p questkeep-store-steam --example scan_steam` |
 | Build the example store plugin (needs `rustup target add wasm32-wasip2`) | `examples/plugins/example-store/build.ps1` |
 | List the programs Add game offers on this PC (dev tool) | `cargo run -p questkeep-core --example installed_programs` |
-| Made-up library for wiki screenshots (dev tool, see `docs/screenshots.md`) | `cargo run -p questkeep-core --example demo_library -- <empty data dir>`, then `scripts/dev-hidden.ps1 -Demo` and `node scripts/demo-art.mjs <data dir>` |
+| Made-up library for wiki screenshots (dev tool, see `docs/screenshots.md`) | `$env:CARGO_TARGET_DIR="target\hidden"; cargo run -p questkeep-core --example demo_library -- target\hidden\debug\data`, then `scripts/dev-hidden.ps1 -Demo` and `node scripts/demo-art.mjs target\hidden\debug\data` |
 | Check executable icon extraction on real games (dev tool) | `cargo run -p questkeep-core --example exe_icons -- <out dir> <exe>...` |
 | Regenerate app icons from `assets/logo.svg` | `node scripts/make-icon.mjs && pnpm tauri icon assets/icon.svg -o src-tauri/icons` (tray glyphs: run `pnpm tauri icon assets/tray-dark.svg -o target/tray-dark`, same for `tray-light`, and copy `32x32.png`/`64x64.png` to `src-tauri/icons/tray-*.png`/`tray-*@2x.png`) |
 
@@ -51,12 +51,29 @@ page is then reachable through the Chrome DevTools protocol at `http://127.0.0.1
 (screenshots, console, `window.__TAURI_INTERNALS__.invoke(...)`). Put an empty `portable.txt` next
 to `target/debug/questkeep.exe` to use a throwaway data dir under `target/debug/data`.
 
+**The user's own `pnpm dev` lives in `target/debug` (page server on :1420) and may be running at any
+time, with a library of their own there. Never touch it:** no stopping its processes, no `target/debug`
+builds for your own testing, no moving or deleting `target/debug/data`. The hidden instance below
+therefore has its own build folder (`target/hidden`, via `CARGO_TARGET_DIR`), its own portable
+library (`target/hidden/debug/data`), its own WebView2 profile and its own page server (:1421), so
+both can run side by side. Its first build compiles everything and takes a few minutes.
+
 **Agents testing on someone's workstation must not show windows or take focus** (the user may be
 playing a fullscreen game). Use:
 
 ```powershell
 scripts/dev-hidden.ps1 -Portable   # hidden window, DevTools on :9222, low priority, throwaway data
 ```
+
+**Check every UI feature in the hidden app before calling it done.** After a change to the UI (a new
+dialog, layout, menu, setting, page), start the hidden instance with the demo library (see
+`docs/screenshots.md`: `scripts/dev-hidden.ps1 -Demo`, then `scripts/demo-art.mjs`), drive it
+through the DevTools protocol with `scripts/cdp.mjs` (`ev`, `click`, `size`, `shot`), take a
+screenshot of the new or changed thing and look at it: clipped or overflowing content, wrong
+spacing, missing icons, wrong colors and broken keyboard paths only show in the real webview (jsdom
+passes them). Fix what you see, then repeat. Stop the instance when done (only the process whose path
+is under `target\hidden`; never `Stop-Process` by name or kill by pattern). Never
+`click("Close")`: it also matches the window's own Close button and quits the app.
 
 Add `-AppArgs "--show","<game id>"` (or a `questkeep://` link) to test what a link or the command
 line does on a first start. Never test the hand-over to a running instance by switching on single
@@ -243,7 +260,9 @@ Read it for context on how features are meant to work and how they are explained
   embedded as `https://raw.githubusercontent.com/wiki/questkeep/questkeep/images/<name>.png`.
 - **Code in tutorials** must build and run against the current API; test it before changing it.
 - **Screenshots.** Take them yourself from the hidden test instance with the demo library
-  (`docs/screenshots.md`), and only when they show no personal data: no account names, real library, local
+  (`docs/screenshots.md`), without being asked: whenever a change alters something a wiki
+  screenshot shows, or adds a feature the wiki describes that can be shown, add or update the image
+  in the same piece of work (they usually fall out of the UI check above). Only when they show no personal data: no account names, real library, local
   paths with user names, or keys. Otherwise don't take them: add a placeholder
   `<!-- SCREENSHOT: images/<name>.png — what it must show -->` above the image link and tell the
   user which screenshots are needed. Updating a screenshot that a change made outdated counts too.
