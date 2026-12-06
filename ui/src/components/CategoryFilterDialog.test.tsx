@@ -20,6 +20,7 @@ const category: Category = {
   gameCount: 1,
   sources: [],
   autoFilter: null,
+  autoKeep: false,
 };
 
 beforeEach(() => {

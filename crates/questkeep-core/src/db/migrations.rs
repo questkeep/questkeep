@@ -529,6 +529,13 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE games ADD COLUMN store_name TEXT;
     UPDATE games SET store_name = name WHERE source <> 'manual';
     "#,
+    // 25: an auto category takes its games back when they stop matching its filter, unless the
+    // category is set to `auto_keep`. Only links the filter made (`auto`) go; the user's own
+    // stay. Links from before this are the user's.
+    r#"
+    ALTER TABLE categories ADD COLUMN auto_keep INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE game_categories ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Latest schema version this build knows.

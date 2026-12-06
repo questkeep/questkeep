@@ -20,6 +20,9 @@ pub struct Category {
     pub sources: Vec<CategorySource>,
     /// Games matching this filter get the category when they are added or change.
     pub auto_filter: Option<GameQuery>,
+    /// Games keep an auto category once they have it, also when they stop matching its filter
+    /// (unless the user gave it to them, they lose it otherwise).
+    pub auto_keep: bool,
 }
 
 /// A store's own category, by the name the store uses.

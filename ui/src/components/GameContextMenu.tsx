@@ -146,21 +146,24 @@ export function GameContextMenu(props: {
     })),
   ];
 
+  const [pendingCategories, setPendingCategories] = createSignal<string[] | null>(null);
+  const chosenCategories = () => pendingCategories() ?? game().categories;
+
   const categoryEntries = (): MenuEntry[] =>
     store.categories().length === 0
       ? [{ label: tr("noCategories"), disabled: true, onSelect: () => undefined }]
       : store.categories().map((category) => {
-          const has = game().categories.includes(category.id);
+          const has = chosenCategories().includes(category.id);
           return {
             label: category.name,
             checked: has,
             keepOpen: true,
+            // Saved when the menu closes: in a category's filter the game would vanish at once.
             onSelect: () =>
-              void store.setGameCategories(
-                game().id,
+              setPendingCategories(
                 has
-                  ? game().categories.filter((id) => id !== category.id)
-                  : [...game().categories, category.id],
+                  ? chosenCategories().filter((id) => id !== category.id)
+                  : [...chosenCategories(), category.id],
               ),
           };
         });
@@ -313,6 +316,14 @@ export function GameContextMenu(props: {
 
   /** The menu closed: done, unless the chosen entry opened a dialog (it sets the step first). */
   function menuClosed(returnFocus: boolean) {
+    const categories = pendingCategories();
+    const before = game().categories;
+    if (
+      categories !== null &&
+      (categories.length !== before.length || categories.some((id) => !before.includes(id)))
+    ) {
+      void store.setGameCategories(game().id, categories);
+    }
     queueMicrotask(() => {
       if (step() === "menu") props.onDone(returnFocus);
     });

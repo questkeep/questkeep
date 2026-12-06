@@ -211,7 +211,7 @@ impl Database {
         let mut stmt = conn.prepare_cached(
             "SELECT c.id, c.name, \
              (SELECT COUNT(*) FROM game_category_links l WHERE l.category_id = c.id), \
-             c.auto_filter \
+             c.auto_filter, c.auto_keep \
              FROM categories c ORDER BY c.position, c.name COLLATE NOCASE, c.id",
         )?;
         let categories = stmt
@@ -223,6 +223,7 @@ impl Database {
                     name: r.get(1)?,
                     game_count: u32::try_from(r.get::<_, i64>(2)?).unwrap_or_default(),
                     auto_filter: parse_filter(r.get(3)?),
+                    auto_keep: r.get(4)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -277,6 +278,19 @@ impl Database {
         self.category(id)
     }
 
+    /// Whether games keep an auto category after they stop matching its filter.
+    pub fn set_category_auto_keep(&self, id: &str, keep: bool) -> Result<()> {
+        self.check_recorded("set_category_auto_keep");
+        let changed = self.conn().execute(
+            "UPDATE categories SET auto_keep = ?2 WHERE id = ?1",
+            params![id, keep],
+        )?;
+        if changed == 0 {
+            return Err(not_found());
+        }
+        Ok(())
+    }
+
     /// Sets or clears the filter of an auto category. Its search text never counts.
     pub fn set_category_filter(&self, id: &str, filter: Option<&GameQuery>) -> Result<()> {
         self.check_recorded("set_category_filter");
@@ -300,7 +314,8 @@ impl Database {
 
     /// Gives every auto category to the games matching its filter, among `only` (all games
     /// when `None`). Games that have it already, or that the user took it off, are left alone.
-    /// Returns the games that got a category.
+    /// Unless the category keeps its games (`auto_keep`), the ones it gave that no longer match
+    /// lose it. Returns the games whose categories changed.
     pub fn apply_auto_categories(&self, only: Option<&[Uuid]>) -> Result<Vec<Uuid>> {
         self.check_recorded("apply_auto_categories");
         if only.is_some_and(<[Uuid]>::is_empty) {
@@ -308,19 +323,61 @@ impl Database {
         }
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let autos: Vec<(String, Option<String>)> = tx
-            .prepare("SELECT id, auto_filter FROM categories WHERE auto_filter IS NOT NULL")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        let autos: Vec<(String, Option<String>, bool)> = tx
+            .prepare(
+                "SELECT id, auto_filter, auto_keep FROM categories WHERE auto_filter IS NOT NULL",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let only_json = only.map(|ids| {
             serde_json::Value::from(ids.iter().map(Uuid::to_string).collect::<Vec<_>>()).to_string()
         });
         let mut changed: HashSet<String> = HashSet::new();
-        for (category, json) in autos {
+        for (category, json, keep) in autos {
             let Some(query) = parse_filter(json) else {
                 continue;
             };
             let (where_sql, mut args) = super::games::query_filter(&query);
+            if !keep {
+                // Games the filter gave it that no longer match lose it again; ones the user
+                // gave it (not `auto`) and ones taken off (`excluded`) stay as they are.
+                let join = if where_sql.is_empty() { "WHERE" } else { "AND" };
+                let mut matching_sql =
+                    format!("SELECT games.id FROM library_entries AS games {where_sql}");
+                let mut matching_args: Vec<Box<dyn ToSql>> = Vec::new();
+                let (_, filter_args) = super::games::query_filter(&query);
+                matching_args.extend(filter_args);
+                if let Some(ids) = &only_json {
+                    matching_args.push(Box::new(ids.clone()));
+                    matching_sql.push_str(&format!(
+                        " {join} games.id IN (SELECT value FROM json_each(?{}))",
+                        matching_args.len()
+                    ));
+                }
+                let params: Vec<&dyn ToSql> = matching_args.iter().map(AsRef::as_ref).collect();
+                let matching: HashSet<String> = tx
+                    .prepare(&matching_sql)?
+                    .query_map(params.as_slice(), |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let given: Vec<String> = tx
+                    .prepare(
+                        "SELECT game_id FROM game_categories \
+                         WHERE category_id = ?1 AND auto = 1 AND excluded = 0",
+                    )?
+                    .query_map([&category], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                for game in given {
+                    let in_scope =
+                        only.is_none_or(|ids| ids.iter().any(|id| id.to_string() == game));
+                    if in_scope && !matching.contains(&game) {
+                        tx.execute(
+                            "DELETE FROM game_categories WHERE game_id = ?1 AND category_id = ?2",
+                            [&game, &category],
+                        )?;
+                        changed.insert(game);
+                    }
+                }
+            }
             args.push(Box::new(category.clone()));
             let c = args.len();
             let join = if where_sql.is_empty() { "WHERE" } else { "AND" };
@@ -345,7 +402,8 @@ impl Database {
                 .collect::<rusqlite::Result<_>>()?;
             for game in games {
                 tx.execute(
-                    "INSERT OR IGNORE INTO game_categories (game_id, category_id) VALUES (?1, ?2)",
+                    "INSERT OR IGNORE INTO game_categories (game_id, category_id, auto) \
+                     VALUES (?1, ?2, 1)",
                     [&game, &category],
                 )?;
                 changed.insert(game);
@@ -933,7 +991,7 @@ mod tests {
             .unwrap();
         assert_eq!(names(&db, a), vec!["From Steam"]);
 
-        // Only the given games are looked at; games that stop matching keep it; manual adds work.
+        // Only the given games are looked at; manual adds work.
         let b = store_game(&db, "steam", "b");
         assert!(db.apply_auto_categories(Some(&[epic])).unwrap().is_empty());
         assert_eq!(db.apply_auto_categories(Some(&[b, epic])).unwrap(), vec![b]);
@@ -943,5 +1001,43 @@ mod tests {
         assert!(by_name(&db, "From Steam").auto_filter.is_none());
         assert_eq!(by_name(&db, "From Steam").game_count, 3);
         assert!(db.set_category_filter("missing", None).is_err());
+    }
+
+    #[test]
+    fn auto_categories_drop_games_that_stop_matching_unless_kept_or_added_by_hand() {
+        let db = db();
+        let cat = db.create_category("Pick").unwrap();
+        let steam = store_game(&db, "steam", "a");
+        let epic = store_game(&db, "epic", "e");
+        let by_hand = store_game(&db, "gog", "g");
+        let only = |source: &str| GameQuery {
+            sources: vec![source.into()],
+            hidden: HiddenFilter::All,
+            ..GameQuery::default()
+        };
+        db.set_category_filter(&cat.id, Some(&only("steam")))
+            .unwrap();
+        db.apply_auto_categories(None).unwrap();
+        db.set_game_categories(by_hand, std::slice::from_ref(&cat.id))
+            .unwrap();
+        assert_eq!(names(&db, steam), vec!["Pick"]);
+
+        // Default: the filter now matches Epic; Steam's game loses it, the manual one stays.
+        db.set_category_filter(&cat.id, Some(&only("epic")))
+            .unwrap();
+        let changed = db.apply_auto_categories(None).unwrap();
+        assert!(changed.contains(&steam) && changed.contains(&epic));
+        assert!(names(&db, steam).is_empty());
+        assert_eq!(names(&db, epic), vec!["Pick"]);
+        assert_eq!(names(&db, by_hand), vec!["Pick"]);
+
+        // With "keep", games that stop matching keep it.
+        db.set_category_auto_keep(&cat.id, true).unwrap();
+        db.set_category_filter(&cat.id, Some(&only("steam")))
+            .unwrap();
+        db.apply_auto_categories(None).unwrap();
+        assert_eq!(names(&db, steam), vec!["Pick"]);
+        assert_eq!(names(&db, epic), vec!["Pick"]);
+        assert!(by_name(&db, "Pick").auto_keep);
     }
 }

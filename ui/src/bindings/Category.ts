@@ -18,4 +18,9 @@ sources: Array<CategorySource>,
 /**
  * Games matching this filter get the category when they are added or change.
  */
-autoFilter: GameQuery | null, };
+autoFilter: GameQuery | null, 
+/**
+ * Games keep an auto category once they have it, also when they stop matching its filter
+ * (unless the user gave it to them, they lose it otherwise).
+ */
+autoKeep: boolean, };

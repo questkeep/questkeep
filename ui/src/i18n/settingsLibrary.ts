@@ -25,7 +25,7 @@ const en = {
   autoButtonTitle: "Auto filter: add matching games automatically",
   autoTitle: "Auto filter for {name}",
   autoIntro:
-    "Games matching these filters get the category: the ones here now when you save, and new or updated games (e.g. new metadata) later. Games keep it when they stop matching, you can still add games by hand, and a game you take it off is not given it again.",
+    "Games matching these filters get the category: the ones here now when you save, and new or updated games (e.g. new metadata) later. Games lose it again when they stop matching (except ones you added by hand), and a game you take it off is not given it again.",
   autoPreview: "Matching games",
   autoLoading: "Finding games…",
   autoMatches: (p: { count: number }) =>
@@ -33,6 +33,7 @@ const en = {
   autoMore: "…and {count} more",
   autoHasIt: "Has the category",
   autoPickFilter: "Pick at least one filter",
+  autoKeep: "Keep games in the category when they stop matching",
   autoSave: "Save and apply",
   autoRemove: "Remove filter",
   delete: "Delete {name}",
@@ -99,7 +100,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoButtonTitle: "Automatischer Filter: passende Spiele automatisch hinzufügen",
     autoTitle: "Automatischer Filter für {name}",
     autoIntro:
-      "Spiele, die zu diesen Filtern passen, bekommen die Kategorie: die jetzt passenden beim Speichern, neue oder aktualisierte Spiele (z. B. neue Metadaten) später. Spiele behalten sie, wenn sie nicht mehr passen, du kannst weiterhin Spiele von Hand hinzufügen, und ein Spiel, bei dem du sie entfernst, bekommt sie nicht wieder.",
+      "Spiele, die zu diesen Filtern passen, bekommen die Kategorie: die jetzt passenden beim Speichern, neue oder aktualisierte Spiele (z. B. neue Metadaten) später. Spiele verlieren sie wieder, wenn sie nicht mehr passen (außer von Hand hinzugefügte), und ein Spiel, bei dem du sie entfernst, bekommt sie nicht wieder.",
     autoPreview: "Passende Spiele",
     autoLoading: "Spiele werden gesucht…",
     autoMatches: (p: { count: number }) =>
@@ -107,6 +108,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoMore: "…und {count} weitere",
     autoHasIt: "Hat die Kategorie",
     autoPickFilter: "Wähle mindestens einen Filter",
+    autoKeep: "Spiele in der Kategorie behalten, wenn sie nicht mehr passen",
     autoSave: "Speichern und anwenden",
     autoRemove: "Filter entfernen",
     delete: "{name} löschen",
@@ -169,7 +171,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoButtonTitle: "Filtre automatique : ajouter automatiquement les jeux correspondants",
     autoTitle: "Filtre automatique pour {name}",
     autoIntro:
-      "Les jeux qui correspondent à ces filtres reçoivent la catégorie : ceux d'aujourd'hui à l'enregistrement, puis les jeux nouveaux ou mis à jour (p. ex. nouvelles métadonnées). Les jeux la gardent s'ils ne correspondent plus, vous pouvez toujours en ajouter à la main, et un jeu dont vous la retirez ne la reçoit plus.",
+      "Les jeux qui correspondent à ces filtres reçoivent la catégorie : ceux d'aujourd'hui à l'enregistrement, puis les jeux nouveaux ou mis à jour (p. ex. nouvelles métadonnées). Les jeux la perdent quand ils ne correspondent plus (sauf ceux ajoutés à la main), et un jeu dont vous la retirez ne la reçoit plus.",
     autoPreview: "Jeux correspondants",
     autoLoading: "Recherche des jeux…",
     autoMatches: (p: { count: number }) =>
@@ -177,6 +179,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoMore: "…et {count} de plus",
     autoHasIt: "A la catégorie",
     autoPickFilter: "Choisissez au moins un filtre",
+    autoKeep: "Garder les jeux dans la catégorie quand ils ne correspondent plus",
     autoSave: "Enregistrer et appliquer",
     autoRemove: "Retirer le filtre",
     delete: "Supprimer {name}",
@@ -239,7 +242,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoButtonTitle: "Filtro automatico: aggiungi automaticamente i giochi corrispondenti",
     autoTitle: "Filtro automatico per {name}",
     autoIntro:
-      "I giochi che corrispondono a questi filtri ricevono la categoria: quelli attuali al salvataggio, poi i giochi nuovi o aggiornati (es. nuovi metadati). I giochi la mantengono se non corrispondono più, puoi ancora aggiungerne a mano e un gioco da cui la togli non la riceve di nuovo.",
+      "I giochi che corrispondono a questi filtri ricevono la categoria: quelli attuali al salvataggio, poi i giochi nuovi o aggiornati (es. nuovi metadati). I giochi la perdono quando non corrispondono più (tranne quelli aggiunti a mano) e un gioco da cui la togli non la riceve di nuovo.",
     autoPreview: "Giochi corrispondenti",
     autoLoading: "Ricerca dei giochi…",
     autoMatches: (p: { count: number }) =>
@@ -247,6 +250,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoMore: "…e altri {count}",
     autoHasIt: "Ha la categoria",
     autoPickFilter: "Scegli almeno un filtro",
+    autoKeep: "Mantieni i giochi nella categoria quando non corrispondono più",
     autoSave: "Salva e applica",
     autoRemove: "Rimuovi filtro",
     delete: "Elimina {name}",
@@ -309,7 +313,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoButtonTitle: "Filtro automático: añadir automáticamente los juegos que coinciden",
     autoTitle: "Filtro automático para {name}",
     autoIntro:
-      "Los juegos que coinciden con estos filtros reciben la categoría: los actuales al guardar y luego los juegos nuevos o actualizados (p. ej. nuevos metadatos). Los juegos la conservan si dejan de coincidir, puedes seguir añadiendo juegos a mano y un juego al que se la quites no la vuelve a recibir.",
+      "Los juegos que coinciden con estos filtros reciben la categoría: los actuales al guardar y luego los juegos nuevos o actualizados (p. ej. nuevos metadatos). Los juegos la pierden si dejan de coincidir (salvo los añadidos a mano) y un juego al que se la quites no la vuelve a recibir.",
     autoPreview: "Juegos que coinciden",
     autoLoading: "Buscando juegos…",
     autoMatches: (p: { count: number }) =>
@@ -317,6 +321,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoMore: "…y {count} más",
     autoHasIt: "Tiene la categoría",
     autoPickFilter: "Elige al menos un filtro",
+    autoKeep: "Mantener los juegos en la categoría si dejan de coincidir",
     autoSave: "Guardar y aplicar",
     autoRemove: "Quitar filtro",
     delete: "Eliminar {name}",
@@ -379,7 +384,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoButtonTitle: "Filtro automático: adicionar automaticamente os jogos correspondentes",
     autoTitle: "Filtro automático para {name}",
     autoIntro:
-      "Os jogos que correspondem a estes filtros recebem a categoria: os atuais ao salvar e depois os jogos novos ou atualizados (p. ex. novos metadados). Os jogos a mantêm quando deixam de corresponder, você ainda pode adicionar jogos à mão e um jogo do qual você a remove não a recebe de novo.",
+      "Os jogos que correspondem a estes filtros recebem a categoria: os atuais ao salvar e depois os jogos novos ou atualizados (p. ex. novos metadados). Os jogos a perdem quando deixam de corresponder (exceto os adicionados à mão) e um jogo do qual você a remove não a recebe de novo.",
     autoPreview: "Jogos correspondentes",
     autoLoading: "Procurando jogos…",
     autoMatches: (p: { count: number }) =>
@@ -387,6 +392,7 @@ export const settingsLibrary: Translations<typeof en> = {
     autoMore: "…e mais {count}",
     autoHasIt: "Tem a categoria",
     autoPickFilter: "Escolha pelo menos um filtro",
+    autoKeep: "Manter os jogos na categoria quando deixam de corresponder",
     autoSave: "Salvar e aplicar",
     autoRemove: "Remover filtro",
     delete: "Excluir {name}",

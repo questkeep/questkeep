@@ -1219,6 +1219,20 @@ pub async fn delete_category(
 #[tauri::command]
 pub async fn reorder_categories(
     state: State<'_, Arc<AppState>>,
+/// Sets whether games keep an auto category when they stop matching its filter.
+#[tauri::command]
+pub async fn set_category_auto_keep(
+    state: State<'_, Arc<AppState>>,
+    caller: Caller,
+    id: String,
+    keep: bool,
+) -> CmdResult<Category> {
+    acting(state, caller, move |s| {
+        s.library.set_category_auto_keep(&id, keep)
+    })
+    .await
+}
+
     ids: Vec<String>,
 ) -> CmdResult<()> {
     blocking(state, move |s| s.library.reorder_categories(&ids)).await

@@ -21,23 +21,40 @@ export function CategoryEditor(props: { game: Game }) {
   const [picker, setPicker] = createSignal<PopoverAnchor | null>(null);
   let addButton: HTMLButtonElement | undefined;
 
-  const assigned = createMemo(() =>
-    store.categories().filter((c) => props.game.categories.includes(c.id)),
-  );
+  // Changes made in the picker are saved when it closes: in a category's filter the game would
+  // vanish at once.
+  const [draft, setDraft] = createSignal<string[] | null>(null);
+  const chosen = () => draft() ?? props.game.categories;
+
+  const assigned = createMemo(() => store.categories().filter((c) => chosen().includes(c.id)));
 
   function save(ids: string[]) {
+    setDraft(null);
     void store.setGameCategories(props.game.id, ids);
   }
 
+  function saveDraft() {
+    const ids = draft();
+    const before = props.game.categories;
+    if (ids && (ids.length !== before.length || ids.some((id) => !before.includes(id)))) {
+      save(ids);
+    }
+    setDraft(null);
+  }
+
   function toggle(id: string) {
-    const ids = props.game.categories;
-    save(ids.includes(id) ? ids.filter((c) => c !== id) : [...ids, id]);
+    const ids = chosen();
+    const next = ids.includes(id) ? ids.filter((c) => c !== id) : [...ids, id];
+    if (picker()) setDraft(next);
+    else save(next);
   }
 
   async function create(name: string) {
     const category = await store.createCategory(name);
-    if (category && !props.game.categories.includes(category.id)) {
-      save([...props.game.categories, category.id]);
+    if (category && !chosen().includes(category.id)) {
+      const next = [...chosen(), category.id];
+      if (picker()) setDraft(next);
+      else save(next);
     }
   }
 
@@ -82,11 +99,12 @@ export function CategoryEditor(props: { game: Game }) {
         {(anchor) => (
           <CategoryPicker
             anchor={anchor()}
-            selected={props.game.categories}
+            selected={chosen()}
             inside={() => [addButton]}
             onToggle={toggle}
             onCreate={(name) => void create(name)}
             onClose={(returnFocus) => {
+              saveDraft();
               setPicker(null);
               if (returnFocus) addButton?.focus();
             }}

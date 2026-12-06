@@ -135,6 +135,8 @@ export const deleteCategory = (id: string) => invoke<void>("delete_category", { 
 export const setCategoryFilter = (id: string, filter: GameQuery | null) =>
   invoke<Category>("set_category_filter", { id, filter });
 /** Puts the categories in this order. */
+export const setCategoryAutoKeep = (id: string, keep: boolean) =>
+  invoke<Category>("set_category_auto_keep", { id, keep });
 export const reorderCategories = (ids: string[]) => invoke<void>("reorder_categories", { ids });
 /** Merges `from` into `into` (games and store categories); returns `into`. */
 export const mergeCategories = (from: string, into: string) =>

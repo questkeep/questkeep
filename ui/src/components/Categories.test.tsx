@@ -25,7 +25,7 @@ const category = (
   name: string,
   gameCount = 1,
   sources: Category["sources"] = [],
-): Category => ({ id, name, gameCount, sources, autoFilter: null });
+): Category => ({ id, name, gameCount, sources, autoFilter: null, autoKeep: false });
 const rpg = category("c1", "RPG", 2);
 const coop = category("c2", "Co-op");
 
@@ -183,14 +183,17 @@ describe("CategoryEditor", () => {
     expect(screen.getByRole("option", { name: "Create “rogue”" })).toBeInTheDocument();
     await fireEvent.keyDown(input, { key: "Enter" });
     await vi.waitFor(() => expect(api.createCategory).toHaveBeenCalledWith("rogue"));
-    await vi.waitFor(() =>
-      expect(api.setGameCategories).toHaveBeenLastCalledWith("h", ["c1", "c2", "c3"]),
-    );
+    // Changes in the picker are saved when it closes.
+    expect(api.setGameCategories).toHaveBeenCalledTimes(1);
 
     await fireEvent.input(input, { target: { value: "co-op" } });
     expect(screen.queryByRole("option", { name: /Create/ })).toBeNull();
     await fireEvent.keyDown(input, { key: "Enter" });
-    expect(api.setGameCategories).toHaveBeenLastCalledWith("h", ["c1"]);
+    expect(api.setGameCategories).toHaveBeenCalledTimes(1);
+    await fireEvent.keyDown(input, { key: "Escape" });
+    await vi.waitFor(() =>
+      expect(api.setGameCategories).toHaveBeenLastCalledWith("h", ["c1", "c3"]),
+    );
   });
 });
 

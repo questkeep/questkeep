@@ -737,20 +737,30 @@ export function DetailsPanel(props: DetailsPanelProps) {
     store.categories().length === 0
       ? [{ label: trMenus("noCategories"), disabled: true, onSelect: () => undefined }]
       : store.categories().map((category) => {
-          const has = props.game.categories.includes(category.id);
+          const has = chosenCategories().includes(category.id);
           return {
             label: category.name,
             checked: has,
             keepOpen: true,
+            // Saved when the menu closes: in a category's filter the game would vanish at once.
             onSelect: () =>
-              void store.setGameCategories(
-                props.game.id,
+              setPendingCategories(
                 has
-                  ? props.game.categories.filter((id) => id !== category.id)
-                  : [...props.game.categories, category.id],
+                  ? chosenCategories().filter((id) => id !== category.id)
+                  : [...chosenCategories(), category.id],
               ),
           };
         });
+  const [pendingCategories, setPendingCategories] = createSignal<string[] | null>(null);
+  const chosenCategories = () => pendingCategories() ?? props.game.categories;
+  function saveCategories() {
+    const chosen = pendingCategories();
+    setPendingCategories(null);
+    const before = props.game.categories;
+    if (chosen && (chosen.length !== before.length || chosen.some((id) => !before.includes(id)))) {
+      void store.setGameCategories(props.game.id, chosen);
+    }
+  }
 
   const newsEntries = (): MenuEntry[] => {
     const all = news();
@@ -1303,6 +1313,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
             label={tr("moreActions")}
             inside={() => [moreButton]}
             onClose={(returnFocus) => {
+              saveCategories();
               setMoreMenu(null);
               if (returnFocus) moreButton?.focus();
             }}

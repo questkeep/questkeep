@@ -1835,6 +1835,8 @@ function createAppStore() {
     showActivity,
     showSyncActivity,
     storeActor,
+    setCategoryAutoKeep: (id: string, keep: boolean) =>
+      editCategories(() => api.setCategoryAutoKeep(id, keep)),
     showPluginPage,
     showStartPage,
     /** What the start page shows (Settings → General). */

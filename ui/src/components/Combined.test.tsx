@@ -163,7 +163,7 @@ describe("details of a combined game", () => {
     vi.mocked(api.separateCopy).mockResolvedValue(game);
     vi.mocked(api.setGameCategories).mockResolvedValue(game);
     vi.mocked(api.listCategories).mockResolvedValue([
-      { id: "c1", name: "RPG", gameCount: 0, sources: [], autoFilter: null },
+      { id: "c1", name: "RPG", gameCount: 0, sources: [], autoFilter: null, autoKeep: false },
     ]);
     vi.mocked(api.gameNews).mockResolvedValue({
       items: [
@@ -184,15 +184,16 @@ describe("details of a combined game", () => {
     menu = screen.getByRole("menu", { name: "More actions" });
     await fireEvent.click(within(menu).getByRole("menuitem", { name: "Categories" }));
     await fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "RPG" }));
-    await waitFor(() => expect(api.setGameCategories).toHaveBeenCalledWith("rl", ["c1"]));
-    // Categories stay open for more changes; the More menu too.
+    // Categories stay open for more changes, and are saved when the menu closes.
     expect(screen.getByRole("menu", { name: "Categories" })).toBeTruthy();
+    expect(api.setGameCategories).not.toHaveBeenCalled();
 
     // One submenu per copy, with the copy's row actions.
     await fireEvent.click(within(menu).getByRole("menuitem", { name: "Epic" }));
     const epic = screen.getByRole("menu", { name: "Epic" });
     await fireEvent.click(within(epic).getByRole("menuitem", { name: "Use this store first" }));
     expect(api.preferCopy).toHaveBeenCalledWith("rl-epic");
+    await waitFor(() => expect(api.setGameCategories).toHaveBeenCalledWith("rl", ["c1"]));
 
     await more();
     menu = screen.getByRole("menu", { name: "More actions" });

@@ -1025,6 +1025,27 @@ impl Library {
         self.db.category(id)
     }
 
+    /// Whether games keep an auto category after they stop matching its filter. Turned off,
+    /// the games it gave that no longer match lose it right away.
+    pub fn set_category_auto_keep(&self, id: &str, keep: bool) -> Result<Category> {
+        let args = serde_json::json!({
+            "name": self.db.category(id)?.name,
+            "keep": keep,
+        });
+        let changed = self.db.record_batch(
+            &Change::by_caller(reason::CATEGORY_FILTER)
+                .kind(EntryKind::Categories)
+                .args(args.clone()),
+            Some(library_note(args)),
+            || {
+                self.db.set_category_auto_keep(id, keep)?;
+                self.db.apply_auto_categories(None)
+            },
+        )?;
+        self.categories_changed(changed);
+        self.db.category(id)
+    }
+
     fn categories_changed(&self, games: Vec<Uuid>) {
         self.events.publish(CoreEvent::CategoriesChanged);
         if !games.is_empty() {

@@ -15,10 +15,12 @@ const tr = translator(settingsLibrary);
 /**
  * Edits the filter of an auto category: the same filters as a view, with a live list of the games
  * that match. Saving gives them the category; games added or changed later get it as they
- * match. Games keep it when they stop matching, and one taken off by hand is not given it again.
+ * match. Games lose it again when they stop matching (unless "keep" is on, or they were added by
+ * hand), and one taken off by hand is not given it again.
  */
 export function CategoryFilterDialog(props: { category: Category; onClose: () => void }) {
   const [query, setQuery] = createSignal<GameQuery>(props.category.autoFilter ?? defaultQuery());
+  const [keep, setKeep] = createSignal(props.category.autoKeep);
   const [saving, setSaving] = createSignal(false);
 
   const empty = () => activeFilterCount(query()) === 0;
@@ -26,6 +28,9 @@ export function CategoryFilterDialog(props: { category: Category; onClose: () =>
 
   async function save(filter: GameQuery | null) {
     setSaving(true);
+    if (keep() !== props.category.autoKeep) {
+      await store.setCategoryAutoKeep(props.category.id, keep());
+    }
     const done = await store.setCategoryFilter(props.category.id, filter);
     setSaving(false);
     if (done) props.onClose();
@@ -73,6 +78,14 @@ export function CategoryFilterDialog(props: { category: Category; onClose: () =>
         marked={has}
         markedLabel={tr("autoHasIt")}
       />
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={keep()}
+          onChange={(e) => setKeep(e.currentTarget.checked)}
+        />
+        <span>{tr("autoKeep")}</span>
+      </label>
     </Modal>
   );
 }
