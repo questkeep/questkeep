@@ -13,7 +13,7 @@ serde_json = "1.0.154"
 
 # The guest glue: only plugins (WASM) get it, the app uses this crate for the wire types alone.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wit-bindgen = "0.63.0"
+wit-bindgen = "0.64.0"
 
 [lints]
 workspace = true
