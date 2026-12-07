@@ -25,7 +25,7 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Star from "lucide-solid/icons/star";
 import Tag from "lucide-solid/icons/tag";
 import Trash from "lucide-solid/icons/trash";
-import Unlink from "lucide-solid/icons/unlink";
+import Unlink from "lucide-solid/icons/link-broken";
 import {
   createEffect,
   createMemo,
