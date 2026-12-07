@@ -298,7 +298,8 @@ fn run_with(
         STATE.with(|s| {
             if let Some(state) = s.borrow_mut().as_mut() {
                 state.adapter = Some(Adapter::new(
-                    hwnd,
+                    // AccessKit still builds on an older `windows`: same layout, other crate.
+                    accesskit_windows::HWND(hwnd.0),
                     visible,
                     ActionForwarder(hwnd.0 as isize),
                 ));
@@ -709,14 +710,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     state.view.focus,
                     state.scale,
                 )));
-                state
-                    .adapter
-                    .as_mut()?
-                    .handle_wm_getobject(wparam, lparam, &mut initial)
+                state.adapter.as_mut()?.handle_wm_getobject(
+                    accesskit_windows::WPARAM(wparam.0),
+                    accesskit_windows::LPARAM(lparam.0),
+                    &mut initial,
+                )
             });
             // Converting calls into UIA, which may send a nested WM_GETOBJECT: no borrow held.
             return match result {
-                Some(result) => result.into(),
+                Some(result) => LRESULT(result.into().0),
                 // SAFETY: default handling for object ids AccessKit does not serve.
                 None => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
             };
@@ -1336,7 +1338,7 @@ mod tests {
             for i in 0..all.Length().unwrap() {
                 let element = all.GetElement(i).unwrap();
                 if element.CurrentControlType().unwrap() == UIA_ButtonControlTypeId {
-                    let name = element.CurrentName().unwrap().to_string();
+                    let name = element.CurrentName().unwrap().display().to_string();
                     buttons.push((name, element));
                 }
             }
