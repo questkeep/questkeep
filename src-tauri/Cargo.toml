@@ -38,7 +38,7 @@ uuid = "1.28.0"
 rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Console", "Win32_System_Registry"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_Console", "Win32_System_Registry"] }
 questkeep-tray-popup = { path = "../crates/questkeep-tray-popup" }
 winreg = "0.56.0"
 
