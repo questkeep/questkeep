@@ -2,7 +2,7 @@ import GripVertical from "lucide-solid/icons/grip-vertical";
 import Merge from "lucide-solid/icons/merge";
 import Pencil from "lucide-solid/icons/pencil";
 import Trash from "lucide-solid/icons/trash";
-import Unlink from "lucide-solid/icons/unlink";
+import Unlink from "lucide-solid/icons/link-broken";
 import WandSparkles from "lucide-solid/icons/wand-sparkles";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Category } from "../../bindings/Category";
