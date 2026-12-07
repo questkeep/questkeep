@@ -12,7 +12,7 @@ questkeep-imaging = { path = "../questkeep-imaging" }
 tracing = "0.1.44"
 uuid = "1.28.0"
 # Win32 window + Direct2D/DirectWrite; versions are the ones Tauri already locks.
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct2D",
   "Win32_Graphics_Direct2D_Common",
@@ -29,7 +29,7 @@ windows = { version = "0.62.2", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
-windows-numerics = "0.3.1"
+windows-numerics = "0.101.0"
 # Screen-reader support (UI Automation).
 accesskit = "0.25.1"
 accesskit_windows = "0.35.1"
