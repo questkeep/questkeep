@@ -361,6 +361,7 @@ mod win {
     impl Com {
         fn init() -> Self {
             // S_OK and S_FALSE both need a matching CoUninitialize; an error does not.
+            // SAFETY: no reserved pointer; the guard balances a successful call on this thread.
             Self(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())
         }
     }
@@ -368,6 +369,8 @@ mod win {
     impl Drop for Com {
         fn drop(&mut self) {
             if self.0 {
+                // SAFETY: balances this guard's successful CoInitializeEx; the guard is a local
+                // of `write`/`points_to`, so it is dropped on the thread that created it.
                 unsafe { CoUninitialize() };
             }
         }
@@ -378,8 +381,11 @@ mod win {
             ShortcutPlace::Desktop => &FOLDERID_Desktop,
             ShortcutPlace::StartMenu => &FOLDERID_Programs,
         };
+        // SAFETY: a valid known-folder id; no token (the current user).
         let raw = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }.ok()?;
+        // SAFETY: on success `raw` is a NUL-terminated string the shell allocated.
         let dir = unsafe { raw.to_string() }.ok().map(PathBuf::from);
+        // SAFETY: frees the shell's allocation once, after its last use above.
         unsafe { CoTaskMemFree(Some(raw.0 as *const _)) };
         let dir = dir?;
         Some(match place {
@@ -395,6 +401,8 @@ mod win {
     }
 
     fn save(path: &Path, spec: &ShortcutSpec) -> windows::core::Result<()> {
+        // SAFETY: COM is initialized by the caller's `Com` guard, which outlives these objects;
+        // every string is an HSTRING that lives until the call returns.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.SetPath(&HSTRING::from(spec.target.as_os_str()))?;
@@ -427,6 +435,8 @@ mod win {
     }
 
     fn read(path: &Path) -> windows::core::Result<(String, String)> {
+        // SAFETY: COM is initialized by the caller's `Com` guard, which outlives these objects;
+        // the out buffers are sized arrays the API fills up to their length.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             let file: IPersistFile = link.cast()?;

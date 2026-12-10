@@ -231,6 +231,7 @@ pub(crate) fn displays() -> Vec<DisplayInfo> {
         }
         // SAFETY: the structs are plain C data; all-zero is a valid value.
         paths = (0..np).map(|_| unsafe { zeroed() }).collect();
+        // SAFETY: as above.
         modes = (0..nm).map(|_| unsafe { zeroed() }).collect();
         // SAFETY: the buffers hold `np` and `nm` elements, as passed.
         let rc = unsafe {
