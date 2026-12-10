@@ -27,6 +27,8 @@ are estimates from the code paths, not measurements.
 | Low | 30 |
 | Info | 9 |
 
+After the decisions, M12 counts as Low (TLS limits it; see its decision).
+
 Overall the code is in good shape. Token handling, the pipe ACL, the `qkplugin:` scheme, zip
 extraction, virtualization in the UI, listener cleanup and redaction in logs are all done
 carefully (see "Checked and sound" at the end). The weak spots form three clusters:
@@ -187,6 +189,9 @@ stores, IGDB and plugins; Steam tags are made by the community.
 **M1 ✔ `open_uri` hands any string to `rundll32 url.dll,FileProtocolHandler`**
 
 > **Affects plugins:** see [Fixes that affect plugins](#fixes-that-affect-plugins).
+
+> **Decision (2026-12-10):** plugins declare their schemes in `permissions.launcher.uriSchemes` (shown at install and update; a new scheme keeps the update out of Update all). Built-in stores have a fixed list in their crates. `open_uri` always refuses `file:`, UNC and drive paths, strings without a scheme, `search-ms:`, `javascript:` and `vbscript:`. Older apps ignore the new field, so the CurseForge, Modrinth and RecompLauncher plugins ship it first, then the app enforces it. Battle.net and GOG build their URIs from checked ids.
+
 `crates/questkeep-core/src/platform/mod.rs:48-71`
 - That handler also opens plain paths, UNC paths, `file:`, `search-ms:` and `ms-settings:`.
   Add game checks for https first (`library.rs:2712`), but the launcher (`launcher/mod.rs:523`),
@@ -205,6 +210,9 @@ stores, IGDB and plugins; Steam tags are made by the community.
   (Battle.net: `battlenet://game/{code}` with `[a-z0-9_]`).
 
 **M2 MCP `add_game` plus `play_game` runs any program, and the tool hints say "harmless"**
+
+> **Decision (2026-12-10):** honest hints and description: `add_game` says it registers a program that `play_game` will start, and is openWorld and not idempotent; `play_game` is openWorld. The hint helper takes named fields, and a test checks that every tool that starts programs is openWorld.
+
 `crates/questkeep-cli/src/mcp/tools.rs:150-157, 295-309, 341-356`
 - ✔ `add_game` uses `change()`: not destructive, idempotent, closed world. Its description does not
   say that the program will be started later.
@@ -218,6 +226,9 @@ stores, IGDB and plugins; Steam tags are made by the community.
 **M3 Plugin SVG icons go into `innerHTML` after a denylist filter**
 
 > **Affects plugins:** see [Fixes that affect plugins](#fixes-that-affect-plugins).
+
+> **Decision (2026-12-10):** one `SafeSvg` component sanitizes with DOMPurify's SVG profile and forbids `style`, `image`, `foreignObject`, external `use` and non-local URL attributes. `currentColor` keeps working. The Rust filter stays as a first pass.
+
 `crates/questkeep-plugins/src/wasm.rs:658` (`sanitize_icon`), `ui/src/components/SourceIcon.tsx:16`
 - ✔ The filter blocks `<script`, `on*=`, `javascript:` and `<foreignObject` only. It lets through:
   - `<style>`, which restyles the whole app, for example to hide the permission list of a later
@@ -230,6 +241,9 @@ stores, IGDB and plugins; Steam tags are made by the community.
   with DOMPurify's SVG profile (already a dependency).
 
 **M4 `qk` / `qk mcp` don't check who owns the pipe they connect to**
+
+> **Decision (2026-12-10):** `qk` checks that the pipe server's process runs as the same user (`GetNamedPipeServerProcessId` and the process token) and refuses a foreign server with a clear error. It connects with `SECURITY_IDENTIFICATION`.
+
 `crates/questkeep-ipc/src/transport/windows.rs:126-144`
 - Pipe names are global and derived from the data path. Another local account that creates the
   pipe first receives every request and can send made-up library data straight into an AI agent's
@@ -240,24 +254,36 @@ stores, IGDB and plugins; Steam tags are made by the community.
 ### Supply chain and CI
 
 **M5 ✔ The toolchain workflow passes every secret to a reusable workflow on `@main`**
+
+> **Decision (2026-12-10):** done in `95b6c99` (one secret by name, pinned to a commit).
+
 `.github/workflows/update-toolchain.yml:17-18`
 - `secrets: inherit` to `questkeep/workflows/...@main`, so any push to that repo's `main` gets the
   signing key.
 - Fix: pin to a SHA and pass only the token it needs, by name.
 
 **M6 Dry-run releases get the signing secrets from any branch**
+
+> **Decision (2026-12-10):** covered by the H3 decision (main-only Environment).
+
 `release.yml:32-36, 118-120`
 - The main-only guard skips dry runs, so anyone with write access can exfiltrate the key through a
   branch with a changed `build.rs`, without review.
 - Fix: Environment branch rule, or pass the secrets only when `github.ref == 'refs/heads/main'`.
 
 **M7 Actions are pinned by tag, not by SHA**
+
+> **Decision (2026-12-10):** done in `95b6c99` (all actions pinned to SHAs). The zizmor job checks it, with settings in `.github/zizmor.yml`.
+
 All workflows
 - `checkout`, `upload-artifact`, `download-artifact`, `setup-dev-drive`, `mise-action`,
   `rust-cache`.
 - Fix: pin full SHAs with a `# vX` comment and let Renovate or Dependabot bump them.
 
 **M8 `GH_TOKEN` (contents: write) is job-level during `pnpm install`**
+
+> **Decision (2026-12-10):** as proposed: `GH_TOKEN` only on the `gh release` steps.
+
 `release.yml:222-228`
 - Lifecycle scripts are blocked by pnpm 12 and `@questkeep/changeset` is exempt from the 2-day
   rule, which narrows this.
@@ -266,6 +292,9 @@ All workflows
 ### Plugin sandbox
 
 **M9 The `sqlite-query` host function has no time or byte budget**
+
+> **Decision (2026-12-10):** as proposed: a `progress_handler` stops the query at the call's deadline, and the result is capped at 16 MB. Larger results return an error to the plugin.
+
 `crates/questkeep-store-api/src/sqlite.rs:77-129`
 - Epoch interruption cannot stop host code. A recursive CTE runs forever and holds the store's
   slot mutex, so every later call to that store hangs. `randomblob(1e9)` becomes a 2 GB hex
@@ -274,6 +303,9 @@ All workflows
   response bytes.
 
 **M10 ✔ `read_foreign` copies the whole database on any error**
+
+> **Decision (2026-12-10):** open read-only with a 2 s `busy_timeout` (SQLite's own retry). Copy only if it still fails with BUSY, LOCKED, CANTOPEN or READONLY, and only files up to 2 GB; other errors return at once. Each use of the copy is logged at info. Background: the copy started as a precaution for Lutris. Its real case is a WAL database whose `-shm` file can't be created (GOG under ProgramData); no observed lock failure is recorded.
+
 `crates/questkeep-store-api/src/sqlite.rs:18-31`
 - The copy fallback should be for locks only. It also happens on "no such table", syntax errors,
   the row cap, and on purpose through plugin SQL.
@@ -283,12 +315,18 @@ All workflows
   the copy.
 
 **M11 WASM resource limits cover one linear memory only**
+
+> **Decision (2026-12-10):** as proposed: also cap memories, tables, table elements and instances, with numbers chosen generously after loading all five plugin builds.
+
 `wasm.rs:1069`
 - Only `.memory_size(256 MB)` is set. The `StoreLimits` defaults allow 10,000 memories and tables
   and unlimited table elements.
 - Fix: also set `.memories`, `.tables`, `.table_elements` and `.instances`.
 
 **M12 DNS rebinding and private addresses on declared hosts**
+
+> **Decision (2026-12-10):** re-rated **Low**. Plugin HTTP is https-only unless a rule is `http://`, and TLS stops a renamed host from reaching LAN devices. `http://` rules are allowed only for localhost, `127.0.0.1`, `::1` and private-range IPs, with the install dialog saying 'talks to programs on this PC / your local network'. `http://` to an internet host name is refused when the manifest loads. No current plugin is affected.
+
 `wasm.rs:616` (`check_url`)
 - Only the host name is checked. `api.evil.com` can resolve to `127.0.0.1` or `192.168.x.x`, and
   IP literals such as `169.254.169.254` are accepted as rules.
@@ -296,6 +334,9 @@ All workflows
   them, and point out IP rules in the install dialog.
 
 **M13 A local install takes over an existing plugin id**
+
+> **Decision (2026-12-10):** warn and ask again. A change of source says 'replaces <name> from the registry' and asks again for write folders and new permissions. The data folder and secrets stay (plugin authors need them), the warning names them, and a backup of the plugin's data is made first.
+
 `manager.rs:470`
 - The new copy inherits:
   - `plugin-data/<id>`;
@@ -306,12 +347,18 @@ All workflows
   writable folders or secrets.
 
 **M14 Writable folder mounts are not protected for play actions**
+
+> **Decision (2026-12-10):** as proposed: writable folder mounts join `protected`.
+
 `wasm.rs:266`, `manager.rs:1160`
 - A plugin can write `x.exe` into its writable folder and report it as the game. DECISIONS names
   this risk for `/data` only.
 - Fix: add writable mounts to `protected`. Play actions remain arbitrary programs by design.
 
 **M15 Theme CSS can restyle security UI and send beacons** *(by design per DECISIONS)*
+
+> **Decision (2026-12-10):** install, update and permission dialogs draw with the default theme in a shadow root that theme CSS can't reach. `url()` in plugin theme CSS may only point at `qkplugin:` or `data:`.
+
 - A theme-only plugin can hide the unreviewed warning and the permissions in the install dialog,
   and call home through `url()` on every start.
 - Fix: draw install and permission dialogs with the default theme forced (or in a shadow root).
@@ -320,6 +367,9 @@ All workflows
 ### Core performance, RAM and correctness
 
 **M16 Launch is check-then-act: a double start replaces the session**
+
+> **Decision (2026-12-10):** as proposed: reserve the game in `active` under the lock before starting it.
+
 `crates/questkeep-core/src/launcher/mod.rs:296-347, 389-430`
 - A double-click, or the tray and `qk play` at the same moment, starts two processes. The second
   `insert` drops the first session's `stop` sender, so the first tracker thinks the app is
@@ -327,6 +377,9 @@ All workflows
 - Fix: reserve the id in `active` under the lock before `start_game`.
 
 **M17 ✔ Missing index for session queries and cascades**
+
+> **Decision (2026-12-10):** done in `39b1c51` (migration 26 and the foreign-key index test).
+
 `db/migrations.rs:43`; `db/sessions.rs:159-161, 275-277`, `db/playtime.rs:77`
 - `play_sessions` has only a partial index for open sessions, so per-game history, the
   `last_played` recompute and the `ON DELETE CASCADE` scan the whole table.
@@ -336,12 +389,18 @@ All workflows
   `duplicate_dismissals(other_id)`.
 
 **M18 Auto categories: O(n×m) string comparisons, and a snapshot even with no auto category**
+
+> **Decision (2026-12-10):** as proposed: a `HashSet` built once, and an early return when no auto category exists.
+
 `db/categories.rs:391-393`, `auto_categories.rs:42`
 - `ids.iter().any(|id| id.to_string() == game)`: 5,000 × 3,000 is about 15M allocations per
   category.
 - Fix: build a `HashSet` once, and return early when no category has an `auto_filter`.
 
 **M19 `resolve_all` holds every entry's parsed metadata in memory**
+
+> **Decision (2026-12-10):** as proposed: chunks of about 200 entries per transaction.
+
 `db/metadata.rs:203-219`
 - Two queries per entry, everything kept until written, inside `record_batch`, and run
   synchronously in `save_settings` when the metadata priority changes.
@@ -349,6 +408,9 @@ All workflows
 - Fix: process in chunks of about 200 entries per transaction.
 
 **M20 `category_ids` is a correlated subquery over a UNION view** *(plausible)*
+
+> **Decision (2026-12-10):** measure first with `EXPLAIN QUERY PLAN` on the demo library. Fix with a grouped query only if it scans.
+
 `db/games.rs:30`, `db/migrations.rs:205-214`
 - `COALESCE(g.merged_into, g.id) = ?` can't use an index, so it probably scans `game_tags` per
   listed game.
@@ -356,21 +418,33 @@ All workflows
   materialized `entry_id` column.
 
 **M21 `VACUUM INTO` holds the only connection mutex**
+
+> **Decision (2026-12-10):** as proposed: `VACUUM INTO` on a second read-only connection.
+
 `db/mod.rs:89-95`, `backup.rs:354`
 - A backup blocks the UI, trackers and fetchers for seconds on a large database.
 - Fix: back up through a second read-only connection (WAL allows it).
 
 **M22 `save_game_edits` is 5–8 writes without a transaction**
+
+> **Decision (2026-12-10):** as proposed: a `Database::transaction` helper, used by `save_game_edits` and `store_user_image`.
+
 `library/edit.rs:136-161`, `store_user_image:225-249`
 - A failure halfway leaves the edit half saved.
 - Fix: a `Database::transaction(|tx| …)` helper, with db functions taking `&Connection`.
 
 **M23 `find_store_game` loads every game of the store to find one**
+
+> **Decision (2026-12-10):** as proposed: a direct lookup by `(source, source_game_id)`.
+
 `library.rs:610-628`
 - A `UNIQUE (source, source_game_id)` index already exists.
 - Fix: a direct `SELECT`.
 
 **M24 Image decoding: the memory limit doesn't cover the copies after decoding**
+
+> **Decision (2026-12-10):** as proposed: check the decoded size budget before decoding, a lower limit for icons, and resizing without clones.
+
 `crates/questkeep-imaging/src/lib.rs:57-63, 98-106, 159-165, 185-186`
 - `max_alloc` limits the decoder's buffer only. After it:
   - `into_rgba8()` (up to 4×),
@@ -384,6 +458,9 @@ All workflows
 ### UI correctness and performance
 
 **M25 Resource sources are fresh tuples, so they refetch on every list refresh**
+
+> **Decision (2026-12-10):** as proposed: primitive resource keys or an explicit `equals`.
+
 `components/DetailsPanel.tsx:489-504`, `components/RecentActivityCard.tsx:34-41`
 - The comparison is `===`, so every new `props.game` triggers a refetch. That is about 5 IPC calls
   for the open game page each refresh. RecentActivityCard reloads on every `activityAdded` for any
@@ -391,12 +468,18 @@ All workflows
 - Fix: key on primitive strings, or give the memo an explicit `equals`.
 
 **M26 The `query` memo has no `equals`, so unrelated changes reset the list**
+
+> **Decision (2026-12-10):** as proposed: an `equals` on the query memo.
+
 `lib/store.ts:314`, `GameList.tsx:163-174`, `GameGrid.tsx:183-194`, history effect `store.ts:958`
 - Resizing a column (on each pointermove), or renaming or arranging views, jumps the list to the
   top and rewrites the current history step.
 - Fix: compare with `sameFilters` plus sort, descending and search.
 
 **M27 `createResource` fetchers without error handling, and no `ErrorBoundary`**
+
+> **Decision (2026-12-10):** as proposed: fetchers catch their errors or show `.error`, and pages and dialogs sit in an `ErrorBoundary` with Retry.
+
 `StatisticsPage.tsx:143, 596`, `DuplicatesDialog.tsx:23`, `AppsLauncher.tsx:39`, `CombinePicker.tsx:41`, `GroupMergeDialog.tsx:54`
 - Reading an errored resource throws during render.
 - Fix: catch in the fetcher or read `.error`, and add an `ErrorBoundary` around pages and dialogs.
