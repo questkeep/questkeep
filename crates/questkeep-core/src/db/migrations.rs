@@ -536,6 +536,14 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE categories ADD COLUMN auto_keep INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE game_categories ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 26: indexes for the foreign keys that had none. A game's sessions (its history, its last
+    // played date, deleting the game) scanned all sessions; the open-sessions index is covered
+    // by the new one. Deleting a game scanned all duplicate dismissals for `other_id`.
+    r#"
+    DROP INDEX play_sessions_open;
+    CREATE INDEX play_sessions_game ON play_sessions (game_id, ended_at);
+    CREATE INDEX duplicate_dismissals_other ON duplicate_dismissals (other_id);
+    "#,
 ];
 
 /// Latest schema version this build knows.
@@ -582,9 +590,71 @@ pub fn migrate(conn: &mut Connection) -> Result<u32> {
     Ok(version)
 }
 
+/// Foreign keys (`table.column`) whose child column leads no index. Deleting a parent row then
+/// scans the whole child table for every row (`ON DELETE CASCADE` / `SET NULL`), and lookups by
+/// the parent scan it too. A partial index counts only when it is `WHERE <column> IS NOT NULL`,
+/// which every lookup by a parent id can use. See docs/CONVENTIONS.md, rule 9.
+#[cfg(test)]
+pub(crate) fn unindexed_foreign_keys(conn: &Connection) -> Vec<String> {
+    let strings = |sql: &str, param: &str| -> Vec<String> {
+        conn.prepare(sql)
+            .unwrap()
+            .query_map([param], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    let tables = strings(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE ?1",
+        "sqlite\\_%",
+    );
+    let mut missing = Vec::new();
+    for table in tables {
+        let leading: Vec<(String, bool, Option<String>)> = conn
+            .prepare(
+                "SELECT (SELECT name FROM pragma_index_info(i.name) WHERE seqno = 0), i.partial, \
+                     (SELECT sql FROM sqlite_master WHERE type = 'index' AND name = i.name) \
+                 FROM pragma_index_list(?1) i",
+            )
+            .unwrap()
+            .query_map([&table], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        for column in strings(
+            "SELECT \"from\" FROM pragma_foreign_key_list(?1) WHERE seq = 0",
+            &table,
+        ) {
+            let not_null = format!("where {} is not null", column.to_lowercase());
+            let indexed = leading.iter().any(|(first, partial, sql)| {
+                first == &column
+                    && (!partial
+                        || sql.as_deref().is_some_and(|sql| {
+                            sql.to_lowercase()
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                                .ends_with(&not_null)
+                        }))
+            });
+            if !indexed {
+                missing.push(format!("{table}.{column}"));
+            }
+        }
+    }
+    missing
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_foreign_key_has_an_index() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(unindexed_foreign_keys(&conn), Vec::<String>::new());
+    }
 
     #[test]
     fn migrates_fresh_database_to_latest() {

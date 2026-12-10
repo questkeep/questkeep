@@ -111,4 +111,14 @@ mod tests {
             .unwrap();
         assert!(migrate(&mut conn).is_err());
     }
+
+    #[test]
+    fn every_foreign_key_has_an_index() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(
+            crate::db::migrations::unindexed_foreign_keys(&conn),
+            Vec::<String>::new()
+        );
+    }
 }
