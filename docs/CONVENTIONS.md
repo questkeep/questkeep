@@ -194,7 +194,8 @@ metadata and plugins go through the existing markdown and DOMPurify path.
 - Cargo commands in CI use `--locked`.
 
 **Enforced:** Check (CI only): the `zizmor` job in `ci.yml` audits `.github/workflows/`. Local
-run: `cargo install zizmor`, then `zizmor .github/workflows`. To pin an action, resolve its tag
+run: `cargo install zizmor`, then `zizmor .` (it also checks `.github/dependabot.yml`; its settings are
+in `.github/zizmor.yml`). To pin an action, resolve its tag
 with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` and keep the tag as a comment.
 
 ## 14. Shared helpers live in one place

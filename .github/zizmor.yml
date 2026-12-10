@@ -1,0 +1,6 @@
+# zizmor (the CI "Workflow audit" job). Dependabot waits 2 days like pnpm's minimumReleaseAge and
+# Cargo's min-publish-age (see dependabot.yml), not zizmor's default of 7.
+rules:
+  dependabot-cooldown:
+    config:
+      days: 2
