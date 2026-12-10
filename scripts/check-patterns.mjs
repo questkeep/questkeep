@@ -22,7 +22,10 @@ export const rules = [
 function sourceFiles() {
   return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
     .split("\0")
-    .filter((file) => file && !file.startsWith("ui/src/bindings/") && file !== "scripts/check-patterns.mjs");
+    .filter(
+      (file) =>
+        file && !file.startsWith("ui/src/bindings/") && !file.startsWith("scripts/check-patterns."),
+    );
 }
 
 /** Every rule break in `files` as `file:line: name (rule)`. */
