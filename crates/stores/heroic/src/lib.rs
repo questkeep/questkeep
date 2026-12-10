@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use questkeep_store_api::ProviderError;
+use questkeep_store_api::auth::url_encode;
 use questkeep_store_api::model::{ImportedGame, PlayAction, TrackingMode};
 
 const HEROIC_FLATPAK: &str = ".var/app/com.heroicgameslauncher.hgl/config/heroic";
@@ -113,25 +114,12 @@ fn find_in_path(name: &str, path_var: Option<&OsStr>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Percent-encodes everything except unreserved URI characters.
-fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// `heroic://launch/<runner>/<appName>`.
 pub fn launch_uri(runner: &str, app_name: &str) -> String {
     format!(
         "heroic://launch/{}/{}",
-        percent_encode(runner),
-        percent_encode(app_name)
+        url_encode(runner),
+        url_encode(app_name)
     )
 }
 

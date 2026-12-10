@@ -38,6 +38,7 @@ use questkeep_store_api::auth::{
     AccountAuth, LoginWindow, WebAccount, WebAccountSpec, WebSessionPage, capture_whole,
 };
 use questkeep_store_api::model::{ImportedGame, PlayAction};
+use questkeep_store_api::protobuf::{Field, bytes_field, fields, string_field, varint_field};
 use questkeep_store_api::shop::ShopPages;
 use questkeep_store_api::{AddGameOption, ImageCandidate, LibraryProvider, ProviderError};
 
@@ -181,75 +182,6 @@ pub struct AggregateGame {
 struct Aggregate {
     #[serde(default)]
     installed: Vec<AggregateGame>,
-}
-
-/// Minimal protobuf reading: the fields of one message as (number, value).
-enum Field<'a> {
-    Varint(u64),
-    Bytes(&'a [u8]),
-}
-
-fn read_varint(data: &[u8], pos: &mut usize) -> Option<u64> {
-    let mut value = 0u64;
-    for shift in (0..64).step_by(7) {
-        let byte = *data.get(*pos)?;
-        *pos += 1;
-        value |= u64::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            return Some(value);
-        }
-    }
-    None
-}
-
-fn fields(data: &[u8]) -> Option<Vec<(u64, Field<'_>)>> {
-    let mut out = Vec::new();
-    let mut pos = 0;
-    while pos < data.len() {
-        let key = read_varint(data, &mut pos)?;
-        let field = match key & 7 {
-            0 => Field::Varint(read_varint(data, &mut pos)?),
-            1 => {
-                pos = pos.checked_add(8)?;
-                continue;
-            }
-            2 => {
-                let len = usize::try_from(read_varint(data, &mut pos)?).ok()?;
-                let end = pos.checked_add(len)?;
-                let bytes = data.get(pos..end)?;
-                pos = end;
-                Field::Bytes(bytes)
-            }
-            5 => {
-                pos = pos.checked_add(4)?;
-                continue;
-            }
-            _ => return None,
-        };
-        out.push((key >> 3, field));
-    }
-    (pos == data.len()).then_some(out)
-}
-
-fn bytes_field<'a>(fields: &[(u64, Field<'a>)], number: u64) -> Option<&'a [u8]> {
-    fields.iter().find_map(|(n, f)| match f {
-        Field::Bytes(b) if *n == number => Some(*b),
-        _ => None,
-    })
-}
-
-fn varint_field(fields: &[(u64, Field<'_>)], number: u64) -> Option<u64> {
-    fields.iter().find_map(|(n, f)| match f {
-        Field::Varint(v) if *n == number => Some(*v),
-        _ => None,
-    })
-}
-
-fn string_field(fields: &[(u64, Field<'_>)], number: u64) -> Option<String> {
-    let text = std::str::from_utf8(bytes_field(fields, number)?)
-        .ok()?
-        .trim();
-    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// Parses `product.db`. Installs without a product code are skipped.
@@ -589,6 +521,7 @@ impl LibraryProvider for BattleNetProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use questkeep_store_api::protobuf::write_varint;
 
     #[test]
     fn finds_the_client_from_its_apps_entry() {
@@ -626,27 +559,15 @@ mod tests {
         );
     }
 
-    fn varint(mut v: u64, out: &mut Vec<u8>) {
-        loop {
-            let byte = (v & 0x7f) as u8;
-            v >>= 7;
-            if v == 0 {
-                out.push(byte);
-                return;
-            }
-            out.push(byte | 0x80);
-        }
-    }
-
     fn bytes(number: u64, data: &[u8], out: &mut Vec<u8>) {
-        varint(number << 3 | 2, out);
-        varint(data.len() as u64, out);
+        write_varint(number << 3 | 2, out);
+        write_varint(data.len() as u64, out);
         out.extend_from_slice(data);
     }
 
     fn uint(number: u64, value: u64, out: &mut Vec<u8>) {
-        varint(number << 3, out);
-        varint(value, out);
+        write_varint(number << 3, out);
+        write_varint(value, out);
     }
 
     /// One `product.db` install as the agent writes it (with unrelated fields around).
@@ -661,7 +582,7 @@ mod tests {
         bytes(7, b"1.2.3", &mut base);
         let mut state = Vec::new();
         bytes(1, &base, &mut state);
-        varint(2 << 3 | 1, &mut state);
+        write_varint(2 << 3 | 1, &mut state);
         state.extend_from_slice(&[0; 8]);
         let mut out = Vec::new();
         bytes(1, uid.as_bytes(), &mut out);

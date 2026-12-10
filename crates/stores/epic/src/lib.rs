@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Deserialize;
 
-use questkeep_store_api::auth::{AccountAuth, system_clock};
+use questkeep_store_api::auth::{AccountAuth, system_clock, url_encode};
 use questkeep_store_api::model::{GameMetadata, ImportedGame, PlayAction};
 use questkeep_store_api::settings::StoreSettings;
 use questkeep_store_api::shop::ShopPages;
@@ -350,25 +350,13 @@ fn is_not_a_game(m: &Manifest, app_name: &str) -> bool {
             .is_some_and(|t| t.contains("plugins/engine"))
 }
 
-fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// `com.epicgames.launcher://apps/<namespace>%3A<catalogItemId>%3A<appName>?action=launch&silent=true`
 fn launch_uri(namespace: &str, item_id: &str, app_name: &str) -> String {
     format!(
         "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch&silent=true",
-        percent_encode(namespace),
-        percent_encode(item_id),
-        percent_encode(app_name)
+        url_encode(namespace),
+        url_encode(item_id),
+        url_encode(app_name)
     )
 }
 
@@ -376,9 +364,9 @@ fn launch_uri(namespace: &str, item_id: &str, app_name: &str) -> String {
 fn install_uri(namespace: &str, item_id: &str, app_name: &str) -> String {
     format!(
         "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=install",
-        percent_encode(namespace),
-        percent_encode(item_id),
-        percent_encode(app_name)
+        url_encode(namespace),
+        url_encode(item_id),
+        url_encode(app_name)
     )
 }
 
@@ -780,7 +768,7 @@ impl LibraryProvider for EpicProvider {
             Some(r) => install_uri(&r.namespace, &r.catalog_item_id, &r.app_name),
             None => format!(
                 "com.epicgames.launcher://apps/{}?action=install",
-                percent_encode(source_game_id)
+                url_encode(source_game_id)
             ),
         }))
     }

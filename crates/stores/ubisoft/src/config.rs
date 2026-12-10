@@ -11,6 +11,8 @@
 
 use std::collections::HashMap;
 
+use questkeep_store_api::protobuf::Reader;
+
 /// Where the launcher's artwork lives; the configs only carry file names.
 pub const ASSET_URL_BASE: &str =
     "https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/";
@@ -86,70 +88,6 @@ fn entries(data: &[u8]) -> Result<Vec<Entry>, String> {
         out.push(entry);
     }
     Ok(out)
-}
-
-/// Minimal protobuf wire reader (varint and length-delimited fields).
-struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
-    }
-
-    fn done(&self) -> bool {
-        self.pos >= self.data.len()
-    }
-
-    fn varint(&mut self) -> Result<u64, String> {
-        let mut value = 0u64;
-        for shift in (0..64).step_by(7) {
-            let byte = *self.data.get(self.pos).ok_or("truncated protobuf data")?;
-            self.pos += 1;
-            value |= u64::from(byte & 0x7f) << shift;
-            if byte & 0x80 == 0 {
-                return Ok(value);
-            }
-        }
-        Err("invalid protobuf varint".into())
-    }
-
-    fn tag(&mut self) -> Result<(u64, u8), String> {
-        let tag = self.varint()?;
-        Ok((tag >> 3, (tag & 7) as u8))
-    }
-
-    fn bytes(&mut self) -> Result<&'a [u8], String> {
-        let len = usize::try_from(self.varint()?).map_err(|_| "invalid protobuf length")?;
-        let end = self
-            .pos
-            .checked_add(len)
-            .filter(|&end| end <= self.data.len())
-            .ok_or("truncated protobuf data")?;
-        let slice = &self.data[self.pos..end];
-        self.pos = end;
-        Ok(slice)
-    }
-
-    fn skip(&mut self, wire: u8) -> Result<(), String> {
-        match wire {
-            0 => self.varint().map(drop),
-            1 => self.advance(8),
-            2 => self.bytes().map(drop),
-            5 => self.advance(4),
-            _ => Err(format!("unsupported protobuf wire type {wire}")),
-        }
-    }
-
-    fn advance(&mut self, n: usize) -> Result<(), String> {
-        if self.pos + n > self.data.len() {
-            return Err("truncated protobuf data".into());
-        }
-        self.pos += n;
-        Ok(())
-    }
 }
 
 /// Reads the product fields out of one config's YAML. Names and image files may be localisation
@@ -339,36 +277,25 @@ fn unquote(value: &str) -> String {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use questkeep_store_api::protobuf::write_varint;
 
     pub const TRACKMANIA: &str = include_str!("../fixtures/product-5595.yaml");
     pub const BROTHERHOOD: &str = include_str!("../fixtures/product-26.yaml");
     pub const DIVISION: &str = include_str!("../fixtures/product-568.yaml");
-
-    fn varint(mut v: u64, out: &mut Vec<u8>) {
-        loop {
-            let byte = (v & 0x7f) as u8;
-            v >>= 7;
-            if v == 0 {
-                out.push(byte);
-                return;
-            }
-            out.push(byte | 0x80);
-        }
-    }
 
     /// Encodes a configurations file the way the launcher does.
     pub fn encode(entries: &[(u32, &str)]) -> Vec<u8> {
         let mut out = Vec::new();
         for (id, yaml) in entries {
             let mut inner = vec![0x08];
-            varint(u64::from(*id), &mut inner);
+            write_varint(u64::from(*id), &mut inner);
             inner.push(0x10);
-            varint(u64::from(*id), &mut inner);
+            write_varint(u64::from(*id), &mut inner);
             inner.push(0x1a);
-            varint(yaml.len() as u64, &mut inner);
+            write_varint(yaml.len() as u64, &mut inner);
             inner.extend_from_slice(yaml.as_bytes());
             out.push(0x0a);
-            varint(inner.len() as u64, &mut out);
+            write_varint(inner.len() as u64, &mut out);
             out.extend(inner);
         }
         out

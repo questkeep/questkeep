@@ -135,6 +135,10 @@ pub struct UreqHttp {
 }
 
 impl UreqHttp {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the shared sign-in agent: status codes are data"
+    )]
     pub fn new() -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(30)))

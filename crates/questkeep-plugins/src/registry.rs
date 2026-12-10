@@ -302,6 +302,10 @@ fn host_of(url: &str) -> String {
         .unwrap_or_else(|| url.to_string())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the plugin registry: own timeouts and redirect limit"
+)]
 fn get(url: &str, timeout: Duration) -> Result<ureq::http::Response<ureq::Body>> {
     let plain = check_url(url)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()

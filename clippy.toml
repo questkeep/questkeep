@@ -1,2 +1,5 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+disallowed-methods = [
+    { path = "ureq::Agent::config_builder", reason = "stores use questkeep_store_api::http_agent() or UreqHttp; another agent needs a reason (docs/CONVENTIONS.md, rule 14)" },
+]

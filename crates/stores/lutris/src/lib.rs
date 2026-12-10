@@ -19,6 +19,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
+use questkeep_store_api::auth::url_encode;
 use questkeep_store_api::model::{ImportedGame, PlayAction, TrackingMode};
 use questkeep_store_api::{ImageCandidate, LibraryProvider, ProviderError};
 
@@ -180,7 +181,7 @@ impl LutrisProvider {
             let p = Path::new(d);
             p.parent().is_some() && self.home.as_deref() != Some(p)
         });
-        let mut action = PlayAction::uri(format!("lutris:rungame/{}", percent_encode(&row.slug)));
+        let mut action = PlayAction::uri(format!("lutris:rungame/{}", url_encode(&row.slug)));
         if let Some(dir) = &dir {
             action.tracking = TrackingMode::Directory;
             action.tracking_path = Some(dir.clone());
@@ -206,18 +207,6 @@ fn is_safe_slug(slug: &str) -> bool {
         && slug
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-}
-
-fn percent_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// One row of the `games` table.

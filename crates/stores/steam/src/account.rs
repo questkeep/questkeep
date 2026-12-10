@@ -11,18 +11,18 @@
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::STEAM_SOURCE;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountStatus, AuthError, Clock, LoginWindow, REFRESH_MARGIN_SECS, TokenCookie,
-    TokenStore, WebSession, WebSessionPage, capture_whole, query_param, system_clock, url_decode,
+    TokenStore, WebAccount, WebAccountSpec, WebCapture, WebSession, WebSessionPage, capture_whole,
+    query_param, system_clock, url_decode,
 };
 
 /// The page the login window opens; Steam returns to the store front page after signing in.
@@ -76,23 +76,18 @@ fn capture_from_cookie(capture: &str, value: &str) -> Option<String> {
 /// Assumed lifetime of a token whose expiry cannot be read.
 const DEFAULT_LIFETIME_SECS: i64 = 3600;
 
-/// What a store page reported about the signed-in user.
-#[derive(Clone, PartialEq, Eq)]
-pub struct StoreSession {
-    pub steam_id: String,
-    pub token: String,
-    pub display_name: Option<String>,
-}
+/// How the shared web account knows Steam: the SteamID is kept with the account, so scans of
+/// installed games know whose library it is without opening the store page.
+pub const ACCOUNT_SPEC: WebAccountSpec = WebAccountSpec {
+    provider: STEAM_SOURCE,
+    name: "Steam",
+    login_url: LOGIN_URL,
+    capture_prefix: CAPTURE_PREFIX,
+    window: LOGIN_WINDOW,
+};
 
-impl std::fmt::Debug for StoreSession {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("StoreSession")
-            .field("steam_id", &self.steam_id)
-            .field("token", &"<redacted>")
-            .field("display_name", &self.display_name)
-            .finish()
-    }
-}
+/// The capture value kept with the account, and its stored name.
+const KEEP: &[(&str, &str)] = &[("steamid", "steamId")];
 
 fn is_steam_id(id: &str) -> bool {
     id.len() == 17 && id.bytes().all(|b| b.is_ascii_digit())
@@ -107,33 +102,10 @@ fn is_plausible_token(token: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// Reads a capture address. `Ok(None)` means the page saw no signed-in user.
-pub fn parse_capture(url: &str) -> Result<Option<StoreSession>, AuthError> {
-    let rejected =
-        || AuthError::Rejected("Steam did not report a signed-in account. Sign in again.".into());
-    let Some(rest) = url.strip_prefix(CAPTURE_PREFIX) else {
-        return Err(rejected());
-    };
-    if !(rest.is_empty() || rest.starts_with('?')) {
-        return Err(rejected());
-    }
-    if query_param(rest, "signedout").is_some() {
-        return Ok(None);
-    }
-    let steam_id = query_param(rest, "steamid").filter(|id| is_steam_id(id));
-    let token = query_param(rest, "token").filter(|t| is_plausible_token(t));
-    let (Some(steam_id), Some(token)) = (steam_id, token) else {
-        return Err(rejected());
-    };
-    let display_name = query_param(rest, "name")
-        .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|n| !n.is_empty())
-        .map(|n| n.chars().take(64).collect());
-    Ok(Some(StoreSession {
-        steam_id,
-        token,
-        display_name,
-    }))
+/// A signed-in capture carries a SteamID and a Web API token.
+fn is_signed_in_capture(capture: &WebCapture) -> bool {
+    capture.get("steamid").is_some_and(is_steam_id)
+        && capture.get("token").is_some_and(is_plausible_token)
 }
 
 /// The `exp` claim of a JWT, without checking the signature (Steam checks it).
@@ -144,28 +116,10 @@ pub fn token_expiry(token: &str) -> Option<i64> {
     claims.get("exp")?.as_i64()
 }
 
-/// The persisted part: who is signed in (not secret, but kept with the other accounts).
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
-#[serde(rename_all = "camelCase")]
-struct StoredAccount {
-    steam_id: String,
-    #[serde(default)]
-    display_name: Option<String>,
-}
-
-#[derive(Default)]
-struct State {
-    loaded: bool,
-    account: Option<StoredAccount>,
-    /// The current Web API token and its expiry (Unix seconds).
-    token: Option<(String, i64)>,
-}
-
+/// The Steam account: a [`WebAccount`] that keeps the SteamID and hands out the page's token
+/// until it expires.
 pub struct SteamAccount {
-    tokens: Arc<dyn TokenStore>,
-    web: Option<Arc<dyn WebSession>>,
-    clock: Clock,
-    state: Mutex<State>,
+    inner: WebAccount,
 }
 
 impl std::fmt::Debug for SteamAccount {
@@ -185,171 +139,60 @@ impl SteamAccount {
         web: Option<Arc<dyn WebSession>>,
         clock: Clock,
     ) -> Self {
-        Self {
-            tokens,
-            web,
-            clock,
-            state: Mutex::new(State::default()),
-        }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn load(&self, state: &mut State) -> Result<(), AuthError> {
-        if state.loaded {
-            return Ok(());
-        }
-        let stored = self.tokens.load(STEAM_SOURCE)?;
-        state.account = stored
-            .as_deref()
-            .and_then(|json| serde_json::from_str::<StoredAccount>(json).ok())
-            .filter(|a| is_steam_id(&a.steam_id));
-        state.loaded = true;
-        Ok(())
+        let inner = WebAccount::with(ACCOUNT_SPEC, tokens, web, clock)
+            .keeping(KEEP)
+            .checking(is_signed_in_capture);
+        Self { inner }
     }
 
     /// SteamID of the signed-in account, without asking the network.
     pub fn steam_id(&self) -> Option<String> {
-        let mut state = self.lock();
-        self.load(&mut state).ok()?;
-        state.account.as_ref().map(|a| a.steam_id.clone())
+        self.inner.kept("steamId").filter(|id| is_steam_id(id))
     }
 
     pub fn is_signed_in(&self) -> bool {
-        let mut state = self.lock();
-        self.load(&mut state).is_ok() && state.account.is_some()
-    }
-
-    fn save(&self, state: &mut State, session: &StoreSession) -> Result<(), AuthError> {
-        let account = StoredAccount {
-            steam_id: session.steam_id.clone(),
-            display_name: session.display_name.clone(),
-        };
-        if state.account.as_ref() != Some(&account) {
-            let json =
-                serde_json::to_string(&account).map_err(|e| AuthError::Storage(e.to_string()))?;
-            self.tokens.save(STEAM_SOURCE, &json)?;
-        }
-        let now = (self.clock)();
-        let expires_at = token_expiry(&session.token).unwrap_or(now + DEFAULT_LIFETIME_SECS);
-        state.loaded = true;
-        state.account = Some(account);
-        state.token = Some((session.token.clone(), expires_at));
-        Ok(())
-    }
-
-    fn forget(&self, state: &mut State) {
-        if let Err(err) = self.tokens.forget_session(STEAM_SOURCE) {
-            tracing::warn!(%err, "could not delete the Steam account");
-        }
-        state.loaded = true;
-        state.account = None;
-        state.token = None;
+        self.inner.is_signed_in()
     }
 
     /// SteamID and a Web API token of the signed-in account. `renew` asks the store session for
     /// a new token even when the current one has not expired (after Steam rejected it).
     pub fn web_token(&self, renew: bool) -> Result<(String, String), ProviderError> {
-        {
-            let mut state = self.lock();
-            self.load(&mut state)
-                .map_err(|e| ProviderError::NotConfigured(e.to_string()))?;
-            let Some(account) = &state.account else {
-                return Err(ProviderError::NotConfigured(
-                    "Sign in to Steam in Settings.".into(),
-                ));
-            };
-            let now = (self.clock)();
-            if !renew
-                && let Some((token, expires_at)) = &state.token
-                && expires_at - now > REFRESH_MARGIN_SECS
-            {
-                return Ok((account.steam_id.clone(), token.clone()));
-            }
+        let capture = self.inner.capture_with(|capture, taken_at, now| {
+            let expires_at = capture
+                .get("token")
+                .and_then(token_expiry)
+                .unwrap_or(taken_at + DEFAULT_LIFETIME_SECS);
+            !renew && expires_at - now > REFRESH_MARGIN_SECS
+        })?;
+        match (capture.get("steamid"), capture.get("token")) {
+            (Some(steam_id), Some(token)) => Ok((steam_id.into(), token.into())),
+            _ => Err(ProviderError::Parse(
+                "Steam did not report a signed-in account.".into(),
+            )),
         }
-        let Some(web) = &self.web else {
-            return Err(ProviderError::NotConfigured(
-                "Steam sign-in needs the Questkeep app.".into(),
-            ));
-        };
-        // Not under the lock: the store page can take a while, and the status must stay readable.
-        let captured = web
-            .refresh(STEAM_SOURCE, &LOGIN_WINDOW)
-            .map_err(ProviderError::Network)?;
-        let mut state = self.lock();
-        if state.account.is_none() {
-            // Signed out while the page loaded.
-            return Err(ProviderError::NotConfigured(
-                "Sign in to Steam in Settings.".into(),
-            ));
-        }
-        let session = match captured.as_deref().map(parse_capture) {
-            Some(Ok(Some(session))) => session,
-            None | Some(Ok(None)) => {
-                tracing::info!("the Steam store session is signed out");
-                self.forget(&mut state);
-                return Err(ProviderError::NotConfigured(
-                    "Sign in to Steam again in Settings.".into(),
-                ));
-            }
-            Some(Err(err)) => return Err(ProviderError::Parse(err.to_string())),
-        };
-        if let Err(err) = self.save(&mut state, &session) {
-            tracing::warn!(%err, "could not save the Steam account");
-        }
-        Ok((session.steam_id, session.token))
     }
 }
 
 impl AccountAuth for SteamAccount {
     fn status(&self) -> AccountStatus {
-        let mut state = self.lock();
-        let account = self.load(&mut state).ok().and(state.account.clone());
-        AccountStatus {
-            provider: STEAM_SOURCE.into(),
-            name: "Steam".into(),
-            signed_in: account.is_some(),
-            display_name: account.and_then(|a| a.display_name),
-            // The store session lives in the login window's browser profile; there is no code.
-            supports_code_sign_in: false,
-            code_url: None,
-            code_hint: None,
-        }
+        self.inner.status()
     }
 
     fn login_url(&self) -> String {
-        LOGIN_URL.into()
+        self.inner.login_url()
     }
 
     fn login_window(&self) -> LoginWindow {
-        LOGIN_WINDOW
+        self.inner.login_window()
     }
 
     /// `input` is the capture address the login window caught.
     fn sign_in_with_code(&self, input: &str) -> Result<(), AuthError> {
-        let session = parse_capture(input.trim())?.ok_or_else(|| {
-            AuthError::Rejected("Steam did not report a signed-in account. Sign in again.".into())
-        })?;
-        let mut state = self.lock();
-        self.save(&mut state, &session)
+        self.inner.sign_in_with_code(input)
     }
 
     fn sign_out(&self) -> Result<(), AuthError> {
-        let result = self.tokens.delete(STEAM_SOURCE);
-        {
-            let mut state = self.lock();
-            state.loaded = true;
-            state.account = None;
-            state.token = None;
-        }
-        if let Some(web) = &self.web
-            && let Err(err) = web.clear(STEAM_SOURCE)
-        {
-            tracing::warn!(%err, "could not clear the Steam store session");
-        }
-        result
+        self.inner.sign_out()
     }
 }
 
@@ -367,9 +210,9 @@ mod tests {
                 "{CAPTURE_PREFIX}?steamid=76561198000000001&token=aaaaaaaa.bbbbbbbb.cccccccc&name=Marc%20S"
             )
         );
-        let session = parse_capture(&built).unwrap().unwrap();
-        assert_eq!(session.steam_id, "76561198000000001");
-        assert_eq!(session.display_name.as_deref(), Some("Marc S"));
+        let capture = parse(&built).unwrap().unwrap();
+        assert_eq!(capture.get("steamid"), Some("76561198000000001"));
+        assert_eq!(capture.get("name"), Some("Marc S"));
         // Not a cookie capture, or no cookie value: left alone.
         assert_eq!(
             super::capture_from_cookie(
@@ -381,9 +224,21 @@ mod tests {
         assert_eq!(super::capture_from_cookie(&page, "garbage"), None);
     }
 
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
     use super::*;
+    use questkeep_store_api::auth::parse_web_capture;
+
+    /// A capture address read the way the account reads it.
+    fn parse(url: &str) -> Result<Option<WebCapture>, AuthError> {
+        match parse_web_capture(CAPTURE_PREFIX, url)? {
+            Some(c) if !is_signed_in_capture(&c) => {
+                Err(AuthError::Rejected("not signed in".into()))
+            }
+            other => Ok(other),
+        }
+    }
     use questkeep_store_api::auth::MemoryTokenStore;
 
     const STEAM_ID: &str = "76561197960287930";
@@ -443,15 +298,12 @@ mod tests {
 
     #[test]
     fn parses_captures() {
-        let session = parse_capture(&capture(&token(5_000), "  Gabe   N "))
-            .unwrap()
-            .unwrap();
-        assert_eq!(session.steam_id, STEAM_ID);
-        assert_eq!(session.token, token(5_000));
-        assert_eq!(session.display_name.as_deref(), Some("Gabe N"));
+        let session = parse(&capture(&token(5_000), "Gabe N")).unwrap().unwrap();
+        assert_eq!(session.get("steamid"), Some(STEAM_ID));
+        assert_eq!(session.get("token"), Some(token(5_000).as_str()));
         assert!(!format!("{session:?}").contains(&token(5_000)));
         assert_eq!(
-            parse_capture(&format!("{CAPTURE_PREFIX}?signedout=1")).unwrap(),
+            parse(&format!("{CAPTURE_PREFIX}?signedout=1")).unwrap(),
             None
         );
         for bad in [
@@ -460,7 +312,7 @@ mod tests {
             format!("{CAPTURE_PREFIX}x?steamid={STEAM_ID}&token={}", token(1)),
             format!("https://evil.test/?steamid={STEAM_ID}&token={}", token(1)),
         ] {
-            assert!(parse_capture(&bad).is_err(), "{bad}");
+            assert!(parse(&bad).is_err(), "{bad}");
         }
         assert_eq!(token_expiry(&token(5_000)), Some(5_000));
         assert_eq!(token_expiry("a.b.c"), None);

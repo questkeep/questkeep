@@ -2,8 +2,6 @@
 //! yields the description, release date, developers, publishers, genre tags and image URLs. The
 //! parsing is separate from the fetching so it can be tested with fixture JSON.
 
-use std::time::Duration;
-
 use serde::Deserialize;
 
 use questkeep_store_api::ProviderError;
@@ -286,13 +284,7 @@ pub fn is_product_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 20 && id.chars().all(|c| c.is_ascii_digit())
 }
 
-pub fn http_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(20)))
-        .user_agent(concat!("Questkeep/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
-}
+pub use questkeep_store_api::http_agent;
 
 /// Searches GOG's public catalog by name (games only, best first).
 pub fn search_catalog(http: &ureq::Agent, query: &str) -> Result<Vec<CatalogHit>, ProviderError> {
@@ -300,16 +292,7 @@ pub fn search_catalog(http: &ureq::Agent, query: &str) -> Result<Vec<CatalogHit>
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let encoded: String = query
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect();
+    let encoded = questkeep_store_api::auth::url_encode(query);
     let url = format!(
         "https://catalog.gog.com/v1/catalog?limit=24&query=like:{encoded}&productType=in:game,pack&locale=en-US"
     );

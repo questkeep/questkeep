@@ -26,7 +26,7 @@ use super::AMAZON_SOURCE;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountSession, AccountStatus, AuthError, Clock, Http, HttpRequest, HttpResponse,
-    LoginWindow, TokenSet, TokenStore, UreqHttp, query_param, system_clock,
+    LoginWindow, TokenSet, TokenStore, UreqHttp, plausible_code, query_param, system_clock,
 };
 use questkeep_store_api::model::ImportedGame;
 
@@ -97,22 +97,12 @@ pub fn challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-/// Amazon codes are short URL-safe strings.
-fn plausible_amazon_code(code: &str) -> Option<String> {
-    let code = code.trim().trim_matches(['"', '\'']).trim();
-    let ok = (8..=512).contains(&code.len())
-        && code
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
-    ok.then(|| code.to_string())
-}
-
 /// The code from what the user pasted: the whole address Amazon sent them to, or just the code.
 pub fn extract_code(input: &str) -> Option<String> {
     let input = input.trim();
     match query_param(input, CODE_PARAM) {
-        Some(code) => plausible_amazon_code(&code),
-        None if !input.contains(['?', '=', '/']) => plausible_amazon_code(input),
+        Some(code) => plausible_code(&code),
+        None if !input.contains(['?', '=', '/']) => plausible_code(input),
         None => None,
     }
 }

@@ -378,6 +378,10 @@ struct HttpFetch {
 }
 
 impl HttpFetch {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "site icons: https only, few redirects"
+    )]
     fn new() -> Self {
         Self {
             agent: ureq::Agent::config_builder()

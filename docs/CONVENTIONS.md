@@ -224,10 +224,12 @@ Turning on the checks fails `pnpm check` until the existing breaks are fixed. Or
      `questkeep-system`);
    - `--locked` for clippy and tests in CI, and a lockfile check before the Windows build;
    - `zizmor` as a CI job. Actions are pinned to SHAs, checkouts keep no credentials (except the
-     release job that pushes), and the toolchain workflow gets its one secret by name.
+     release job that pushes), and the toolchain workflow gets its one secret by name;
+   - `disallowed-methods` for `ureq::Agent::config_builder` (`clippy.toml`): the shared store
+     helpers moved into `questkeep-store-api` (L30), and the other agents carry an
+     `#[expect(..., reason = ...)]`.
 2. **Next, with the matching fixes:**
-   - `disallowed-methods` for the opener, `raw_arg`, `mpsc::channel`, `Box::leak` and
-     `config_builder`;
+   - `disallowed-methods` for the opener, `raw_arg`, `mpsc::channel` and `Box::leak`;
    - `multiple_unsafe_ops_per_block`;
    - moving the updater signing key out of the build (H3; zizmor does not catch it);
    - the `innerHTML` and `createResource` greps.

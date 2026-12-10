@@ -8,6 +8,7 @@
 //! captured data (owned games, a short-lived token) is kept in memory for a short while so that a
 //! scan right after the sign-in does not open the store page again.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,9 @@ pub fn parse_web_capture(prefix: &str, url: &str) -> Result<Option<WebCapture>, 
 struct StoredAccount {
     #[serde(default)]
     display_name: Option<String>,
+    /// The capture values the store keeps (see [`WebAccount::keeping`]), by stored name.
+    #[serde(flatten)]
+    kept: BTreeMap<String, String>,
 }
 
 #[derive(Default)]
@@ -107,6 +111,10 @@ pub struct WebAccountSpec {
 
 pub struct WebAccount {
     spec: WebAccountSpec,
+    /// Capture values kept with the account: (capture parameter, stored name).
+    keep: &'static [(&'static str, &'static str)],
+    /// Whether a signed-in capture carries what the store needs.
+    check: fn(&WebCapture) -> bool,
     tokens: Arc<dyn TokenStore>,
     web: Option<Arc<dyn WebSession>>,
     clock: Clock,
@@ -139,10 +147,45 @@ impl WebAccount {
     ) -> Self {
         Self {
             spec,
+            keep: &[],
+            check: |_| true,
             tokens,
             web,
             clock,
             state: Mutex::new(State::default()),
+        }
+    }
+
+    /// Keeps these capture values with the account, as (capture parameter, stored name), so
+    /// they are known without opening the store page (Steam's SteamID). An account stored
+    /// without one of them counts as signed out.
+    pub fn keeping(mut self, keep: &'static [(&'static str, &'static str)]) -> Self {
+        self.keep = keep;
+        self
+    }
+
+    /// Only signed-in captures that pass `check` are accepted; others are rejected like a
+    /// capture address of the wrong store.
+    pub fn checking(mut self, check: fn(&WebCapture) -> bool) -> Self {
+        self.check = check;
+        self
+    }
+
+    /// A value kept with the account (see [`Self::keeping`]), by its stored name.
+    pub fn kept(&self, name: &str) -> Option<String> {
+        let mut state = self.lock();
+        self.load(&mut state).ok()?;
+        state.account.as_ref()?.kept.get(name).cloned()
+    }
+
+    /// Reads a capture address of this store and checks a signed-in one.
+    fn parse(&self, url: &str) -> Result<Option<WebCapture>, AuthError> {
+        match parse_web_capture(self.spec.capture_prefix, url)? {
+            Some(capture) if !(self.check)(&capture) => Err(AuthError::Rejected(format!(
+                "{} did not report a signed-in account. Sign in again.",
+                self.spec.name
+            ))),
+            other => Ok(other),
         }
     }
 
@@ -158,7 +201,12 @@ impl WebAccount {
             .tokens
             .load(self.spec.provider)?
             .as_deref()
-            .and_then(|json| serde_json::from_str::<StoredAccount>(json).ok());
+            .and_then(|json| serde_json::from_str::<StoredAccount>(json).ok())
+            .filter(|account| {
+                self.keep
+                    .iter()
+                    .all(|(_, name)| account.kept.get(*name).is_some_and(|v| !v.is_empty()))
+            });
         state.loaded = true;
         Ok(())
     }
@@ -194,10 +242,26 @@ impl WebAccount {
 
     /// Keeps a capture: remembers it and updates the stored display name.
     fn accept(&self, state: &mut State, capture: WebCapture) -> Result<WebCapture, AuthError> {
+        let previous = state.account.as_ref();
+        let mut kept = BTreeMap::new();
+        for (param, name) in self.keep {
+            let value = capture
+                .get(param)
+                .map(str::to_string)
+                .or_else(|| previous.and_then(|a| a.kept.get(*name).cloned()))
+                .ok_or_else(|| {
+                    AuthError::Rejected(format!(
+                        "{} did not report a signed-in account. Sign in again.",
+                        self.spec.name
+                    ))
+                })?;
+            kept.insert((*name).to_string(), value);
+        }
         let account = StoredAccount {
             display_name: capture
                 .display_name()
-                .or_else(|| state.account.as_ref().and_then(|a| a.display_name.clone())),
+                .or_else(|| previous.and_then(|a| a.display_name.clone())),
+            kept,
         };
         self.save(state, account)?;
         state.last = Some((capture.clone(), (self.clock)()));
@@ -213,6 +277,11 @@ impl WebAccount {
         }
         let account = StoredAccount {
             display_name: Some(name.chars().take(64).collect()),
+            kept: state
+                .account
+                .as_ref()
+                .map(|a| a.kept.clone())
+                .unwrap_or_default(),
         };
         if let Err(err) = self.save(&mut state, account) {
             tracing::warn!(provider = self.spec.provider, %err, "could not save the account");
@@ -222,6 +291,15 @@ impl WebAccount {
     /// Opens the store page with the saved session and returns what it reported. A capture taken
     /// at most `max_age_secs` ago is reused. A signed-out session signs the account out.
     pub fn capture(&self, max_age_secs: i64) -> Result<WebCapture, ProviderError> {
+        self.capture_with(|_, taken_at, now| now - taken_at <= max_age_secs)
+    }
+
+    /// Like [`Self::capture`], with the last capture reused while `fresh(capture, taken_at, now)`
+    /// holds (Unix seconds).
+    pub fn capture_with(
+        &self,
+        fresh: impl Fn(&WebCapture, i64, i64) -> bool,
+    ) -> Result<WebCapture, ProviderError> {
         {
             let mut state = self.lock();
             self.load(&mut state)
@@ -233,7 +311,7 @@ impl WebAccount {
                 )));
             }
             if let Some((capture, at)) = &state.last
-                && (self.clock)() - at <= max_age_secs
+                && fresh(capture, *at, (self.clock)())
             {
                 return Ok(capture.clone());
             }
@@ -274,7 +352,8 @@ impl WebAccount {
                 .refresh(self.spec.provider, &self.spec.window)
                 .map_err(ProviderError::Network)?
             {
-                Some(url) => parse_web_capture(self.spec.capture_prefix, &url)
+                Some(url) => self
+                    .parse(&url)
                     .map_err(|e| ProviderError::Parse(e.to_string())),
                 None => Ok(None),
             }
@@ -298,10 +377,7 @@ impl WebAccount {
     fn renewed(&self, outcome: Result<Option<String>, String>) -> bool {
         match outcome {
             Ok(Some(url)) if url.starts_with(self.spec.capture_prefix) => {
-                matches!(
-                    parse_web_capture(self.spec.capture_prefix, &url),
-                    Ok(Some(_))
-                )
+                matches!(self.parse(&url), Ok(Some(_)))
             }
             Ok(Some(_)) => true,
             Ok(None) => false,
@@ -343,7 +419,7 @@ impl AccountAuth for WebAccount {
     fn sign_in_with_code(&self, input: &str) -> Result<(), AuthError> {
         let input = input.trim();
         let capture = if input.starts_with(self.spec.capture_prefix) {
-            parse_web_capture(self.spec.capture_prefix, input)?
+            self.parse(input)?
         } else {
             self.refresh().map_err(|e| match e {
                 ProviderError::Network(m) => AuthError::Network(m),
@@ -599,6 +675,46 @@ mod tests {
         ));
         assert!(!account.is_signed_in());
         assert_eq!(web.refreshes.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn kept_values_are_stored_and_checked() {
+        let web = FakeWeb::new(vec![Ok(Some(format!("{PREFIX}?name=Ann&id=7&t=2")))]);
+        let store = Arc::new(MemoryTokenStore::new());
+        let account = WebAccount::with(SPEC, store.clone(), Some(web), Arc::new(|| 1_000))
+            .keeping(&[("id", "userId")])
+            .checking(|c| c.get("id").is_some());
+        // A capture without the checked value is rejected.
+        assert!(matches!(
+            account.sign_in_with_code(&format!("{PREFIX}?name=Ann")),
+            Err(AuthError::Rejected(_))
+        ));
+        account
+            .sign_in_with_code(&format!("{PREFIX}?name=Ann&id=7&t=1"))
+            .unwrap();
+        assert_eq!(account.kept("userId").as_deref(), Some("7"));
+        let stored = store.load("test").unwrap().unwrap();
+        assert!(stored.contains("\"userId\":\"7\"") && !stored.contains("\"t\""));
+        // Reused until `fresh` says otherwise.
+        let t = |a: &WebAccount, fresh: bool| {
+            a.capture_with(|_, _, _| fresh)
+                .unwrap()
+                .get("t")
+                .map(str::to_string)
+        };
+        assert_eq!(t(&account, true).as_deref(), Some("1"));
+        assert_eq!(t(&account, false).as_deref(), Some("2"));
+        // A stored account from before, as Steam stored it, reads back with its value.
+        let old = Arc::new(MemoryTokenStore::new());
+        old.save("test", r#"{"userId":"9","displayName":"Bo"}"#)
+            .unwrap();
+        let account = WebAccount::new(SPEC, old.clone(), None).keeping(&[("id", "userId")]);
+        assert_eq!(account.kept("userId").as_deref(), Some("9"));
+        assert_eq!(account.status().display_name.as_deref(), Some("Bo"));
+        // Without the kept value the account counts as signed out.
+        old.save("test", r#"{"displayName":"Bo"}"#).unwrap();
+        let account = WebAccount::new(SPEC, old, None).keeping(&[("id", "userId")]);
+        assert!(!account.is_signed_in());
     }
 
     /// A copy with its own data folder: keeps shared sign-ins its own session lost.

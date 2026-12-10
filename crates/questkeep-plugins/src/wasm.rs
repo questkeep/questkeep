@@ -639,6 +639,10 @@ fn check_url(rules: &[HostRule], url: &str) -> std::result::Result<(), String> {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "plugin requests: no redirects, every status passed on"
+)]
 fn http_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(HTTP_TIMEOUT))
