@@ -26,7 +26,7 @@ Guide for humans and coding agents working on Questkeep.
 
 `pnpm check` runs, in order: rustfmt check, clippy (`-D warnings`), `cargo test --workspace`,
 oxfmt check, oxlint (`--deny-warnings`), `tsc --noEmit`, vitest. In CI (`CI` env set) it also
-fails if `ui/src/bindings` differs from what `cargo test` generated. Run it before every commit. It also runs the release-script tests (`node --test scripts/release/*.test.mjs`) and checks the changesets (`pnpm changeset check`: file names and `.changeset/config.json`). The
+fails if `ui/src/bindings` differs from what `cargo test` generated. Run it before every commit. It also runs the release-script tests (`node --test scripts/release/*.test.mjs`), the convention checks (`scripts/check-patterns.mjs`, see `docs/CONVENTIONS.md`) and checks the changesets (`pnpm changeset check`: file names and `.changeset/config.json`). The
 `changeset` command is the `@questkeep/changeset` package (https://github.com/questkeep/changeset),
 shared with the plugin repositories; change the tool there, not here.
 Outside CI it ends with `pnpm clean:stale` (artifacts of uninstalled toolchains and anything no
@@ -219,7 +219,8 @@ the code review in `docs/reviews/`. In short:
 - **Ported logic:** re-implement, never copy C#. Mark files with
   `// Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md`. Reference sources
   (read-only): `E:\other\Playnite`, `E:\other\PlayniteExtensions`.
-- **Schema changes:** append a step to `db/migrations.rs`; never edit a released step.
+- **Schema changes:** append a step to `db/migrations.rs`; never edit a released step. Every
+  foreign key needs an index (a test fails otherwise).
 - **New store:** add a crate under `crates/stores/<id>` that implements `LibraryProvider` from
   `questkeep-store-api` (+ `cover_candidates` if possible; an account with its `LoginWindow`;
   `settings` for options or credentials) and list it in `questkeep_stores::builtin`. No core, shell,

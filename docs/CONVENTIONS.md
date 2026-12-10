@@ -47,8 +47,8 @@ Do not build PowerShell, cmd, NSIS, JavaScript or SQL by `format!` or `replace` 
 - Templates with placeholders are filled in a single pass, so one inserted value can't create
   another placeholder.
 
-**Enforced:** Review. Check: a grep step in `scripts/check.mjs` fails on `.replace("__` in Rust
-and TypeScript sources.
+**Enforced:** Review. Check: `scripts/check-patterns.mjs` fails on `.replace("__` in Rust and
+TypeScript sources.
 
 ## 3. One gate per permission
 
@@ -179,8 +179,8 @@ metadata and plugins go through the existing markdown and DOMPurify path.
 - Every `extern "system"` callback wraps its body in `std::panic::catch_unwind`, because a panic
   there aborts the whole app.
 
-**Enforced:** Check: clippy `undocumented_unsafe_blocks` and `multiple_unsafe_ops_per_block` in
-`[workspace.lints.clippy]`; `disallowed-methods` for the raw calls outside their guard modules.
+**Enforced:** Check: clippy `undocumented_unsafe_blocks` (on) and `multiple_unsafe_ops_per_block`
+(planned) in `[workspace.lints.clippy]`; `disallowed-methods` for the raw calls outside their guard modules.
 
 ## 13. CI and release
 
@@ -193,7 +193,9 @@ metadata and plugins go through the existing markdown and DOMPurify path.
   SHA.
 - Cargo commands in CI use `--locked`.
 
-**Enforced:** Check (CI only): `zizmor` on `.github/workflows/`.
+**Enforced:** Check (CI only): the `zizmor` job in `ci.yml` audits `.github/workflows/`. Local
+run: `cargo install zizmor`, then `zizmor .github/workflows`. To pin an action, resolve its tag
+with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha` and keep the tag as a comment.
 
 ## 14. Shared helpers live in one place
 
@@ -212,15 +214,21 @@ metadata and plugins go through the existing markdown and DOMPurify path.
 
 Turning on the checks fails `pnpm check` until the existing breaks are fixed. Order:
 
-1. **Now (no existing breaks or only a few):**
-   - the foreign-key index test (fix M17 in the same change);
-   - the `.replace("__` grep;
-   - `undocumented_unsafe_blocks` (only `shortcut.rs` breaks it);
-   - `--locked` in CI;
-   - `zizmor`.
-2. **With the matching fixes:**
+1. **On** (with the fixes they needed):
+   - the foreign-key index test in `db/migrations.rs` and `activity/migrations.rs` (migration 26
+     adds the two missing indexes, M17);
+   - `scripts/check-patterns.mjs` with the `.replace("__` rule (`websearch.rs` fills its
+     template in one pass now); new grep rules go into its `rules` list;
+   - clippy `undocumented_unsafe_blocks` (SAFETY comments in `shortcut.rs` and
+     `questkeep-system`);
+   - `--locked` for clippy and tests in CI, and a lockfile check before the Windows build;
+   - `zizmor` as a CI job. Actions are pinned to SHAs, checkouts keep no credentials (except the
+     release job that pushes), and the toolchain workflow gets its one secret by name.
+2. **Next, with the matching fixes:**
    - `disallowed-methods` for the opener, `raw_arg`, `mpsc::channel`, `Box::leak` and
      `config_builder`;
+   - `multiple_unsafe_ops_per_block`;
+   - moving the updater signing key out of the build (H3; zizmor does not catch it);
    - the `innerHTML` and `createResource` greps.
 
    Each lands together with the fix for its review findings, so `main` stays green.
