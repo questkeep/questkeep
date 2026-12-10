@@ -35,13 +35,14 @@ jobs:
           echo "::error::Real releases can only run from main (this run is on ${GITHUB_REF}). Use dry_run on other branches."
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
 
       # Node and pnpm for the changeset command (@questkeep/changeset, a root dev dependency).
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: node pnpm
 
@@ -74,7 +75,7 @@ jobs:
 
       - name: Upload release metadata
         if: steps.plan.outputs.has_release == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-meta
           path: ${{ runner.temp }}/release-meta/*
@@ -123,11 +124,13 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Windows runners are slow mostly on disk I/O: the checkout is copied onto a Dev Drive (ReFS)
       # and the build runs there (DEV_DRIVE_WORKSPACE; unset on Linux, which builds in place).
-      - uses: samypr100/setup-dev-drive@v4
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         if: runner.os == 'Windows'
         with:
           drive-size: 15GB
@@ -143,12 +146,12 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev build-essential file patchelf libfuse2 `
             libdbus-1-dev pkg-config
 
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           working_directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
 
       # Shared with CI's release builds on main, so a release starts from a warm cache.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-${{ matrix.name }}
           workspaces: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
@@ -208,7 +211,7 @@ jobs:
           Copy-Item -Recurse "$env:DEV_DRIVE_WORKSPACE/target/release/bundle" target/release/
 
       - name: Upload bundles
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundles-${{ matrix.name }}
           path: ${{ matrix.artifact_paths }}
@@ -226,14 +229,16 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7
+      # Keeps the checkout's credentials: this job pushes the release commit and tag. It uploads
+      # no artifact of the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
           ref: main
           fetch-depth: 0
           fetch-tags: true
 
       # Node and pnpm for the changeset command and latest-json.mjs.
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           install_args: node pnpm
 
@@ -241,7 +246,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter questkeep-workspace
 
       - name: Download release metadata and bundles
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/artifacts
 

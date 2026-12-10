@@ -23,11 +23,13 @@ jobs:
     name: Windows (gates)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Windows runners are slow mostly on disk I/O: the checkout is copied onto a Dev Drive (ReFS)
       # and everything runs there.
-      - uses: samypr100/setup-dev-drive@v4
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         with:
           drive-size: 25GB
           workspace-copy: true
@@ -35,11 +37,11 @@ jobs:
 
       # Node, pnpm and Rust (with clippy, rustfmt and wasm32-wasip2) come from mise.toml. The
       # Dev Drive copy has its own mise.toml, so mise runs there.
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           working_directory: ${{ env.DEV_DRIVE_WORKSPACE }}
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ${{ env.DEV_DRIVE_WORKSPACE }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -52,6 +54,12 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: node --test scripts/release/*.test.mjs
 
+      - name: Conventions
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: |
+          node --test scripts/check-patterns.test.mjs
+          node scripts/check-patterns.mjs
+
       - name: Changesets
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: pnpm changeset check
@@ -62,11 +70,11 @@ jobs:
 
       - name: clippy
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: cargo test
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Generated TS bindings are up to date
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
@@ -92,22 +100,24 @@ jobs:
     name: Windows (build)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Windows runners are slow mostly on disk I/O: the checkout is copied onto a Dev Drive (ReFS)
       # and everything runs there.
-      - uses: samypr100/setup-dev-drive@v4
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         with:
           drive-size: 15GB
           workspace-copy: true
           trusted-dev-drive: true
 
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           working_directory: ${{ env.DEV_DRIVE_WORKSPACE }}
 
       # Shared with the release workflow's Windows build, so releases start from a warm cache.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-windows
           workspaces: ${{ env.DEV_DRIVE_WORKSPACE }}
@@ -117,12 +127,17 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: pnpm install --frozen-lockfile
 
+      # Fails when Cargo.lock is out of date instead of updating it during the build.
+      - name: Cargo.lock is current
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: cargo metadata --locked --format-version 1 > $null
+
       - name: Build app
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: pnpm tauri build
 
       - name: Upload build output
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: questkeep-windows
           path: |
@@ -136,7 +151,9 @@ jobs:
     name: Linux (gates + build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Tauri system dependencies
         run: |
@@ -146,9 +163,9 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev build-essential file \
             libdbus-1-dev pkg-config
 
-      - uses: jdx/mise-action@v5
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -158,14 +175,19 @@ jobs:
       - name: Release scripts
         run: node --test scripts/release/*.test.mjs
 
+      - name: Conventions
+        run: |
+          node --test scripts/check-patterns.test.mjs
+          node scripts/check-patterns.mjs
+
       - name: Changesets
         run: pnpm changeset check
 
       - name: clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: TypeScript gates
         run: |
@@ -179,13 +201,31 @@ jobs:
       - name: Build app (debug, no bundle)
         run: pnpm tauri build --debug --no-bundle
 
+  # Security audit of the workflows (docs/CONVENTIONS.md, rule 13): unpinned actions, secrets
+  # passed too widely, template injection, credentials left in checkouts.
+  zizmor:
+    name: Workflow audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          # Fails the job on a finding instead of uploading SARIF (needs no security-events
+          # permission).
+          advanced-security: false
+
   changeset:
     name: Changeset reminder
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # Informational only: never fails the build.

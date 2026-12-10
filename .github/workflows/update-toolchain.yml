@@ -14,7 +14,10 @@ permissions:
 
 jobs:
   upgrade:
-    uses: questkeep/workflows/.github/workflows/update-toolchain.yml@main
-    secrets: inherit
+    uses: questkeep/workflows/.github/workflows/update-toolchain.yml@1977163fde43ee961ef15135aa93d667fe8ffa4e # main, 2026-12
+    # Only the secret it uses (not `inherit`); the pin is a commit of questkeep/workflows,
+    # bumped by hand when that workflow changes.
+    secrets:
+      TOOLCHAIN_UPDATE_APP_PRIVATE_KEY: ${{ secrets.TOOLCHAIN_UPDATE_APP_PRIVATE_KEY }}
     with:
       tools: '{"node": "lts", "pnpm": "latest", "rust": "stable"}'
