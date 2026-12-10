@@ -199,6 +199,19 @@ ui/src/
 
 ## Conventions
 
+**Read `docs/CONVENTIONS.md` before writing code.** It has the rules for security, memory and
+speed (outside data, plugin permissions, budgets, DB access, `innerHTML`, `unsafe`, CI), drawn from
+the code review in `docs/reviews/`. In short:
+
+- Outside data reaches system handlers (URIs, paths, command lines) only through one checked
+  helper, and is never spliced into code (PowerShell, cmd, JS, SQL).
+- Retry or fall back only on the error kind you mean, never on any error.
+- Read only the games you need (ids, a slim list type, `countGames`), never the whole library per
+  change.
+- No network calls, file copies or plugin calls while holding the DB connection, a mutex or a
+  `record_*` turn.
+- More than one write per user action runs in one transaction.
+
 - **Commits:** Conventional Commits (`feat(core): ...`, `fix(ui): ...`, `docs: ...`), small,
   straight to `main` while bootstrapping. Keep `main` green.
 - **Rust:** no `unwrap()`/`expect()` outside tests (clippy enforces it); errors are `CoreError`
