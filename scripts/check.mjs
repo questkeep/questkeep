@@ -18,6 +18,12 @@ const steps = [
       ]
     : []),
   ["release scripts", "node", ["--test", "scripts/release/*.test.mjs"], root],
+  [
+    "conventions",
+    "node",
+    ["--test", "scripts/check-patterns.test.mjs", "&&", "node", "scripts/check-patterns.mjs"],
+    root,
+  ],
   ["changesets", "pnpm", ["changeset", "check"], root],
   ["rustfmt", "cargo", ["fmt", "--all", "--check"], root],
   ["clippy", "cargo", ["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], root],

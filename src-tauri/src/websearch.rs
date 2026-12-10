@@ -135,7 +135,25 @@ fn init_script(query: &str, size: WebImageSize, transparent: bool) -> String {
     let q = serde_json::to_string(query).unwrap_or_else(|_| "\"\"".into());
     let f =
         serde_json::to_string(&i_js_filter(size, transparent)).unwrap_or_else(|_| "\"\"".into());
-    SCRIPT.replace("__QUERY__", &q).replace("__FILTER__", &f)
+    fill(SCRIPT, &[("__QUERY__", &q), ("__FILTER__", &f)])
+}
+
+/// Puts the values in for their placeholders in one pass over `template`: an inserted value is
+/// never searched again, so a game named `__FILTER__` stays a name (docs/CONVENTIONS.md, rule 2).
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some((at, key, value)) = values
+        .iter()
+        .filter_map(|&(key, value)| rest.find(key).map(|at| (at, key, value)))
+        .min_by_key(|&(at, _, _)| at)
+    {
+        out.push_str(&rest[..at]);
+        out.push_str(value);
+        rest = &rest[at + key.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Runs on every page of the window; only the top-level duckduckgo.com page acts, once.
@@ -374,5 +392,11 @@ mod tests {
         let s = init_script("a\"b", WebImageSize::Any, false);
         assert!(s.contains("a\\\"b"));
         assert!(!s.contains("__QUERY__") && !s.contains("__FILTER__"));
+    }
+
+    #[test]
+    fn a_placeholder_in_the_query_stays_text() {
+        let s = init_script("__FILTER__", WebImageSize::Any, true);
+        assert!(s.contains(r#"var QUERY = "__FILTER__", FILTER = ",,,,type:transparent,";"#));
     }
 }
