@@ -45,6 +45,11 @@ carefully (see "Checked and sound" at the end). The weak spots form three cluste
 ## High
 
 ### H1 ✔ Plugin folder defaults and `read` mounts skip the data-folder check
+
+> **Affects plugins:** see [Fixes that affect plugins](#fixes-that-affect-plugins).
+
+> **Decision (2026-12-10):** one mount check when the plugin loads, for read mounts, chosen folders and folder defaults. A mount that is, contains or lies in the data folder, `plugins/` or `plugin-compiled/` is skipped, logged and shown in the plugin's details. The `filesystem: read` drive mounts stay allowed. In addition, compiled `.cwasm` files load only when their hash matches the one recorded when Questkeep compiled them; otherwise they are compiled again.
+
 **security · `crates/questkeep-plugins/src/manager.rs:1121-1137` (mounts), `:780` (`check_folder`)**
 
 `check_folder` refuses Questkeep's own data folder, but it runs only on folders the user picks
@@ -67,6 +72,11 @@ carefully (see "Checked and sound" at the end). The weak spots form three cluste
   `plugin-compiled/`. Write mounts must never overlap any of them.
 
 ### H2 ✔ Image URLs from plugins are fetched without the plugin's host rules
+
+> **Affects plugins:** see [Fixes that affect plugins](#fixes-that-affect-plugins).
+
+> **Decision (2026-12-10):** image URLs from plugins (candidates, and image fields in plugin metadata) must be on a host in `permissions.http`. Release order: first the CurseForge, Modrinth and RecompLauncher plugins with their CDN hosts added, then the check in the next app release.
+
 **security · `crates/questkeep-plugins/src/wasm.rs:1044`, `crates/questkeep-core/src/images/fetcher.rs:412, 1118, 1157`**
 
 `WasmProvider::images` passes `ImageCandidate::Url` through unchanged. The fetcher downloads it
@@ -82,6 +92,9 @@ on the shared agent, with redirects followed and no host check.
   in plugin metadata, or proxy them.
 
 ### H3 ✔ The updater signing key is visible to every build step in the release job
+
+> **Decision (2026-12-10):** build without the key. A separate signing job downloads the bundles and runs only `tauri signer sign`, with the secrets on that step alone, from a GitHub Environment `release` that only `main` can use (this also fixes M6). Tested with a dry run on GitHub.
+
 **security / supply chain · `.github/workflows/release.yml:118-120`**
 
 `TAURI_SIGNING_PRIVATE_KEY` and its password are job-level `env`. Every step can read them:
@@ -95,6 +108,9 @@ tag-pinned third-party actions, `pnpm install`, and every `build.rs` and proc-ma
   with the secret in that step's env. Keep the secrets in a GitHub Environment limited to `main`.
 
 ### H4 ✔ Activity snapshots read the whole library for every change
+
+> **Decision (2026-12-10):** scope the snapshots. `attach_copies` and `snapshot_extras` take the target entry ids, and the auto-category worker returns before recording when no auto category exists. The activity log stays the same. Measured before and after on the demo library.
+
 **performance / RAM · `crates/questkeep-core/src/activity/recorder.rs:39-147`, `db/games.rs:496-567`**
 
 Each recorded change takes a "before" and an "after" snapshot:
@@ -116,6 +132,9 @@ auto-category worker that every `GamesChanged` wakes.
   (M18).
 
 ### H5 ✔ Lists carry full `Game` objects, and every `gamesChanged` reloads the whole view
+
+> **Decision (2026-12-10):** two steps, each measured on the demo library. (1) The UI updates only the changed ids and reloads the view for large batches or changes that can move games in or out of it; covers reload only on an image change the core reports. (2) A slim `GameListItem` for the grid and list; the full `Game` only for the details panel and the edit dialog. `qk --json` and MCP are unchanged.
+
 **performance / RAM · `crates/questkeep-core/src/library.rs:599-606`, `db/games.rs:21-31, 402-477`, `ui/src/lib/store.ts:1207-1211, 1349-1352, 506-522`**
 
 - Core: `list_games` returns the complete `Game` for every row: description, notes, all metadata
@@ -140,6 +159,9 @@ auto-category worker that every `GamesChanged` wakes.
   - check image files lazily.
 
 ### H6 Script placeholders are passed to `cmd` without quoting
+
+> **Decision (2026-12-10):** split the arguments template into arguments first (Windows rules), fill the placeholders inside each argument, and pass each with `Command::arg`. `.bat`/`.cmd` files are started directly so Rust's batch escaping applies, and it refuses what it cannot pass safely. One placeholder no longer becomes several arguments; the script editor says so.
+
 **security · `crates/questkeep-core/src/scripts/mod.rs:942-971`, `scripts/runtimes.rs:179-181`, `scripts/variables.rs:221`**
 
 ✔ `variables::expand` substitutes `{Placeholders}` into the argument string as-is, then
@@ -163,6 +185,8 @@ stores, IGDB and plugins; Steam tags are made by the community.
 ### Execution and opening of untrusted data
 
 **M1 ✔ `open_uri` hands any string to `rundll32 url.dll,FileProtocolHandler`**
+
+> **Affects plugins:** see [Fixes that affect plugins](#fixes-that-affect-plugins).
 `crates/questkeep-core/src/platform/mod.rs:48-71`
 - That handler also opens plain paths, UNC paths, `file:`, `search-ms:` and `ms-settings:`.
   Add game checks for https first (`library.rs:2712`), but the launcher (`launcher/mod.rs:523`),
@@ -192,6 +216,8 @@ stores, IGDB and plugins; Steam tags are made by the community.
   first start of an entry added by the command line.
 
 **M3 Plugin SVG icons go into `innerHTML` after a denylist filter**
+
+> **Affects plugins:** see [Fixes that affect plugins](#fixes-that-affect-plugins).
 `crates/questkeep-plugins/src/wasm.rs:658` (`sanitize_icon`), `ui/src/components/SourceIcon.tsx:16`
 - ✔ The filter blocks `<script`, `on*=`, `javascript:` and `<foreignObject` only. It lets through:
   - `<style>`, which restyles the whole app, for example to hide the permission list of a later
@@ -498,6 +524,84 @@ Low, L20.)*
   (`ipc/transport/unix.rs:25-52`).
 
 ---
+
+## Fixes that affect plugins
+
+*Added 2026-12-10.* Checked against the plugins cloned next to this repository: BSManager,
+CurseForge, Modrinth, Prism Launcher, RecompLauncher, Up next and the plugin template. All five
+store plugins declare `filesystem: read` and `registry: read`. Only Modrinth declares an http host
+(`api.modrinth.com`). No plugin uses write folders, secrets or a sign-in.
+
+### Breaks as planned: H2
+
+CurseForge, Modrinth and RecompLauncher return image URLs on hosts they do not declare:
+
+| Plugin | Image host | Declared hosts | Where |
+|---|---|---|---|
+| CurseForge | `media.forgecdn.net` | none | `src/instances.rs:302, 371`, `src/lib.rs:131` |
+| Modrinth | `cdn.modrinth.com` and gallery URLs | `api.modrinth.com` | `src/lib.rs:189, 362` |
+| RecompLauncher | `recompstore.com` (from the launcher's catalog file) | none | `src/recomp.rs:462, 476, 491` |
+
+- Modrinth's AGENTS.md says outright that Questkeep fetches those image URLs itself.
+- With the host check, these plugins keep their local files but lose the artwork from those
+  hosts.
+- H2 is still the plugin finding that matters most. All five store plugins can read the data
+  folder by design, and image URLs are the one way that data can leave the PC around the
+  declared hosts.
+
+**Release order:**
+
+1. Add the image hosts to each plugin's `permissions.http`, or to a new `images` list that the
+   install dialog shows separately, and release the plugins.
+2. Then turn on the check in the app.
+
+A new host keeps a plugin update out of "Update all", so each user approves it once.
+RecompLauncher's catalog may name hosts other than `recompstore.com`; the tests only show that
+one. Check a real catalog file before choosing its list.
+
+### Break only if fixed the obvious way
+
+**M1:**
+- CurseForge (`curseforge://launch-game?…`), Modrinth (`modrinth://launch/instance/…`) and
+  RecompLauncher (`recomplauncher://game/…`) start games through their own URI schemes.
+- An allowlist of the built-in stores' schemes would stop all three from launching.
+- Instead, refuse the dangerous kinds: `file:`, `search-ms:`, `ms-*` handlers other than the
+  needed settings pages, UNC paths, and strings without a scheme. Or let plugins declare their
+  schemes in the manifest (`permissions.launcher.uriSchemes`) and list them at install.
+
+**M3:**
+- All plugin store icons, like the built-in ones, use `currentColor` to follow the theme. An
+  `<img src="data:…">` cannot inherit it, so the icons would turn black on dark themes.
+- Sanitize with DOMPurify's SVG profile instead, and forbid `<style>`, `<image>` and
+  `<foreignObject>`. None of the current plugin icons use them.
+
+**H1:**
+- No plugin has a write folder or a read mount into the data folder. The template's default
+  `~/Games` passes the check.
+- The `filesystem: read` drive mounts contain the data folder (accepted in DECISIONS "Plugin
+  trust"). If the new mount check also covered them, all five store plugins would stop loading.
+  Apply it to `read`, `folders` and folder defaults only.
+
+### Need testing, expected to keep working
+
+- **M11:** limits on memories, tables and table elements must be generous. Load the five
+  `provider.wasm` builds before choosing the numbers.
+- **M9 / M10:** Modrinth runs its current-schema query first and falls back to the old schema
+  when that query fails (`src/lib.rs:126-132`).
+  - Today each failure copies the whole Modrinth database first. Copying only on a locked
+    database makes that faster and changes nothing else.
+  - The queries are small, so the time and byte limits leave them alone.
+- **L19:** all five store plugins keep in-memory caches (`RefCell` app paths, Modrinth's fetched
+  projects). Unloading idle instances means detecting again and refetching. That costs more work
+  and more Modrinth API calls, but breaks nothing.
+
+### No effect
+
+- **M13:** no plugin keeps secrets or write folders, so only the new warning changes.
+- **M14:** no writable mounts.
+- **M15:** no `url()` in plugin themes or styles.
+- **L7:** Up next calls only `list_providers`, `launch_game`, `install_game`,
+  `completion_settings` and `set_completion_status`, and no fix restricts those.
 
 ## Recurring patterns → candidate conventions
 
