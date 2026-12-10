@@ -620,21 +620,30 @@ Low, L20.)*
 ## Info
 - **I1** Plugin JavaScript has full `invoke()` and the app's rights (by design, warned in the UI).
   CSP and HTML sanitizing are therefore the real boundary for everything in the main webview.
+  - **Decision (2026-12-10):** keep by design. The L7 and M15 hardening limit what a bad extension can send out or hide. Revisit if third-party extensions grow.
 - **I2** Start links run installed entries without asking (by design: the browser asks first, and
   a UUID is needed).
+  - **Decision (2026-12-10):** keep by design.
 - **I3** Signing out never revokes tokens or the Amazon device registration at the store.
+  - **Decision (2026-12-10):** best-effort revoke on sign-out: call the store's revoke or deregister endpoint where one exists (Amazon device deregistration, OAuth revocation), log failures, and forget locally either way.
 - **I4** `AccountSession::refresh_locked` holds the session mutex during a network call of up to
   30 s (intentional; `status()` waits meanwhile).
+  - **Decision (2026-12-10):** `status()` reads a small snapshot kept outside the lock, so the UI never waits on a refresh. Refreshes stay serialized.
 - **I5** The release profile keeps no PDB, so crash dumps can't be symbolized. Consider shipping
   the PDB as a release artifact.
+  - **Decision (2026-12-10):** release builds write PDBs (the exe stays stripped). The release workflow attaches `questkeep.pdb` and `qk.pdb` to the GitHub release, not to the installers.
 - **I6** The installers have no Authenticode signature, so SmartScreen warns on install.
+  - **Decision (2026-12-10):** stay unsigned. The README explains the SmartScreen warning.
 - **I7** Duplicate dependency versions (3× `zbus` on Linux, 5× `windows-sys`), mostly forced by
   upstream crates.
+  - **Decision (2026-12-10):** accept. Almost all duplicates are transitive (`windows-sys` 0.61 from about 25 crates, 0.60 from `keyring`); our own crates follow Dependabot.
 - **I8** User theme CSS can leave its scope with escaped braces (`userThemes.ts:196`; harmless,
   since only the active theme is in the page). `plugin_id("user--x")` gives an invalid id
   (`user_themes.rs:162`).
+  - **Decision (2026-12-10):** fix both: theme exports always get a valid plugin id (trim dashes, fall back to `theme`), and the brace check skips CSS escapes and comments.
 - **I9** The Unix socket claim has small races between two starts
   (`ipc/transport/unix.rs:25-52`).
+  - **Decision (2026-12-10):** fix: claim the socket under a lock file, and delete it on quit only while it is still ours (same inode).
 
 ---
 
