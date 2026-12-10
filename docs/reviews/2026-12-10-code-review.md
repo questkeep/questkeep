@@ -33,14 +33,177 @@ Overall the code is in good shape. Token handling, the pipe ACL, the `qkplugin:`
 extraction, virtualization in the UI, listener cleanup and redaction in logs are all done
 carefully (see "Checked and sound" at the end). The weak spots form three clusters:
 
-1. **Plugin permission checks run at only one entry point** (H1, H2, M10–M15): a check exists, but
+1. **Plugin permission checks run at only one entry point** (H1, H2, M9–M15): a check exists, but
    some paths around it skip it.
-2. **Data from outside is opened or executed without a single checked gate** (H3, M1, M2, M3, L1):
+2. **Data from outside is opened or executed without a single checked gate** (H6, M1, M2, M3, L1):
    URIs, paths, script placeholders and SVG markup each reach a system handler or the DOM through
    several unrelated routes.
 3. **Whole-library work for single-game changes** (H4, H5, M16–M23): snapshots, list refreshes and
    lookups that read everything when one row changed. This is the main RAM and CPU cost on large
    libraries.
+
+## Fix plan
+
+The decided fixes, grouped into packages that touch separate files. Each package's findings
+carry their decision below. Status: **open**, **in progress** (session or branch), or **done**
+(commits). Update the status line when a package starts or lands.
+
+**Every package is done when:**
+- each of its findings is fixed as decided, with tests for the new behaviour;
+- the matching convention checks from rollout group 2 are on (`docs/CONVENTIONS.md`);
+- users get a changeset for what they notice (`.changeset/README.md`);
+- the wiki is updated where it describes the change;
+- UI changes are checked in the hidden app with screenshots, and mockups were shown before
+  building visible UI changes;
+- `pnpm check` passes.
+
+### Order
+
+```
+0a 0b 0c 0d  (refactoring, first)     A  B  (independent, any time)
+   │     │                                  │
+   ├─ C  F  H                               └─ plugin releases ──┐
+   ├─ D ── E                                                     │
+   └─ G                          app release with C + F ◄────────┘
+```
+
+- **0 before C–H:** the split moves the code the fixes change.
+- **B's plugin releases before the app release that enforces H2 and M1:** older apps ignore the new
+  manifest fields, so plugins ship first.
+- **D before E:** H5's slim list type builds on D's DB changes.
+
+### 0. Refactoring pass (L30)
+
+Moves only, no behaviour change. The four parts touch different files.
+
+| Part | What | Files | Status |
+|---|---|---|---|
+| 0a | Store helpers into `questkeep-store-api`: URL encoding, HTTP agent, code checks, `SteamAccount` on `WebAccount`, one protobuf reader. `disallowed-methods` for `ureq::Agent::config_builder` outside store-api. | `crates/questkeep-store-api`, `crates/stores/*` | open |
+| 0b | One drag-to-reorder helper in `ui/src/lib`, with pointer capture and `pointercancel`. | `settings/AccountsSection`, `CategoriesSection`, `CompletionSection`, `SidebarEditor` | open |
+| 0c | Split `library.rs` (sync, sessions, images, categories, ...) and `images/fetcher.rs` by area. | `crates/questkeep-core/src/library*`, `images/` | open |
+| 0d | Split `store.ts` (views, selection, events, history), `EditGameDialog.tsx` and `DetailsPanel.tsx` by section. | `ui/src/lib/store.ts`, those two components | open |
+
+### A. Release workflow
+
+**Findings:** H3 (+M6), M8, I5, I6 (README note on the SmartScreen warning).
+**Files:** `.github/workflows/release.yml`, `docs/RELEASING.md`, `Cargo.toml` (release profile),
+`README.md`.
+**Depends on:** nothing.
+**Done:**
+- the build runs without the key; a separate signing job holds the secrets, from the `release`
+  Environment (main only);
+- `GH_TOKEN` is set on the `gh` steps only;
+- PDBs are attached to the release;
+- the README explains the SmartScreen warning;
+- a dry run on GitHub passes (dispatched only with the user's OK).
+
+**Status:** open.
+
+### B. Plugin repositories
+
+**Findings:** H2 (plugin side), M1 (plugin side).
+**Repos:** `questkeep-plugin-curseforge`, `-modrinth`, `-recomplauncher`.
+**Depends on:** nothing.
+**Done:**
+- `permissions.http` lists the image hosts (`media.forgecdn.net`, `cdn.modrinth.com`,
+  `recompstore.com`; check RecompLauncher's real catalog for others);
+- `permissions.launcher.uriSchemes` lists `curseforge`, `modrinth`, `recomplauncher`;
+- each plugin is released through its own release process.
+
+**Status:** open.
+
+### C. Plugin sandbox
+
+**Findings:** H1, H2 (app side), M3, M9, M11, M12, M13, M14, L18, L19, L23, I8.
+**Files:** `crates/questkeep-plugins`, `crates/questkeep-store-api/src/sqlite.rs` (M9 only),
+`ui/src/components/SourceIcon.tsx` + new `SafeSvg`, `ui/src/lib/extensions`,
+`ui/src/lib/pluginThemes.ts`, `userThemes.ts`, `core/src/user_themes.rs`, install dialog.
+**Depends on:** 0. Enforcing H2 ships after B's releases.
+**Done:**
+- the decisions are in place;
+- all five store plugins load and scan in the hidden app;
+- mockups were shown for the M12 and M13 dialog texts.
+
+**Status:** open.
+
+### D. Core speed and data safety
+
+**Findings:** H4, M16, M18, M19, M20, M21, M22, M23, L14, L15, L16, L17, L25.
+**Files:** `crates/questkeep-core` (`activity/`, `db/`, `launcher/`, `library/`,
+`auto_categories.rs`, `backup.rs`, `settings.rs`, `live.rs`).
+**Depends on:** 0c.
+**Done:**
+- the decisions are in place;
+- snapshot and list timings on the demo library are recorded before and after in the commit
+  messages;
+- the M20 plan is checked with `EXPLAIN QUERY PLAN`.
+
+**Status:** open.
+
+### E. UI speed
+
+**Findings:** H5 (step 1, then step 2), M25, M26, M27, L9, L20, L21, L22.
+**Files:** `ui/src/lib/store*`, `components/` (grid, list, details, dialogs, pickers),
+`lib/scriptRun.ts`, `TrailerCard.tsx`, the core list type and the `list_games` command for H5 step 2, `GameQuery`
+for L21 (also `qk`, MCP and the wiki).
+**Depends on:** 0d; H5 step 2 also on D.
+**Done:**
+- the decisions are in place;
+- IPC payload sizes and refresh counts while covers download are measured on the demo library;
+- a mockup was shown for M27's error view.
+
+**Status:** open.
+
+### F. Entry points
+
+**Findings:** H6, M1 (app side), M2, M4, M15, L1, L2, L7, L8, L11, L12, L13, L28, I9.
+**Files:** `core/src/scripts/`, `core/src/platform/`, `core/src/manual.rs`,
+`stores/battlenet` + `stores/gog` (M1 URIs), `crates/questkeep-ipc`, `crates/questkeep-cli/src/mcp`,
+`src-tauri/src` (commands, `cli_server.rs`, `updates.rs`), `tauri.conf.json` (CSP),
+`src-tauri/windows/hooks.nsh`, the install and permission dialogs (M15).
+**Depends on:** 0. Enforcing M1 ships after B's releases.
+**Done:**
+- the decisions are in place;
+- the opener and `raw_arg` `disallowed-methods` are on;
+- wiki updated (Scripts, Command-Line-qk, Plugin Manifest Reference, the extension API without
+  remote fetch);
+- a mockup was shown for H6's script editor note.
+
+**Status:** open.
+
+### G. Stores
+
+**Findings:** M10, L3, L4, L5, L6, L10, L24, L29 (Epic batch), I3, I4.
+**Files:** `crates/questkeep-store-api` (`sqlite.rs` read path, `auth/`), `crates/stores/*`.
+**Depends on:** 0a. M10 and C's M9 both touch `sqlite.rs`, so they are done one after the other.
+**Done:**
+- the decisions are in place;
+- M10's copy logging is visible in a scan of GOG and Lutris where available;
+- a fuzz test exists for VDF.
+
+**Status:** open.
+
+### H. Native code and imaging
+
+**Findings:** M24, L26, L27, L29 (sweep, `split_path`, `store_compiled`).
+**Files:** `crates/questkeep-imaging`, `crates/questkeep-tray-popup`, `scripts/sweep.mjs`,
+`AGENTS.md`, `crates/questkeep-plugins` (`plugin_files.rs`, compiled cache; done one after the
+other with C).
+**Depends on:** 0 (light).
+**Done:**
+- the decisions are in place;
+- the `multiple_unsafe_ops_per_block` and raw-call `disallowed-methods` lints are on;
+- the tray popup is checked in the visible test instance.
+
+**Status:** open.
+
+### Already done
+
+- M5, M7: `95b6c99`.
+- M17: `39b1c51`.
+- Parts of L27 (SAFETY comments, `c8d2303`) and L29 (`--locked` `95b6c99`, search template
+  `19b0abe`).
+- The zizmor settings: `b733323`.
 
 ---
 
