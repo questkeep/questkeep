@@ -497,78 +497,106 @@ Low, L20.)*
   which also runs `.exe`, `.bat` and `.lnk`. `commands.rs:880-920`, `cli_server.rs:289-298`,
   `core/manual.rs:50`. Fix: open the install folder only if `is_dir()`; for manuals, allow only
   document extensions.
+  - **Decision (2026-12-10):** as proposed: the install folder opens only when it is a folder; manuals open only as document types (pdf, txt, html, md, images), anything else is shown in the file manager.
 - **L2** The elevated MSI update can be swapped in `%TEMP%` during the 60 s before it runs.
   `src-tauri/src/updates.rs:337-359, 428-431`. Fix: write the SHA-256 into the script and check
   it with `Get-FileHash` before `Start-Process`.
+  - **Decision (2026-12-10):** as proposed: the update script checks the installer's SHA-256 before starting it.
 - **L3** Heroic and Epic pass app names from `installed.json` unquoted into Legendary arguments
   (`launch {app_name}`). `stores/heroic/src/lib.rs:148-151`, `stores/epic/src/lib.rs:844-845`.
   Fix: validate against `[A-Za-z0-9_-]`.
+  - **Decision (2026-12-10):** as proposed: app names must match `[A-Za-z0-9_-]`; others are skipped with a log line.
 - **L4** The VDF parser recurses with no depth limit, so a crafted `localconfig.vdf` overflows the
   stack. `stores/steam/src/vdf.rs:223-251`. Fix: `MAX_DEPTH`, as `meta/blob.rs` does.
+  - **Decision (2026-12-10):** as proposed: depth limit 64 and a fuzz test.
 - **L5** The Amazon login capture prefix `https://www.amazon.com` has no trailing `/`, so it also
   matches `amazon.com.evil.example` (PKCE limits the impact). `stores/amazon/src/account.rs:43,
   63-69`. Fix: compare the parsed host.
+  - **Decision (2026-12-10):** as proposed: compare the parsed host.
 - **L6** Amazon gets the raw `MachineGuid` as `device_serial` (privacy).
   `stores/amazon/src/account.rs:272-290`. Fix: send a salted hash.
+  - **Decision (2026-12-10):** send `SHA-256("questkeep-amazon" + MachineGuid)`, cut to 32 hex characters. Users already signed in are unaffected; the next sign-in registers a new device entry at Amazon.
 - **L7** `read_script_file` reads any path, and with `connect-src https:` any script in the main
   webview can send it anywhere. `commands.rs:2093`. Fix: accept only the path the dialog returned,
   and narrow `connect-src`.
+  - **Decision (2026-12-10):** both. `read_script_file` reads only a path the file dialog just returned, and `connect-src` drops `https:` (as DECISIONS says: connections stay local). Extensions that need a web API go through a plugin store with declared hosts; the plugin API docs and wiki say so.
 - **L8** Processes are ended by PID, which can be reused. `core/platform/close.rs:43-62`. Fix:
   terminate through the `ProcessRef` handle.
+  - **Decision (2026-12-10):** as proposed: end processes through the `ProcessRef` handle.
 - **L9** The YouTube iframe has no `sandbox` attribute. `TrailerCard.tsx:133`.
+  - **Decision (2026-12-10):** as proposed: `sandbox` and `referrerpolicy` on the trailer iframe.
 - **L10** Store image URLs are accepted over plain `http://` (GOG, Epic, Steam, Amazon), while
   Battle.net and Meta require https.
+  - **Decision (2026-12-10):** as proposed: upgrade `http://` store image URLs to https or drop them, through one store-api helper.
 
 ### Resources / performance
 - **L11** A stalled `qk watch` client: every event is still cloned into its unbounded channel.
   `cli_server.rs:74-92, 180-198`. Fix: `sync_channel` plus `try_send`.
+  - **Decision (2026-12-10):** as proposed: a queue of 1,000 events per watch client; a client that stops reading is dropped.
 - **L12** The pipe server accepts 256 MiB request lines, has no connection cap, and gives no
   timeout before `hello`. `ipc/transport/mod.rs:23`, `cli_server.rs:53, 103`.
+  - **Decision (2026-12-10):** as proposed: 4 MiB requests (256 MiB responses), 32 connections, a 10 s timeout until hello.
 - **L13** Each Add game option click starts its own 10-minute polling thread.
   `commands.rs:451-464`.
+  - **Decision (2026-12-10):** as proposed: one watcher per store; another click extends it.
 - **L14** The tracker writes a heartbeat every 2 s (the watcher every 30 s).
   `launcher/mod.rs:724`.
+  - **Decision (2026-12-10):** as proposed: a heartbeat every 30 s. A crash loses up to 30 s of the session's playtime.
 - **L15** `settings()` re-reads and parses `settings.json` at 41 call sites, and the
   read-modify-write pairs can lose updates. `settings.rs:587-643`. Fix: a cached `RwLock` and
   updates through a closure.
+  - **Decision (2026-12-10):** as proposed: settings cached behind a lock, changes through one `update` call. Hand edits of `settings.json` while the app runs have no effect (documented).
 - **L16** `scan_categories` runs inside `record_all`, so a plugin's HTTP blocks user edits.
   `library.rs:1849, 1903`.
+  - **Decision (2026-12-10):** as proposed: fetch the categories before the recording turn.
 - **L17** Small items:
   - `tx.execute` inside loops in `upsert_imported`; use `prepare_cached`;
   - dynamic SQL evicts the 16-slot statement cache;
   - one `GameRemoved` event per id;
   - `Launcher.active` is never pruned;
   - the achievements cache is never cleaned up.
+  - **Decision (2026-12-10):** as proposed: `prepare_cached` in the loops, one `GamesRemoved` event per batch, finished sessions pruned, and a removed game's achievements cache deleted. Dynamic SQL evicting the statement cache is left as it is.
 - **L18** `LoginSetup::new` leaks up to 512 KB with `Box::leak` on every plugin load, and "Watch
   source" leaks on each save. `plugins/access.rs:105, 155`.
+  - **Decision (2026-12-10):** as proposed: login scripts owned by the loaded plugin (`Arc`), not leaked.
 - **L19** Plugin stores stay instantiated with grown memory for the whole session. The plugin
   clock ticks 10×/s forever, and the slot mutex is held through a 120 s scan. `wasm.rs:139`.
+  - **Decision (2026-12-10):** the epoch ticker runs only while a plugin call is in progress. Instances stay loaded (caches stay warm). A scan blocking quick calls is left for now.
 - **L20** Script output is O(n²) per run. `ui/src/lib/scriptRun.ts:67-85`.
+  - **Decision (2026-12-10):** as proposed: a running total and output batched per animation frame.
 - **L21** Fetching full games just to count or slice them:
   - ScriptDialog hint, CommandBar recents and search, GamePicker, CombinePicker.
   - Fix: `countGames`, and a `limit` in `GameQuery`.
+  - **Decision (2026-12-10):** as proposed: `countGames` for counts, and an optional `limit` in `GameQuery` (also in `qk --json` and MCP, as an added field).
 - **L22** `plainGroups` is eager, and `<For>` over `allGroups` rebuilds every group row on refresh.
   `store.ts:370`, `GroupList.tsx:91`.
+  - **Decision (2026-12-10):** as proposed: `plainGroups` computed on demand, and index-keyed group rows.
 - **L23** UI module copies and per-plugin `queues` maps are never freed on plugin reload.
   `extensions/host.ts:62`, `pluginThemes.ts:344`.
+  - **Decision (2026-12-10):** as proposed: per-plugin maps pruned on unload, and a late `activate()` ignored. Old module copies stay (a browser limit).
 - **L24** Steam: a new `ureq::Agent` per request, a global mutex held across network calls, and no
   negative cache. Xbox: XSTS re-minted for each achievements call. Battle.net: `read_busy` retries
   `NotFound`. `steam/src/web.rs:32, 209-229, 280-300`, `xbox/src/account.rs:604-616`,
   `battlenet/src/lib.rs:288-299`.
+  - **Decision (2026-12-10):** as proposed (Steam agent, lock and misses; Xbox XSTS cache; Battle.net `NotFound`).
 
 ### Correctness / quality
 - **L25** `apply_pending_restore` is not crash-safe when it runs again, and can delete the
   restored data. `backup.rs:486-591`. Fix: a step journal; never clear `replaced/` unless the last
   swap finished.
+  - **Decision (2026-12-10):** as proposed: a step journal, and `replaced/` is cleared only after a finished swap.
 - **L26** Two quick tray clicks can open two popups (`OPEN` is set late).
   `tray-popup/src/window.rs:116-157, 307-309`.
+  - **Decision (2026-12-10):** as proposed: mark the popup as opening before starting its thread.
 - **L27** Native-code hygiene:
   - COM is initialized per menu icon and never uninitialized (`tray-popup/src/render.rs:308`);
   - uxtheme is loaded by ordinal with no version gate (`window.rs:1137-1176`);
   - a panic in the window procedure aborts the app (`window.rs:700`);
   - `unsafe` blocks without SAFETY comments (`core/platform/shortcut.rs:364-430`).
+  - **Decision (2026-12-10):** as proposed: a COM guard per popup thread, uxtheme looked up once with a version gate, `catch_unwind` in every window procedure. SAFETY comments are done (`c8d2303`).
 - **L28** ✔ The NSIS PATH hook breaks on an apostrophe in the install path.
   `src-tauri/windows/hooks.nsh:11`. `updates.rs:421` already has the right `quote()`.
+  - **Decision (2026-12-10):** as proposed: the install folder passed through an environment variable, and the exit code checked.
 - **L29** Smaller bugs:
   - ✔ `sweep.mjs` cleans `target/agent`, but the hidden instance builds into `target/hidden`
     (also in AGENTS.md);
@@ -577,6 +605,7 @@ Low, L20.)*
   - `split_path` drops any first segment starting with `@` (`plugin_files.rs:63`);
   - `websearch.rs:138` runs its second replace over the already-inserted query;
   - `store_compiled` deletes by prefix, so it can delete another file's cache.
+  - **Decision (2026-12-10):** as proposed: `sweep.mjs` cleans `target/hidden`, the Epic batch error is skipped, `split_path` drops only `@<digits>`, and `store_compiled` deletes its exact file. `--locked` (`95b6c99`) and the search template (`19b0abe`) are done.
 - **L30** Duplication and size:
   - five copies of percent-encoding (`auth::url_encode` exists);
   - a copied `http_agent` in GOG;
@@ -586,6 +615,7 @@ Low, L20.)*
   - drag-to-reorder copied four times, without `pointercancel`;
   - very large files: `library.rs` (4,660 lines), `images/fetcher.rs` (2,066), `store.ts` (2,010),
     `EditGameDialog.tsx` (1,571), `DetailsPanel.tsx` (1,415).
+  - **Decision (2026-12-10):** deduplicate and split now, as a refactoring pass before the fixes: shared helpers in `questkeep-store-api` and one UI drag helper, then split `library.rs`, `images/fetcher.rs`, `store.ts`, `EditGameDialog.tsx` and `DetailsPanel.tsx` by area.
 
 ## Info
 - **I1** Plugin JavaScript has full `invoke()` and the app's rights (by design, warned in the UI).
