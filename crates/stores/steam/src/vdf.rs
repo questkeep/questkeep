@@ -6,6 +6,10 @@
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
+/// Objects nested deeper than this are refused: the parser recurses per level, and a crafted file
+/// must not overflow the stack.
+pub const MAX_DEPTH: usize = 64;
+
 /// A parsed value: either a string or an object with ordered, possibly duplicated keys.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Vdf {
@@ -201,7 +205,7 @@ pub fn parse(text: &str) -> Result<(String, Vdf), VdfError> {
     };
     let value = match lexer.next_token()? {
         Some((Token::Str(s), _)) => Vdf::Str(s),
-        Some((Token::Open, _)) => parse_object(&mut lexer)?,
+        Some((Token::Open, _)) => parse_object(&mut lexer, 1)?,
         Some((Token::Close, line)) => {
             return Err(VdfError {
                 line,
@@ -220,8 +224,12 @@ pub fn parse(text: &str) -> Result<(String, Vdf), VdfError> {
     Ok((key, value))
 }
 
-/// Parses object members up to the matching `}` (the `{` is already consumed).
-fn parse_object(lexer: &mut Lexer<'_>) -> Result<Vdf, VdfError> {
+/// Parses object members up to the matching `}` (the `{` is already consumed). `depth` counts
+/// the objects this one is nested in, itself included.
+fn parse_object(lexer: &mut Lexer<'_>, depth: usize) -> Result<Vdf, VdfError> {
+    if depth > MAX_DEPTH {
+        return Err(lexer.err("objects nested too deeply"));
+    }
     let mut entries = Vec::new();
     loop {
         let key = match lexer.next_token()? {
@@ -237,7 +245,7 @@ fn parse_object(lexer: &mut Lexer<'_>) -> Result<Vdf, VdfError> {
         };
         let value = match lexer.next_token()? {
             Some((Token::Str(s), _)) => Vdf::Str(s),
-            Some((Token::Open, _)) => parse_object(lexer)?,
+            Some((Token::Open, _)) => parse_object(lexer, depth + 1)?,
             Some((Token::Close, line)) => {
                 return Err(VdfError {
                     line,
@@ -376,5 +384,129 @@ mod tests {
     fn root_may_be_a_plain_string() {
         let (k, v) = parse(r#""a" "b""#).unwrap();
         assert_eq!((k.as_str(), v.as_str()), ("a", Some("b")));
+    }
+
+    /// `levels` objects nested in each other under the root key.
+    fn nested(levels: usize) -> String {
+        format!(
+            "\"R\" {}\"k\" \"v\"{}",
+            "{ \"a\" ".repeat(levels - 1) + "{ ",
+            " }".repeat(levels)
+        )
+    }
+
+    #[test]
+    fn nesting_is_limited_to_max_depth() {
+        let (_, mut v) = parse(&nested(MAX_DEPTH)).unwrap();
+        let mut depth = 1;
+        while let Some(inner) = v.get("a").cloned() {
+            v = inner;
+            depth += 1;
+        }
+        assert_eq!((depth, v.get_str("k")), (MAX_DEPTH, Some("v")));
+        let err = parse(&nested(MAX_DEPTH + 1)).unwrap_err();
+        assert!(err.message.contains("nested too deeply"), "{err}");
+    }
+
+    #[test]
+    fn crafted_deep_nesting_does_not_overflow_the_stack() {
+        // Run on a small stack, so a parser without the limit would surely overflow.
+        let worker = std::thread::Builder::new().stack_size(256 * 1024);
+        let handle = worker
+            .spawn(|| {
+                for text in [
+                    nested(1_000_000),
+                    format!("\"R\" {}", "{ \"a\" ".repeat(1_000_000)),
+                    format!("R {}", "{a".repeat(1_000_000)),
+                    format!("\"R\" {{ {}", "\"a\" {".repeat(500_000)),
+                ] {
+                    assert!(parse(&text).is_err());
+                }
+            })
+            .unwrap();
+        handle.join().unwrap();
+    }
+
+    /// A small deterministic random source (SplitMix64), so failures can be replayed.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    /// Fuzz test: random token soup and random mutations of real files never panic or hang,
+    /// and whatever parses stays within the depth limit.
+    #[test]
+    fn random_input_never_panics() {
+        fn depth(v: &Vdf) -> usize {
+            1 + v.entries().iter().map(|(_, v)| depth(v)).max().unwrap_or(0)
+        }
+        const PIECES: &[&str] = &[
+            "{",
+            "}",
+            "\"",
+            "\\",
+            "\\\"",
+            "//",
+            "/",
+            "\n",
+            "\r\n",
+            " ",
+            "\t",
+            "a",
+            "key",
+            "[$WIN32]",
+            "[",
+            "]",
+            "\u{feff}",
+            "\u{0}",
+            "ä",
+            "\"k\" \"v\"",
+            "\"o\" {",
+        ];
+        let fixtures = [
+            include_str!("../fixtures/libraryfolders.vdf"),
+            include_str!("../fixtures/appmanifest_620.acf"),
+        ];
+        let mut rng = Rng(0x5EED_2026_1210);
+        for round in 0..20_000 {
+            let text = if round % 2 == 0 {
+                (0..rng.below(200))
+                    .map(|_| PIECES[rng.below(PIECES.len())])
+                    .collect::<String>()
+            } else {
+                // A real file with a few pieces inserted and bytes cut out.
+                let mut text = fixtures[rng.below(fixtures.len())].to_string();
+                for _ in 0..1 + rng.below(8) {
+                    let mut at = rng.below(text.len() + 1);
+                    while !text.is_char_boundary(at) {
+                        at -= 1;
+                    }
+                    if rng.below(2) == 0 {
+                        text.insert_str(at, PIECES[rng.below(PIECES.len())]);
+                    } else {
+                        let mut end = (at + rng.below(16)).min(text.len());
+                        while !text.is_char_boundary(end) {
+                            end -= 1;
+                        }
+                        text.replace_range(at..end, "");
+                    }
+                }
+                text
+            };
+            if let Ok((_, value)) = parse(&text) {
+                assert!(depth(&value) <= MAX_DEPTH + 1, "{text:?}");
+            }
+        }
     }
 }
