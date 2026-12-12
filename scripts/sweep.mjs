@@ -35,7 +35,7 @@ if (probe.status !== 0) {
 const targets = [
   ["target", root, null],
   // The hidden agent test instance builds into its own folder.
-  ["target/agent", root, path.join(root, "target", "agent")],
+  ["target/hidden", root, path.join(root, "target", "hidden")],
   ["example-store", path.join(root, "examples", "plugins", "example-store"), null],
 ];
 
