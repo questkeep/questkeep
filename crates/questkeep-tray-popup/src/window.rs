@@ -31,7 +31,7 @@ use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetMonitorInfoW, HBITMAP, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
     MonitorFromPoint, ScreenToClient, UpdateWindow, ValidateRect,
 };
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
@@ -48,7 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE,
     WM_MOUSEWHEEL, WM_PAINT, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows::core::{HSTRING, PCSTR, Result, w};
+use windows::core::{HSTRING, Result, w};
 
 use accesskit::{
     Action as A11yAction, ActionHandler, ActionRequest, ActivationHandler, TreeUpdate,
@@ -58,6 +58,7 @@ use accesskit_windows::Adapter;
 use super::a11y;
 use super::layout::{self, Action, Layout, Nav, Press, Response, ScreenRect, navigate};
 use super::menu::{self, MenuEntry};
+use super::native::{Com, Library, no_unwind, windows_build};
 use super::render::{Bitmaps, Frame, Renderer, ViewState, border_colorref};
 use super::{Pixels, PopupData, PopupHost, PopupProfile, Prepared, prepare};
 use questkeep_imaging::{load_icon_rgba, scale_icon};
@@ -75,8 +76,8 @@ const SCREEN_GAP: f32 = 12.0;
 /// popup on mouse down); it must not reopen it.
 const REOPEN_GUARD: Duration = Duration::from_millis(300);
 
-/// The open popup's window handle, if any.
-static OPEN: Mutex<Option<isize>> = Mutex::new(None);
+/// The popup's state across threads: whether one is opening or open (with its window handle).
+static OPEN: Mutex<Slot> = Mutex::new(Slot::Closed);
 static LAST_CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
 static CLASS_REGISTERED: AtomicBool = AtomicBool::new(false);
 
@@ -114,20 +115,27 @@ impl State {
 /// already open. `host` answers the popup's questions and runs the chosen action, on the popup
 /// thread.
 pub fn show(anchor: ScreenRect, data: PopupData, host: impl PopupHost) {
-    let open = *OPEN
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(hwnd) = open {
-        // SAFETY: posting to a window handle is safe even if it is already gone.
-        let _ = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
-        return;
-    }
     let recently = LAST_CLOSED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .is_some_and(|t| t.elapsed() < REOPEN_GUARD);
-    if recently {
-        return;
+    // Claimed under the lock before the thread starts, so a second click right after this one
+    // sees the popup opening instead of starting another.
+    let claim = claim(
+        &mut OPEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        recently,
+    );
+    match claim {
+        Claim::Open => {}
+        Claim::Ignore => return,
+        Claim::Close(hwnd) => {
+            // SAFETY: posting to a window handle is safe even if it is already gone.
+            let _ =
+                unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            return;
+        }
     }
     let spawned = std::thread::Builder::new()
         .name("tray-popup".into())
@@ -144,7 +152,7 @@ pub fn show(anchor: ScreenRect, data: PopupData, host: impl PopupHost) {
             };
             *OPEN
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Slot::Closed;
             *LAST_CLOSED
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
@@ -154,6 +162,44 @@ pub fn show(anchor: ScreenRect, data: PopupData, host: impl PopupHost) {
         });
     if let Err(err) = spawned {
         tracing::warn!(%err, "could not open the tray popup");
+        *OPEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Slot::Closed;
+    }
+}
+
+/// Whether a popup is on screen (see [`OPEN`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Closed,
+    /// Its thread is starting or building the window.
+    Opening,
+    /// Its window handle.
+    Open(isize),
+}
+
+/// What a tray click does.
+#[derive(Debug, PartialEq, Eq)]
+enum Claim {
+    /// Open a popup (the slot is now [`Slot::Opening`]).
+    Open,
+    /// Close the open popup with this window handle.
+    Close(isize),
+    /// Nothing: a popup is still opening, or this click closed the last one.
+    Ignore,
+}
+
+/// Decides what a tray click does and marks the popup as opening when it opens one.
+/// `recently_closed`: a popup closed a moment ago (see [`REOPEN_GUARD`]).
+fn claim(slot: &mut Slot, recently_closed: bool) -> Claim {
+    match *slot {
+        Slot::Open(hwnd) => Claim::Close(hwnd),
+        Slot::Opening => Claim::Ignore,
+        Slot::Closed if recently_closed => Claim::Ignore,
+        Slot::Closed => {
+            *slot = Slot::Opening;
+            Claim::Open
+        }
     }
 }
 
@@ -218,7 +264,10 @@ fn monitor_for(anchor: ScreenRect) -> (ScreenRect, f32) {
 }
 
 /// Creates the popup and runs its message loop until it closes; `on_created` gets the window
-/// before the loop starts.
+/// before the loop starts. Returns the chosen action. COM is set up for the popup's thread
+/// while it runs (the overflow menu draws its icons with WIC), in the multithreaded apartment:
+/// UI Automation then calls the screen-reader adapter directly instead of through the window's
+/// message loop (in a single-threaded apartment its first calls could fail).
 fn run_with(
     anchor: ScreenRect,
     data: PopupData,
@@ -226,6 +275,24 @@ fn run_with(
     visible: bool,
     on_created: impl FnOnce(HWND),
 ) -> Result<Option<Action>> {
+    let com = Com::multithreaded();
+    let result = run_window(anchor, data, profiles, visible, on_created);
+    // The popup's COM objects (renderer, render target, screen-reader adapter) are released
+    // while COM is still set up, also when the window could not be created.
+    let state = STATE.with(|s| s.borrow_mut().take());
+    let action = state.and_then(|state| state.action);
+    drop(com);
+    result.map(|()| action)
+}
+
+/// [`run_with`] without the COM setup and the state cleanup.
+fn run_window(
+    anchor: ScreenRect,
+    data: PopupData,
+    profiles: ProfileSource,
+    visible: bool,
+    on_created: impl FnOnce(HWND),
+) -> Result<()> {
     let started = Instant::now();
     // Milliseconds since the previous call, for the timing log.
     let mut mark = started;
@@ -307,7 +374,7 @@ fn run_with(
         });
         *OPEN
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hwnd.0 as isize);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Slot::Open(hwnd.0 as isize);
         let window_ms = lap();
         if visible {
             // The first frame takes a moment; shown right away the popup would flash as an empty
@@ -342,7 +409,7 @@ fn run_with(
             DispatchMessageW(&msg);
         }
     }
-    Ok(STATE.with(|s| s.borrow_mut().take().and_then(|state| state.action)))
+    Ok(())
 }
 
 /// Hides (or shows again) a window from the screen while DWM keeps composing it.
@@ -698,8 +765,36 @@ fn on_key(state: &mut State, key: u16) -> Effect {
     Effect::Redraw
 }
 
+/// Sent by tests: the window procedure panics.
+#[cfg(test)]
+const WM_TEST_PANIC: u32 = WM_APP + 99;
+
+/// The popup's window procedure. A panic in a handler must not unwind into Windows (that aborts
+/// the app): it is logged and the popup closes.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    no_unwind(
+        "tray popup window procedure",
+        || {
+            // SAFETY: destroying our own window on its thread; its message loop ends below.
+            let _ = unsafe { DestroyWindow(hwnd) };
+            // SAFETY: ends this thread's message loop (also when the window was already gone).
+            unsafe { PostQuitMessage(0) };
+            LRESULT(0)
+        },
+        // SAFETY: called by Windows with the message of a window of this class, on its thread.
+        || unsafe { handle_message(hwnd, msg, wparam, lparam) },
+    )
+}
+
+/// Handles one message of the popup window.
+///
+/// # Safety
+/// Only for the window procedure: `hwnd` is a popup window of this thread and the other
+/// arguments are the message Windows sent it.
+unsafe fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let effect = match msg {
+        #[cfg(test)]
+        WM_TEST_PANIC => panic!("test panic in the window procedure"),
         WM_GETOBJECT => {
             let result = STATE.with(|s| {
                 let mut guard = s.try_borrow_mut().ok()?;
@@ -1128,53 +1223,78 @@ fn open_more_menu(hwnd: HWND, item: usize) -> bool {
 }
 
 /// `uxtheme.dll` ordinals that set how the process's menus are themed (undocumented, but used by
-/// many apps and stable since Windows 10 1903).
-const SET_PREFERRED_APP_MODE: usize = 135;
-const FLUSH_MENU_THEMES: usize = 136;
+/// many apps and stable since Windows 10 1903; before that, 135 had another signature).
+const SET_PREFERRED_APP_MODE: u16 = 135;
+const FLUSH_MENU_THEMES: u16 = 136;
+/// Windows 10 1903, the first build with the signatures above.
+const MENU_THEME_MIN_BUILD: u32 = 18362;
 /// `PreferredAppMode` values: 2 forces dark menus, 3 forces light ones.
 const FORCE_DARK: i32 = 2;
 const FORCE_LIGHT: i32 = 3;
 
-/// Looks up an exported function of `uxtheme.dll` by ordinal.
-unsafe fn uxtheme_fn(ordinal: usize) -> Option<unsafe extern "system" fn() -> isize> {
-    // SAFETY: a system library name and a documented-by-convention ordinal lookup; the result is
-    // only called with the signature each caller knows for that ordinal.
-    unsafe {
-        let module = LoadLibraryW(w!("uxtheme.dll")).ok()?;
-        GetProcAddress(module, PCSTR(ordinal as *const u8))
-    }
+/// The two uxtheme functions that theme menus, looked up once per process.
+struct MenuTheme {
+    /// `int SetPreferredAppMode(int)`
+    set_mode: unsafe extern "system" fn(i32) -> i32,
+    /// `void FlushMenuThemes()`
+    flush: unsafe extern "system" fn(),
+    /// Keeps uxtheme loaded while the pointers above are used (for the process's lifetime).
+    _library: Library,
+}
+
+/// The menu theme functions, or `None` before Windows 10 1903 or when uxtheme lacks them.
+fn menu_theme() -> Option<&'static MenuTheme> {
+    static THEME: std::sync::OnceLock<Option<MenuTheme>> = std::sync::OnceLock::new();
+    THEME
+        .get_or_init(|| {
+            if windows_build() < MENU_THEME_MIN_BUILD {
+                return None;
+            }
+            let library = Library::system(w!("uxtheme.dll"))?;
+            let set_mode = library.ordinal(SET_PREFERRED_APP_MODE)?;
+            let flush = library.ordinal(FLUSH_MENU_THEMES)?;
+            Some(MenuTheme {
+                // SAFETY: from 1903 on (checked above), ordinal 135 is
+                // `int SetPreferredAppMode(int)`; both are plain function pointers.
+                set_mode: unsafe {
+                    std::mem::transmute::<
+                        unsafe extern "system" fn() -> isize,
+                        unsafe extern "system" fn(i32) -> i32,
+                    >(set_mode)
+                },
+                // SAFETY: as above, ordinal 136 is `void FlushMenuThemes()`.
+                flush: unsafe {
+                    std::mem::transmute::<
+                        unsafe extern "system" fn() -> isize,
+                        unsafe extern "system" fn(),
+                    >(flush)
+                },
+                _library: library,
+            })
+        })
+        .as_ref()
 }
 
 /// Makes menus light or dark regardless of the system theme. Returns the mode that was set before
 /// (for [`restore_menu_mode`]), or `None` when the system does not offer this.
-unsafe fn set_menu_mode(light: bool) -> Option<i32> {
-    // SAFETY: ordinal 135 is `int SetPreferredAppMode(int)`, 136 is `void FlushMenuThemes()`.
-    unsafe {
-        let set = uxtheme_fn(SET_PREFERRED_APP_MODE)?;
-        let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set);
-        let previous = set(if light { FORCE_LIGHT } else { FORCE_DARK });
-        if let Some(flush) = uxtheme_fn(FLUSH_MENU_THEMES) {
-            let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
-            flush();
-        }
-        Some(previous)
-    }
+fn set_menu_mode(light: bool) -> Option<i32> {
+    let theme = menu_theme()?;
+    // SAFETY: the function has this signature (see `menu_theme`) and takes a plain value.
+    let previous = unsafe { (theme.set_mode)(if light { FORCE_LIGHT } else { FORCE_DARK }) };
+    // SAFETY: as above; no arguments.
+    unsafe { (theme.flush)() };
+    Some(previous)
 }
 
 /// Puts the menu theming back the way `set_menu_mode` found it.
-unsafe fn restore_menu_mode(previous: Option<i32>) {
-    let Some(previous) = previous else { return };
+fn restore_menu_mode(previous: Option<i32>) {
+    let (Some(previous), Some(theme)) = (previous, menu_theme()) else {
+        return;
+    };
     // SAFETY: as in `set_menu_mode`.
-    unsafe {
-        if let Some(set) = uxtheme_fn(SET_PREFERRED_APP_MODE) {
-            let set: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set);
-            set(previous);
-        }
-        if let Some(flush) = uxtheme_fn(FLUSH_MENU_THEMES) {
-            let flush: unsafe extern "system" fn() = std::mem::transmute(flush);
-            flush();
-        }
-    }
+    unsafe { (theme.set_mode)(previous) };
+    // SAFETY: as in `set_menu_mode`.
+    unsafe { (theme.flush)() };
 }
 
 /// A top-down 32-bit bitmap for a menu item from premultiplied BGRA pixels (`side` x `side`).
@@ -1214,9 +1334,7 @@ mod tests {
     use super::*;
     use crate::{PopupGame, PopupGames, PopupTexts};
     use uuid::Uuid;
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants,
         UIA_ButtonControlTypeId, UIA_InvokePatternId,
@@ -1291,6 +1409,39 @@ mod tests {
         assert_eq!(click(WM_MBUTTONDOWN, WM_MBUTTONUP, 0, 2.0, 2.0), None);
     }
 
+    #[test]
+    fn a_second_click_while_opening_does_not_open_another_popup() {
+        let mut slot = Slot::Closed;
+        assert_eq!(claim(&mut slot, false), Claim::Open);
+        assert_eq!(slot, Slot::Opening, "marked before the thread starts");
+        // The second click of a quick double click: the window does not exist yet.
+        assert_eq!(claim(&mut slot, false), Claim::Ignore);
+        assert_eq!(slot, Slot::Opening);
+        // Once the window is there, a click closes it.
+        slot = Slot::Open(42);
+        assert_eq!(claim(&mut slot, false), Claim::Close(42));
+        // The click that closed it (it deactivated the popup) does not reopen it.
+        slot = Slot::Closed;
+        assert_eq!(claim(&mut slot, true), Claim::Ignore);
+        assert_eq!(slot, Slot::Closed);
+    }
+
+    #[test]
+    fn a_panic_in_the_window_procedure_closes_the_popup_instead_of_aborting() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let window = std::thread::spawn(move || {
+            run_with(ANCHOR, PopupData::default(), no_profiles(), false, |hwnd| {
+                tx.send(hwnd.0 as isize).unwrap();
+            })
+            .unwrap()
+        });
+        let hwnd = HWND(rx.recv().unwrap() as *mut _);
+        // SAFETY: posting to a window of the test's other thread.
+        unsafe { PostMessageW(Some(hwnd), WM_TEST_PANIC, WPARAM(0), LPARAM(0)).unwrap() };
+        // The message loop ended without a choice, and this process is still alive.
+        assert_eq!(window.join().unwrap(), None);
+    }
+
     /// The popup as a screen reader sees it, through the real UI Automation client API, on a
     /// window that is never shown: every item is a named button, and invoking one runs it.
     #[test]
@@ -1325,9 +1476,9 @@ mod tests {
         });
         let hwnd = HWND(rx.recv().unwrap() as *mut _);
 
+        let _com = Com::multithreaded();
         // SAFETY: COM client calls on owned interfaces; the window lives on its own thread.
         let buttons = unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let uia: IUIAutomation =
                 CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
             let root = uia.ElementFromHandle(hwnd).unwrap();

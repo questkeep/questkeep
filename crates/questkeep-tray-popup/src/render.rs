@@ -34,9 +34,7 @@ use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
     WICBitmapCacheOnLoad,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
@@ -301,11 +299,9 @@ impl Renderer {
     pub fn menu_icon(&self, markup: &str, side: u32, light: bool) -> Option<Vec<u8>> {
         let tone = palette(light).text;
         let markup = markup.replace("currentColor", &format!("#{tone:06x}"));
-        // SAFETY: COM is initialized for this thread first (a repeat is harmless); every
-        // object is created and used inside this call, and drawing happens between
-        // BeginDraw and EndDraw.
+        // SAFETY: COM is set up for the popup thread (`window::run_with`); every object is
+        // created and used inside this call, and drawing happens between BeginDraw and EndDraw.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let wic: IWICImagingFactory =
                 CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
             let bitmap = wic
@@ -933,9 +929,7 @@ mod tests {
         CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
         WICBitmapCacheOnLoad,
     };
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 
     use crate::layout::layout;
     use crate::prepare;
@@ -1026,7 +1020,7 @@ mod tests {
     fn renders_offscreen() {
         // SAFETY: COM setup and WIC/D2D calls on owned objects; buffers are sized to the bitmap.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _com = crate::native::Com::multithreaded();
             let dir = tempfile::tempdir().unwrap();
             let (cover, icon) = sample_images(dir.path());
             let data = PopupData {
