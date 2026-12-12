@@ -48,6 +48,13 @@ impl<T: Clone> TtlCache<T> {
         entries.retain(|_, (at, _)| now.duration_since(*at) < self.ttl);
         entries.insert(key.to_string(), (now, value));
     }
+
+    fn remove(&self, key: &str) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key);
+    }
 }
 
 /// A game's achievements as cached on disk.
@@ -169,6 +176,20 @@ impl LiveData {
         self.cache_dir
             .join("achievements")
             .join(format!("{id}.json"))
+    }
+
+    /// Drops what is cached about a removed game (its achievements file).
+    pub fn forget(&self, id: Uuid) {
+        let key = id.to_string();
+        self.players.remove(&key);
+        self.news.remove(&key);
+        self.trailers.remove(&key);
+        let file = self.achievements_file(id);
+        if let Err(err) = std::fs::remove_file(&file)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%err, path = %file.display(), "could not delete cached achievements");
+        }
     }
 
     fn cached_achievements(&self, id: Uuid) -> Option<CachedAchievements> {
@@ -395,5 +416,21 @@ mod tests {
         cached.fetched_at -= chrono::Duration::hours(2);
         std::fs::write(&file, serde_json::to_string(&cached).unwrap()).unwrap();
         assert_eq!(data.achievements(&g).map(|x| x.total), Some(3));
+    }
+
+    #[test]
+    fn a_removed_game_leaves_no_cached_achievements() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = Live::new("a");
+        let data = live(tmp.path(), vec![a.clone()]);
+        let g = game(vec![copy("a", "yes")]);
+        assert_eq!(data.player_count(&g), Some(42));
+        assert!(data.achievements(&g).is_some());
+        assert!(data.achievements_file(g.id).is_file());
+        data.forget(g.id);
+        assert!(!data.achievements_file(g.id).exists());
+        data.forget(g.id); // nothing left: no error
+        assert_eq!(data.player_count(&g), Some(42));
+        assert_eq!(a.calls.load(Ordering::SeqCst), 3, "asked again");
     }
 }

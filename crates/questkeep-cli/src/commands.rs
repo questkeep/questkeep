@@ -1015,7 +1015,8 @@ fn watch(ctx: &mut Context) -> Result<(), Fail> {
         }
         let kind = text(&event["type"]);
         // Background queue counters are too chatty for people.
-        if kind == "backgroundWork" || kind == "activityAdded" {
+        // `gameRemoved` repeats each game of a `gamesRemoved` (kept for `--json` readers).
+        if kind == "backgroundWork" || kind == "activityAdded" || kind == "gameRemoved" {
             continue;
         }
         let mut line = format!("{} {kind}", chrono::Local::now().format("%H:%M:%S"));

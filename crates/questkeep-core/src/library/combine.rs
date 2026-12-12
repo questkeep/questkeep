@@ -25,8 +25,10 @@ impl Library {
                 Ok(combined)
             },
         )?;
-        for id in &combined.absorbed {
-            self.events.publish(CoreEvent::GameRemoved { id: *id });
+        if !combined.absorbed.is_empty() {
+            self.events.publish(CoreEvent::GamesRemoved {
+                ids: combined.absorbed.clone(),
+            });
         }
         self.events.publish(CoreEvent::GamesChanged {
             ids: vec![combined.entry],
@@ -66,8 +68,10 @@ impl Library {
             || self.combine_planned(plan, &edits, images),
         )?;
         let entry = combined.entry;
-        for id in &combined.absorbed {
-            self.events.publish(CoreEvent::GameRemoved { id: *id });
+        if !combined.absorbed.is_empty() {
+            self.events.publish(CoreEvent::GamesRemoved {
+                ids: combined.absorbed.clone(),
+            });
         }
         self.events
             .publish(CoreEvent::GamesChanged { ids: vec![entry] });

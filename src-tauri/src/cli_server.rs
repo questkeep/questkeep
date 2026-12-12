@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use questkeep_core::CoreError;
 use questkeep_core::activity::{self, Actor};
+use questkeep_core::events::CoreEvent;
 use questkeep_core::model::{
     Category, Game, GameQuery, GameUpdate, HiddenFilter, KindFilter, LibraryView, MetadataLink,
     NewManualGame,
@@ -38,6 +39,13 @@ pub fn spawn(mut listener: Listener, state: Arc<AppState>, app: tauri::AppHandle
         state.library.events().subscribe(move |event| {
             if let Ok(value) = serde_json::to_value(event) {
                 watchers.send(&value);
+            }
+            // `qk watch --json` printed one `gameRemoved` per game before removals came in one
+            // event; scripts reading it keep getting them.
+            if let CoreEvent::GamesRemoved { ids } = event {
+                for id in ids {
+                    watchers.send(&json!({ "type": "gameRemoved", "id": id }));
+                }
             }
         });
     }

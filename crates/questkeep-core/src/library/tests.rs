@@ -377,7 +377,7 @@ fn combined_games_play_their_preferred_installed_copy() {
         seen.lock()
             .unwrap()
             .iter()
-            .any(|e| matches!(e, CoreEvent::GameRemoved { id } if *id == epic))
+            .any(|e| matches!(e, CoreEvent::GamesRemoved { ids } if ids.contains(&epic)))
     );
     // Steam's copy comes first but isn't installed: Epic's plays.
     assert_eq!(lib.play_target(steam, None).unwrap().id, epic);
@@ -1549,6 +1549,83 @@ fn remove_and_cover_management() {
         lib.get_game(game.id),
         Err(CoreError::GameNotFound(_))
     ));
+}
+
+#[test]
+fn removing_games_sends_one_event_and_drops_their_cached_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, seen) = library(tmp.path(), ProviderRegistry::new());
+    lib.seed_fake_library(3).unwrap();
+    let ids: Vec<Uuid> = lib
+        .list_games(&GameQuery::default())
+        .unwrap()
+        .iter()
+        .map(|g| g.id)
+        .collect();
+    let cached = |id: &Uuid| {
+        lib.paths
+            .cache_dir()
+            .join("achievements")
+            .join(format!("{id}.json"))
+    };
+    std::fs::create_dir_all(cached(&ids[0]).parent().unwrap()).unwrap();
+    for id in &ids {
+        std::fs::write(cached(id), "{}").unwrap();
+    }
+    seen.lock().unwrap().clear();
+    lib.remove_games(&ids[..2], false).unwrap();
+    let removals: Vec<Vec<Uuid>> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            CoreEvent::GamesRemoved { ids } => Some(ids.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(removals, vec![ids[..2].to_vec()]);
+    assert!(!cached(&ids[0]).exists() && !cached(&ids[1]).exists());
+    assert!(cached(&ids[2]).exists(), "a kept game keeps its cache");
+}
+
+#[test]
+fn a_store_game_is_found_by_its_store_id_also_as_a_combined_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, _) = library(tmp.path(), ProviderRegistry::new());
+    let _setup = crate::activity::Scope::enter();
+    let db = lib.database();
+    db.upsert_imported(
+        "steam",
+        &[ImportedGame::installed("1", "Hades")],
+        Utc::now(),
+    )
+    .unwrap();
+    db.upsert_imported(
+        "epic",
+        &[ImportedGame::installed("e1", "Hades")],
+        Utc::now(),
+    )
+    .unwrap();
+    let mut app = ImportedGame::installed("app", "Tool");
+    app.app = Some(true);
+    db.upsert_imported(
+        "epic",
+        &[ImportedGame::installed("e1", "Hades"), app],
+        Utc::now(),
+    )
+    .unwrap();
+    let steam = lib.find_store_game("steam", "1").unwrap().unwrap();
+    let epic = lib.find_store_game("epic", "e1").unwrap().unwrap();
+    assert_ne!(steam, epic);
+    db.combine_games(steam, &[epic]).unwrap();
+    assert_eq!(lib.find_store_game("epic", "e1").unwrap(), Some(steam));
+    assert_eq!(lib.find_store_game("steam", "1").unwrap(), Some(steam));
+    assert_eq!(lib.find_store_game("steam", "e1").unwrap(), None);
+    assert_eq!(
+        lib.find_store_game("epic", "app").unwrap(),
+        None,
+        "apps are not games"
+    );
 }
 
 #[test]

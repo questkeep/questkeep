@@ -139,7 +139,7 @@ export function openManual(id: string): Promise<string | null> {
 export function removeGame(id: string, exclude = false): Promise<string | null> {
   return attempt(async () => {
     await api.removeGame(id, exclude);
-    store.handleCoreEvent({ type: "gameRemoved", id });
+    store.handleCoreEvent({ type: "gamesRemoved", ids: [id] });
   });
 }
 

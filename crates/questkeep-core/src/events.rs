@@ -24,8 +24,9 @@ pub enum CoreEvent {
     GamesChanged {
         ids: Vec<Uuid>,
     },
-    GameRemoved {
-        id: Uuid,
+    /// Library entries were removed (one event per removal, however many games it took).
+    GamesRemoved {
+        ids: Vec<Uuid>,
     },
     /// Categories were created, renamed, deleted or imported.
     CategoriesChanged,

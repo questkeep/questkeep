@@ -170,7 +170,7 @@ pub fn create(app: &AppHandle, state: &Arc<AppState>) -> tauri::Result<()> {
     state.library.events().subscribe(move |event| {
         let trigger = match event {
             CoreEvent::GamesChanged { .. }
-            | CoreEvent::GameRemoved { .. }
+            | CoreEvent::GamesRemoved { .. }
             | CoreEvent::GameStarted { .. }
             | CoreEvent::GameStopped { .. } => Trigger::Games,
             CoreEvent::LibraryScanned { .. } => Trigger::Scan,

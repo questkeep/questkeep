@@ -210,7 +210,7 @@ impl Launcher {
             if matches!(
                 event,
                 CoreEvent::GamesChanged { .. }
-                    | CoreEvent::GameRemoved { .. }
+                    | CoreEvent::GamesRemoved { .. }
                     | CoreEvent::LibraryScanned { .. }
             ) {
                 flag.store(true, Ordering::SeqCst);

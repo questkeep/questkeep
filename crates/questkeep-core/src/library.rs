@@ -826,8 +826,12 @@ impl Library {
                 tracing::warn!(%err, %id, "could not delete cached images");
             }
         }
-        for id in ids {
-            self.events.publish(CoreEvent::GameRemoved { id: *id });
+        for id in ids.iter().chain(&copies) {
+            self.live.forget(*id);
+        }
+        if !ids.is_empty() {
+            self.events
+                .publish(CoreEvent::GamesRemoved { ids: ids.to_vec() });
         }
         Ok(())
     }

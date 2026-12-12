@@ -79,10 +79,14 @@ export function createEvents(deps: EventsDeps) {
     // The output of a script run from the script dialog is for that dialog only (and can be many
     // events): extensions don't hear it.
     if (event.type !== "scriptOutput") emitCoreEvent(event);
+    // Extensions written before removals came in one event still hear one per game.
+    if (event.type === "gamesRemoved") {
+      for (const id of event.ids) emitCoreEvent({ type: "gameRemoved", id });
+    }
     emitScriptRunEvent(event);
     switch (event.type) {
       case "gamesChanged":
-      case "gameRemoved":
+      case "gamesRemoved":
       case "libraryScanned":
       case "gameStarted":
       case "gameStopped":
@@ -97,14 +101,17 @@ export function createEvents(deps: EventsDeps) {
         bumpCover(event.ids);
         scheduleRefresh();
         break;
-      case "gameRemoved":
+      case "gamesRemoved": {
+        const removed = new Set(event.ids);
         batch(() => {
-          setGames((list) => list.filter((g) => g.id !== event.id));
-          setRunningState(event.id, false);
-          if (selectedId() === event.id) selectGame(null);
+          setGames((list) => list.filter((g) => !removed.has(g.id)));
+          for (const id of event.ids) setRunningState(id, false);
+          const selected = selectedId();
+          if (selected !== null && removed.has(selected)) selectGame(null);
         });
         scheduleRefresh();
         break;
+      }
       case "scansQueued":
       case "scanStarted":
       case "scanFailed":

@@ -195,7 +195,8 @@ export interface Dialog {
 /** An event of the app's core, e.g. `{ type: "gamesChanged", ids: [...] }`. */
 export interface AppEvent {
   /**
-   * `gamesChanged` (`ids`), `gameRemoved` (`id`), `categoriesChanged`, `pluginsChanged`,
+   * `gamesChanged` (`ids`), `gamesRemoved` (`ids`; `gameRemoved` (`id`) still follows for
+   * each of them), `categoriesChanged`, `pluginsChanged`,
    * `scansQueued`, `scanStarted`, `libraryScanned` (`provider`, `summary`), `scanFailed`,
    * `gameStarted` (`id`), `gameStopped` (`id`, `sessionSeconds`), `installFinished` (`id`),
    * `gameError`, `backgroundWork`, `backupProgress`, `backupFinished`, …

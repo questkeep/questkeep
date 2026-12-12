@@ -5,6 +5,7 @@ import type { LibraryView } from "../bindings/LibraryView";
 import type { ViewSection } from "../bindings/ViewSection";
 import { makeGame, makePlugin, makeProvider } from "../test-utils";
 import * as api from "./api";
+import { addEventListener, disposePlugin } from "./extensions/registry";
 import { defaultQuery } from "./query";
 import { store } from "./store";
 import { EXPLORE_ID } from "./views";
@@ -73,9 +74,28 @@ describe("store", () => {
     vi.mocked(api.listGames).mockResolvedValue([b, a]);
     await store.refresh();
     expect(store.selectedIndex()).toBe(0);
-    store.handleCoreEvent({ type: "gameRemoved", id: "b" });
+    store.handleCoreEvent({ type: "gamesRemoved", ids: ["b"] });
     expect(store.selectedId()).toBeNull();
     expect(store.detailsOpen()).toBe(false);
+  });
+
+  it("removes all games of one removal and still tells extensions of each", async () => {
+    vi.mocked(api.listGames).mockResolvedValue([
+      makeGame({ id: "a" }),
+      makeGame({ id: "b" }),
+      makeGame({ id: "c" }),
+    ]);
+    await store.refresh();
+    const heard: unknown[] = [];
+    addEventListener("test", "*", (event) => heard.push(event));
+    store.handleCoreEvent({ type: "gamesRemoved", ids: ["a", "c"] });
+    expect(store.games().map((g) => g.id)).toEqual(["b"]);
+    expect(heard).toEqual([
+      { type: "gamesRemoved", ids: ["a", "c"] },
+      { type: "gameRemoved", id: "a" },
+      { type: "gameRemoved", id: "c" },
+    ]);
+    disposePlugin("test");
   });
 
   it("lists the open view's games and keeps unsaved changes per view", async () => {
