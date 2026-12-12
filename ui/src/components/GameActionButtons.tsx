@@ -9,7 +9,7 @@ import {
   Show,
   type JSX,
 } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameTool } from "../bindings/GameTool";
 import { gameTools, runGameTool } from "../lib/api";
 import type { ActionWidths } from "../lib/actionRow";
@@ -56,7 +56,7 @@ const measured = (box: Element | undefined, kind: string) =>
  * Nothing is drawn for a game without any.
  */
 export function GameActionButtons(props: {
-  game: Game;
+  game: GameListItem;
   labels?: boolean;
   shown?: number;
   onMeasure?: (widths: ActionWidths) => void;

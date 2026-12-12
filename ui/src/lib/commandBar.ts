@@ -1,5 +1,5 @@
 import type { JSX } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { MenuEntry } from "../components/Menu";
 
 /** How many results the command bar shows. */
@@ -9,9 +9,9 @@ export const COMMAND_RESULTS = 7;
  * Orders name matches for the command bar: visible games before hidden ones, then names where
  * the match starts earlier, then by sorting name. Keeps at most {@link COMMAND_RESULTS}.
  */
-export function rankMatches(games: readonly Game[], search: string): Game[] {
+export function rankMatches(games: readonly GameListItem[], search: string): GameListItem[] {
   const needle = search.trim().toLowerCase();
-  const position = (game: Game) => {
+  const position = (game: GameListItem) => {
     const at = game.name.toLowerCase().indexOf(needle);
     return at < 0 ? Number.MAX_SAFE_INTEGER : at;
   };

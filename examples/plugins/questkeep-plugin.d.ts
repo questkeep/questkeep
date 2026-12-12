@@ -58,6 +58,12 @@ export type Render = (container: HTMLElement) => void | (() => void);
  * A game (or app) of the library. The fields below are the ones extensions usually need; every
  * other field the app knows (see `ui/src/bindings/Game.ts` in the Questkeep repository) is
  * there too and reachable by name.
+ *
+ * Games from `games.list()`, `games.get()` and the `gameMore` menu have all of them. The
+ * library's list entries (`games.selected()`, `onSelectionChange`, the `game` and `games`
+ * menus) leave out the long and rarely needed ones (see `ui/src/bindings/GameListItem.ts`):
+ * `description`, notes, links, the play action and other data only the game page shows. Ask
+ * `games.get(id)` for those.
  */
 export interface Game {
   /** Questkeep's own id of the library entry. */
@@ -79,7 +85,8 @@ export interface Game {
   favorite: boolean;
   hidden: boolean;
   kind: "game" | "app";
-  description: string | null;
+  /** Missing on list entries (see above). */
+  description?: string | null;
   releaseDate: string | null;
   developers: string[];
   publishers: string[];
@@ -195,8 +202,9 @@ export interface Dialog {
 /** An event of the app's core, e.g. `{ type: "gamesChanged", ids: [...] }`. */
 export interface AppEvent {
   /**
-   * `gamesChanged` (`ids`), `gamesRemoved` (`ids`; `gameRemoved` (`id`) still follows for
-   * each of them), `categoriesChanged`, `pluginsChanged`,
+   * `gamesChanged` (`ids`), `imagesChanged` (`ids`: their cover, background, logo or icon
+   * changed; sent with `gamesChanged`), `gamesRemoved` (`ids`; `gameRemoved` (`id`) still
+   * follows for each of them), `categoriesChanged`, `pluginsChanged`,
    * `scansQueued`, `scanStarted`, `libraryScanned` (`provider`, `summary`), `scanFailed`,
    * `gameStarted` (`id`), `gameStopped` (`id`, `sessionSeconds`), `installFinished` (`id`),
    * `gameError`, `backgroundWork`, `backupProgress`, `backupFinished`, …

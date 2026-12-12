@@ -1,4 +1,4 @@
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { ListField } from "../bindings/ListField";
 import type { RuntimeId } from "../bindings/RuntimeId";
@@ -279,7 +279,10 @@ export function splitActions<T>(actions: readonly T[], buttons = 2): { shown: T[
 export const KIND_ORDER: readonly ScriptKind[] = ["pre", "post", "action"];
 
 /** The game the variables panel shows values for: the edited game, else the one played last. */
-export function sampleGame(games: readonly Game[], gameId: string | null): Game | undefined {
+export function sampleGame(
+  games: readonly GameListItem[],
+  gameId: string | null,
+): GameListItem | undefined {
   if (gameId !== null) return games.find((g) => g.id === gameId);
   const played = games
     .filter((g) => g.lastPlayed !== null)

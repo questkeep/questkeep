@@ -1,7 +1,7 @@
 import { translator } from "../i18n";
 import { libraryList } from "../i18n/libraryList";
 import { For, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { store } from "../lib/store";
 import { Cover } from "./Cover";
 import { QuickAction } from "./QuickAction";
@@ -13,7 +13,7 @@ import Play from "lucide-solid/icons/play";
 import Star from "lucide-solid/icons/star";
 
 interface GameTileProps {
-  game: Game;
+  game: GameListItem;
   /** The keyboard cursor is on this tile. */
   selected: boolean;
   /** The details panel is showing this game. */

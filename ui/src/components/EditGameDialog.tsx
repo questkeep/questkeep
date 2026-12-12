@@ -52,6 +52,7 @@ import {
 } from "../lib/editDrafts";
 import { errorMessage } from "../lib/errors";
 import { pickGameImage } from "../lib/pickers";
+import { isFullGame } from "../lib/gameData";
 import { store } from "../lib/store";
 import { EditLaunchSection } from "./EditLaunchSection";
 import { DetailsSection } from "./editGame/DetailsSection";
@@ -114,6 +115,12 @@ const RELEASE_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 async function patch(gameId: string, update: Parameters<typeof updateGame>[1]) {
   const failed = await updateGame(gameId, update);
   if (failed) throw new Error(failed);
+}
+
+/** The launch of a copy that the list holds with all its data (the list's entries don't). */
+function listedAction(copyId: string): PlayAction | null {
+  const listed = store.games().find((g) => g.id === copyId);
+  return listed && isFullGame(listed) ? listed.playAction : null;
 }
 
 /**
@@ -193,7 +200,7 @@ export function EditGameDialog(props: {
     const changed = actions().get(copyId);
     if (changed) return changed;
     if (copyId === id) return game().playAction;
-    return store.games().find((g) => g.id === copyId)?.playAction ?? null;
+    return listedAction(copyId);
   };
   const setCopyAction = (copyId: string, action: PlayAction) =>
     setActions((all) => new Map(all).set(copyId, action));
@@ -493,10 +500,7 @@ export function EditGameDialog(props: {
       }
       if (!isNew) {
         for (const [copyId, action] of actions()) {
-          const before =
-            copyId === id
-              ? props.game.playAction
-              : (store.games().find((g) => g.id === copyId)?.playAction ?? null);
+          const before = copyId === id ? props.game.playAction : listedAction(copyId);
           if (!sameAction(action, before)) {
             steps.push(() => patch(copyId, { playAction: action }));
           }

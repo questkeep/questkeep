@@ -1,7 +1,7 @@
 import { translator } from "../i18n";
 import { libraryList } from "../i18n/libraryList";
 import { Index, Match, Show, Switch } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { shownColumns, type ShownColumn } from "../lib/columns";
 import { store } from "../lib/store";
 import { GameIcon } from "./GameIcon";
@@ -12,7 +12,7 @@ import Download from "lucide-solid/icons/download";
 import Star from "lucide-solid/icons/star";
 
 interface GameRowProps {
-  game: Game;
+  game: GameListItem;
   /** The view's columns after Name; the default ones if not given. */
   columns?: ShownColumn[];
   /** The keyboard cursor is on this row. */

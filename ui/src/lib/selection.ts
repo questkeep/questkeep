@@ -1,4 +1,4 @@
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 
 /**
  * Ctrl+click: adds or removes `id`. Starting from a single selection (`set` empty), the game
@@ -53,17 +53,17 @@ export function coverFan(
 
 /** The value all games share, or "mixed" when they differ (undefined without games). */
 export function common<T>(
-  games: readonly Game[],
-  value: (game: Game) => T,
+  games: readonly GameListItem[],
+  value: (game: GameListItem) => T,
 ): T | "mixed" | undefined {
   if (games.length === 0) return undefined;
-  const first = value(games[0] as Game);
+  const first = value(games[0] as GameListItem);
   return games.every((g) => value(g) === first) ? first : "mixed";
 }
 
 /** Per category: whether all, some or none of the games have it. */
 export function categoryCoverage(
-  games: readonly Game[],
+  games: readonly GameListItem[],
   categoryId: string,
 ): "all" | "some" | "none" {
   const count = games.filter((g) => g.categories.includes(categoryId)).length;
@@ -71,7 +71,10 @@ export function categoryCoverage(
 }
 
 /** "Steam 3 · Epic Games 2", most first, using each entry's stores. */
-export function storeCounts(games: readonly Game[], name: (source: string) => string): string {
+export function storeCounts(
+  games: readonly GameListItem[],
+  name: (source: string) => string,
+): string {
   const counts = new Map<string, number>();
   for (const game of games) {
     const sources = new Set([game.source, ...game.copies.map((c) => c.source)]);

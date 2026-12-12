@@ -1,6 +1,6 @@
 import Plus from "lucide-solid/icons/plus";
 import { createEffect, createSignal, For, on, onMount, Show } from "solid-js";
-import type { Game } from "../../bindings/Game";
+import type { GameListItem } from "../../bindings/GameListItem";
 import type { GlobalScripts } from "../../bindings/GlobalScripts";
 import type { RuntimeInfo } from "../../bindings/RuntimeInfo";
 import type { Script } from "../../bindings/Script";
@@ -138,7 +138,7 @@ export function ScriptsSection() {
     }
   }
 
-  async function runNow(script: Script, game: Game) {
+  async function runNow(script: Script, game: GameListItem) {
     try {
       await api.runScript(script.id, game.id);
       store.pushToast("info", tr("runStarted", { name: script.name, game: game.name }));

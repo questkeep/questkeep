@@ -1,5 +1,5 @@
 import { createResource, createSignal, For, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellDuplicates } from "../i18n/shellDuplicates";
 import * as api from "../lib/api";
@@ -13,7 +13,7 @@ import { SourceIcons, storeNames } from "./SourceIcon";
 
 const tr = translator(shellDuplicates);
 
-const groupKey = (group: readonly Game[]) => group.map((g) => g.id).join();
+const groupKey = (group: readonly GameListItem[]) => group.map((g) => g.id).join();
 
 /**
  * Games that look like the same game in several stores. Each group can be combined into one
@@ -25,7 +25,7 @@ export function DuplicatesDialog(props: { onClose: () => void }) {
   const [error, setError] = createSignal<string | null>(null);
   const shown = () => groups.latest ?? [];
 
-  async function settle(group: readonly Game[], work: () => Promise<unknown>) {
+  async function settle(group: readonly GameListItem[], work: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
     try {
@@ -39,7 +39,7 @@ export function DuplicatesDialog(props: { onClose: () => void }) {
     }
   }
 
-  const combine = (group: readonly Game[]) => {
+  const combine = (group: readonly GameListItem[]) => {
     const [first, ...rest] = group;
     if (!first) return Promise.resolve();
     return settle(group, () =>

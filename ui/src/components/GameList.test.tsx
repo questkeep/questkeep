@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { store } from "../lib/store";
 import { defaultQuery } from "../lib/query";
-import { makeGame } from "../test-utils";
+import { listedGame, makeGame } from "../test-utils";
 import { GameList } from "./GameList";
 
 vi.mock("../lib/api");
@@ -21,6 +21,7 @@ async function load(games = [makeGame()]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.getGame).mockImplementation(listedGame(api.listGames));
   localStorage.clear();
   store.reset();
 });

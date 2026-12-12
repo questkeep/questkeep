@@ -1,5 +1,14 @@
-import { batch, createEffect, createSignal, on, type Accessor, type Setter } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  type Accessor,
+  type Setter,
+} from "solid-js";
 import type { Game } from "../../bindings/Game";
+import type { GameListItem } from "../../bindings/GameListItem";
 import type { GameQuery } from "../../bindings/GameQuery";
 import type { ViewSection } from "../../bindings/ViewSection";
 import * as api from "../api";
@@ -15,7 +24,7 @@ import {
   step,
   visit,
 } from "../history";
-import { allViews, EXPLORE_ID, type ViewState } from "../views";
+import { allViews, EXPLORE_ID, sameListing, type ViewState } from "../views";
 import { optional } from "./optional";
 import type { Page } from "./types";
 
@@ -30,7 +39,7 @@ export interface HistoryDeps {
   selectedId: Accessor<string | null>;
   viewState: Accessor<ViewState>;
   sections: Accessor<ViewSection[]>;
-  games: Accessor<Game[]>;
+  games: Accessor<GameListItem[]>;
   setPinnedGame: Setter<Game | null>;
   setSelectedId: (id: string | null) => void;
   selectView: (id: string) => void;
@@ -98,11 +107,13 @@ export function createHistory(deps: HistoryDeps) {
       location.viewId === EXPLORE_ID ||
       allViews(sections()).some((view) => view.id === location.viewId);
     const viewId = exists ? location.viewId : (allViews(sections())[0]?.id ?? null);
-    const game =
-      location.gameId === null
+    const listed =
+      location.gameId === null ? undefined : games().find((g) => g.id === location.gameId);
+    const fetched =
+      location.gameId === null || listed
         ? null
-        : (games().find((g) => g.id === location.gameId) ??
-          (await optional(() => api.getGame(location.gameId ?? ""))));
+        : await optional(() => api.getGame(location.gameId ?? ""));
+    const game = listed ?? fetched ?? null;
     batch(() => {
       if (viewId === EXPLORE_ID) {
         if (activeViewId() !== EXPLORE_ID || page() !== "library") openExplore(location.explore);
@@ -112,7 +123,7 @@ export function createHistory(deps: HistoryDeps) {
       if (game) {
         setSelectedId(game.id);
         setDetailsOpen(true);
-        if (!games().some((g) => g.id === game.id)) setPinnedGame(game);
+        if (fetched && !games().some((g) => g.id === fetched.id)) setPinnedGame(fetched);
       } else setDetailsOpen(false);
     });
     scheduleRefresh(0);
@@ -123,19 +134,18 @@ export function createHistory(deps: HistoryDeps) {
   const [history, setHistory] = createSignal<NavHistory>(EMPTY_HISTORY);
   let travelling = false;
   let forceStep = false;
+  // Only a change of what the view lists counts, not a new object (a renamed view, a column).
+  const viewQuery = createMemo(() => viewState().query, undefined, { equals: sameListing });
   createEffect(
-    on(
-      [started, page, activeViewId, detailsOpen, selectedId, () => viewState().query],
-      ([ready]) => {
-        if (!ready) return;
-        const location = currentLocation();
-        const now = history();
-        const previous = now.entries[now.index];
-        const newStep = !travelling && previous && (forceStep || !sameStep(previous, location));
-        forceStep = false;
-        setHistory(newStep ? visit(now, location) : replaceCurrent(now, location));
-      },
-    ),
+    on([started, page, activeViewId, detailsOpen, selectedId, viewQuery], ([ready]) => {
+      if (!ready) return;
+      const location = currentLocation();
+      const now = history();
+      const previous = now.entries[now.index];
+      const newStep = !travelling && previous && (forceStep || !sameStep(previous, location));
+      forceStep = false;
+      setHistory(newStep ? visit(now, location) : replaceCurrent(now, location));
+    }),
   );
 
   async function travel(delta: -1 | 1) {

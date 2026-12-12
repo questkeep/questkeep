@@ -1,4 +1,4 @@
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameUpdate } from "../bindings/GameUpdate";
 import type { PlayAction } from "../bindings/PlayAction";
 import { translator } from "../i18n";
@@ -53,7 +53,7 @@ export function uninstallGame(id: string, copyId: string | null = null): Promise
 }
 
 /** Shows a changed game at once (combining, separating, play order). */
-async function changeEntry(work: () => Promise<Game>): Promise<string | null> {
+async function changeEntry(work: () => Promise<GameListItem>): Promise<string | null> {
   return attempt(async () => {
     const game = await work();
     const open = store.detailsOpen();

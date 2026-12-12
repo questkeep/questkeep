@@ -4,7 +4,7 @@ import Link from "lucide-solid/icons/link";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Trash from "lucide-solid/icons/trash";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { hasStoreCopy } from "../lib/removal";
@@ -41,7 +41,7 @@ const mixedLabel = <T,>(value: T | "mixed" | undefined, label: (v: T) => string)
  * counts and totals, "Change all" for shared fields and actions on all of them.
  */
 export function MultiSelectPanel(props: {
-  games: Game[];
+  games: GameListItem[];
   variant?: "panel" | "page";
   pin?: PanelPin;
   split?: boolean;

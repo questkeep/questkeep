@@ -1,7 +1,7 @@
 import { translator } from "../i18n";
 import { libraryList } from "../i18n/libraryList";
 import { Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import Star from "lucide-solid/icons/star";
 import { store } from "../lib/store";
 import { GameIcon } from "./GameIcon";
@@ -9,7 +9,7 @@ import { SourceIcons, storeNames } from "./SourceIcon";
 import { rowDomId } from "./GameRow";
 
 interface GameRowCompactProps {
-  game: Game;
+  game: GameListItem;
   /** This game is the one the page on the right shows. */
   selected: boolean;
   onSelect: (id: string, event: MouseEvent) => void;

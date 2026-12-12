@@ -1,4 +1,4 @@
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { SortField } from "../bindings/SortField";
 import type { ViewColumn } from "../bindings/ViewColumn";
 import { intlLocale, translator } from "../i18n";
@@ -33,7 +33,7 @@ export interface ColumnDef {
   /** Numbers line up at the end of the cell. */
   numeric?: boolean;
   /** The cell's text; columns without it (source, install state) are drawn by the row. */
-  text?: (game: Game, names: ColumnNames) => string;
+  text?: (game: GameListItem, names: ColumnNames) => string;
 }
 
 /** Shown for a missing value. */

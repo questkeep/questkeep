@@ -229,13 +229,13 @@ describe("api.ui", () => {
 
 describe("api.games, events, theme, invoke", () => {
   it("lists the whole library, hidden games and apps included", async () => {
-    vi.mocked(app.listGames).mockResolvedValue([makeGame()]);
+    vi.mocked(app.listFullGames).mockResolvedValue([makeGame()]);
     const api = makeApi();
     expect((await api.games.list()).map((game) => game.name)).toEqual(["Hades"]);
-    expect(app.listGames).toHaveBeenCalledWith(
+    expect(app.listFullGames).toHaveBeenCalledWith(
       expect.objectContaining({ hidden: "all", kind: "both", sources: [], search: null }),
     );
-    vi.mocked(app.listGames).mockResolvedValue(undefined as never);
+    vi.mocked(app.listFullGames).mockResolvedValue(undefined as never);
     expect(await api.games.list()).toEqual([]);
   });
 

@@ -1,12 +1,15 @@
 import { batch, createMemo, createSignal, type Accessor, type Setter } from "solid-js";
 import type { Game } from "../../bindings/Game";
+import type { GameListItem } from "../../bindings/GameListItem";
 import type { ViewUiState } from "../../bindings/ViewUiState";
 import { rangeSelection, toggleSelected } from "../selection";
 import type { Page } from "./types";
 
 export interface SelectionDeps {
-  games: Accessor<Game[]>;
+  games: Accessor<GameListItem[]>;
   pinnedGame: Accessor<Game | null>;
+  /** The selected game with all its data, once loaded (`game` null: it could not be loaded). */
+  loadedGame: Accessor<{ id: string; game: Game | null } | null>;
   activeViewId: Accessor<string | null>;
   /** What the open view remembers (its selected game is in there). */
   activeUi: Accessor<ViewUiState>;
@@ -17,7 +20,16 @@ export interface SelectionDeps {
 
 /** The selected game and the multi-selection of the open view. */
 export function createSelection(deps: SelectionDeps) {
-  const { games, pinnedGame, activeViewId, activeUi, updateUi, setPage, setDetailsOpen } = deps;
+  const {
+    games,
+    pinnedGame,
+    loadedGame,
+    activeViewId,
+    activeUi,
+    updateUi,
+    setPage,
+    setDetailsOpen,
+  } = deps;
   /** The open view's selected game. */
   const selectedId = () => activeUi().selected;
   /** Games selected together (multi-select), in selection order; empty for one game. */
@@ -41,22 +53,37 @@ export function createSelection(deps: SelectionDeps) {
   const selectedGames = createMemo(() =>
     [...selectedIds()].flatMap((id) => {
       const index = indexById().get(id);
-      return index === undefined ? [] : [games()[index] as Game];
+      return index === undefined ? [] : [games()[index] as GameListItem];
     }),
   );
   const selectedIndex = createMemo(() => {
     const id = selectedId();
     return id === null ? -1 : (indexById().get(id) ?? -1);
   });
-  // Keeps the last known game while it is temporarily filtered out of the list.
-  const selectedGame = createMemo<Game | undefined>((previous) => {
+  /** The selected game's list entry (or the pinned game): what keys and menus act on. */
+  const selectedItem = createMemo<GameListItem | undefined>(() => {
     const id = selectedId();
     if (id === null) return undefined;
     const index = indexById().get(id);
     if (index !== undefined) return games()[index];
     const pinned = pinnedGame();
+    return pinned?.id === id ? pinned : undefined;
+  });
+  /**
+   * The selected game with all its data, for the details panel. Keeps the last known game while
+   * it is temporarily filtered out of the list, and the one shown before while another loads
+   * (the panel stays put instead of flashing empty).
+   */
+  const selectedGame = createMemo<Game | undefined>((previous) => {
+    const id = selectedId();
+    if (id === null) return undefined;
+    const known = selectedItem() !== undefined || previous?.id === id;
+    if (!known) return undefined;
+    const loaded = loadedGame();
+    if (loaded?.id === id) return loaded.game ?? undefined;
+    const pinned = pinnedGame();
     if (pinned?.id === id) return pinned;
-    return previous?.id === id ? previous : undefined;
+    return previous;
   });
 
   /** Selects a game in the open view (remembered per view). */
@@ -117,12 +144,14 @@ export function createSelection(deps: SelectionDeps) {
     setSelectedId,
     selectedIds,
     selectedGames,
+    selectedItem,
     selectedGame,
     selectGame,
     /** The members `store` hands out. */
     expose: {
       selectedId,
       selectedIndex,
+      selectedItem,
       selectedGame,
       // selection
       selectGame,

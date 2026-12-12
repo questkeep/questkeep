@@ -88,6 +88,15 @@ function sameQuery(a: GameQuery, b: GameQuery): boolean {
   return a.sort === b.sort && a.descending === b.descending && sameFilters(a, b);
 }
 
+/**
+ * Whether two queries list the same games in the same order (keyword and limit included): the
+ * open view's query memo compares with it, so changes that list nothing new (a column's width,
+ * a view's name) don't reload the list or jump it to the top.
+ */
+export function sameListing(a: GameQuery, b: GameQuery): boolean {
+  return sameQuery(a, b) && (a.search ?? null) === (b.search ?? null) && a.limit === b.limit;
+}
+
 /** Whether two queries filter the same games (sort order and keyword aside). */
 export function sameFilters(a: GameQuery, b: GameQuery): boolean {
   return (

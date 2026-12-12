@@ -1,7 +1,7 @@
 import ExternalLink from "lucide-solid/icons/external-link";
 import Search from "lucide-solid/icons/search";
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellApps } from "../i18n/shellApps";
 import { activateGame } from "../lib/actions";
@@ -21,7 +21,7 @@ const loadApps = (_revision: number) =>
   api.listGames({ ...defaultQuery(), kind: "apps", sort: "playtime", descending: true });
 
 // The launcher stays open behind the menu (the menu counts as inside it, see Popover).
-function menu(app: Game, event: MouseEvent) {
+function menu(app: GameListItem, event: MouseEvent) {
   event.preventDefault();
   store.openContextMenu(app.id, { x: event.clientX, y: event.clientY }, app);
 }
@@ -50,7 +50,7 @@ export function AppsLauncher(props: {
 
   onMount(() => queueMicrotask(() => input?.focus()));
 
-  function start(app: Game) {
+  function start(app: GameListItem) {
     props.onClose(false);
     void activateGame(app.id);
   }

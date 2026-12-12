@@ -1,19 +1,24 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { createResource, type Accessor } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { toolIcons } from "./api";
 import { store } from "./store";
 
 /**
  * The pictures of a game's tools, by tool id: the picked icon, else the program's icon or the
- * link's favicon. Asked again when the game changes (saving tools reports that) and when a
- * favicon arrives.
+ * link's favicon. Asked again when the game changes and when a favicon arrives.
  */
-export function createToolIcons(game: Accessor<Game>): Accessor<Map<string, string>> {
+export function createToolIcons(game: Accessor<GameListItem>): Accessor<Map<string, string>> {
   const [icons] = createResource(
-    () => ({ id: game().id, changed: game(), version: store.siteIconsVersion() }),
-    ({ id, version }) =>
-      Promise.resolve()
+    // A string key: a fresh copy of the same game loads nothing again (saving tools reports a
+    // change of the game, which counts up its version).
+    () => {
+      const id = game().id;
+      return JSON.stringify([id, store.gameVersion(id), store.siteIconsVersion()]);
+    },
+    (key) => {
+      const [id, , version] = JSON.parse(key) as [string, number, number];
+      return Promise.resolve()
         .then(() => toolIcons(id))
         .then(
           (files) =>
@@ -24,7 +29,8 @@ export function createToolIcons(game: Accessor<Game>): Accessor<Map<string, stri
               ]),
             ),
         )
-        .catch(() => new Map<string, string>()),
+        .catch(() => new Map<string, string>());
+    },
   );
   return () => icons.latest ?? new Map<string, string>();
 }

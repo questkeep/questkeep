@@ -1,6 +1,6 @@
 import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
 import { createSignal, For, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { ScriptVariable } from "../bindings/ScriptVariable";
 import { translator } from "../i18n";
 import { scriptsText } from "../i18n/scripts";
@@ -16,8 +16,8 @@ const tr = translator(scriptsText);
  */
 export function ScriptVariables(props: {
   variables: readonly ScriptVariable[];
-  game: Game | undefined;
-  onGame: (game: Game) => void;
+  game: GameListItem | undefined;
+  onGame: (game: GameListItem) => void;
   syntax: VariableSyntax;
   /** The env / placeholder switch only matters for the code editor. */
   canSwitch: boolean;

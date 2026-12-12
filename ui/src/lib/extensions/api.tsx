@@ -176,7 +176,7 @@ export function createApi(plugin: ApiPlugin, settings: SettingsController): Ques
     games: {
       async list() {
         // A stubbed command (tests) may answer with nothing.
-        const games = await app.listGames({ ...defaultQuery(), hidden: "all", kind: "both" });
+        const games = await app.listFullGames({ ...defaultQuery(), hidden: "all", kind: "both" });
         return (games ?? []) as Game[];
       },
       async get(gameId) {

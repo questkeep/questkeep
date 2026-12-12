@@ -1,6 +1,6 @@
 import Check from "lucide-solid/icons/check";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameQuery } from "../bindings/GameQuery";
 import { translator } from "../i18n";
 import { settingsLibrary } from "../i18n/settingsLibrary";
@@ -25,10 +25,10 @@ export function AutoFilterEditor(props: {
   query: GameQuery;
   onChange: (query: GameQuery) => void;
   intro: string;
-  marked?: (game: Game) => boolean;
+  marked?: (game: GameListItem) => boolean;
   markedLabel?: string;
 }) {
-  const [matches, setMatches] = createSignal<Game[] | null>(null);
+  const [matches, setMatches] = createSignal<GameListItem[] | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;

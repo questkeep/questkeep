@@ -3,7 +3,7 @@ import X from "lucide-solid/icons/x";
 import { createMemo, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
 import type { ActivityCursor } from "../bindings/ActivityCursor";
 import type { ActivityItem } from "../bindings/ActivityItem";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { activity as dict } from "../i18n/activity";
 import {
@@ -28,7 +28,7 @@ const FOCUSABLE =
  * A game's whole log in a panel from the right (from the game page, its "…" menu and its
  * right-click menu). Focus stays inside until it closes and then goes back where it was.
  */
-export function ActivityDrawer(props: { game: Game; onClose: () => void }) {
+export function ActivityDrawer(props: { game: GameListItem; onClose: () => void }) {
   const titleId = createUniqueId();
   const [filter, setFilter] = createSignal<LibraryFilter>({
     ...DEFAULT_LIBRARY_FILTER,

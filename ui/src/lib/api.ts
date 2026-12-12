@@ -9,6 +9,7 @@ import type { ActivityPage } from "../bindings/ActivityPage";
 import type { ActivityPart } from "../bindings/ActivityPart";
 import type { ActivityQuery } from "../bindings/ActivityQuery";
 import type { ActivityStats } from "../bindings/ActivityStats";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { SystemPage } from "../bindings/SystemPage";
 import type { SystemQuery } from "../bindings/SystemQuery";
 import type { AccountWarning } from "../bindings/AccountWarning";
@@ -93,7 +94,14 @@ import type { ScriptVariable } from "../bindings/ScriptVariable";
 import type { ViewUpdate } from "../bindings/ViewUpdate";
 
 /** The only module that talks to the Rust core. Every command may reject with a string. */
-export const listGames = (query: GameQuery) => invoke<Game[]>("list_games", { query });
+/**
+ * The games of `query` as list entries (what the grid, the list and the pickers show); with
+ * `ids`, only those of them that match (the games of an event).
+ */
+export const listGames = (query: GameQuery, ids?: readonly string[]) =>
+  invoke<GameListItem[]>("list_game_items", { query, ids: ids ?? null });
+/** The games of `query` with all their data (extensions' `games.list()`). */
+export const listFullGames = (query: GameQuery) => invoke<Game[]>("list_games", { query });
 export const getGame = (id: string) => invoke<Game>("get_game", { id });
 /** How many games each query matches, in order. */
 export const countGames = (queries: GameQuery[]) => invoke<number[]>("count_games", { queries });

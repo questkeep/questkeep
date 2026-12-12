@@ -2,7 +2,7 @@ import Dices from "lucide-solid/icons/dices";
 import Download from "lucide-solid/icons/download";
 import Play from "lucide-solid/icons/play";
 import { createMemo, createSignal, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { randomGame } from "../i18n/randomGame";
 import { shellCommandBar } from "../i18n/shellCommandBar";
@@ -28,11 +28,11 @@ const [installedOnly, setInstalledOnly] = createSignal(true);
  */
 export function RandomGameDialog(props: { onClose: () => void }) {
   // The view's games when the dialog opened; a sync meanwhile does not change the pool.
-  const games: readonly Game[] = store.games();
+  const games: readonly GameListItem[] = store.games();
   const view = store.activeView();
   const pool = createMemo(() => randomPool(games, installedOnly()));
   const [seen, setSeen] = createSignal<string[]>([]);
-  const [game, setGame] = createSignal<Game | null>(null);
+  const [game, setGame] = createSignal<GameListItem | null>(null);
 
   function pickAnother() {
     const next = nextPick(pool(), seen());

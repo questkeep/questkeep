@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { store } from "../lib/store";
-import { makeGame } from "../test-utils";
+import { listedGame, makeGame } from "../test-utils";
 import { DetailsView } from "./DetailsView";
 
 vi.mock("../lib/api");
@@ -20,6 +20,7 @@ async function load(games = [makeGame()]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.getGame).mockImplementation(listedGame(api.listGames));
   localStorage.clear();
   store.reset();
   vi.mocked(api.launchGame).mockResolvedValue(undefined);
@@ -50,7 +51,8 @@ describe("DetailsView", () => {
       <DetailsView listWidth={320} minListWidth={240} maxListWidth={600} />
     ));
     await waitFor(() => expect(store.selectedId()).toBe("a"));
-    expect(page()).toHaveClass("details--page");
+    // The page loads the whole game (list entries leave long fields out).
+    await waitFor(() => expect(page()).toHaveClass("details--page"));
     expect(page().querySelector("h2")).toHaveTextContent("Alpha");
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close details" })).toBeNull();
@@ -71,14 +73,14 @@ describe("DetailsView", () => {
     await load([makeGame({ id: "a", name: "Alpha" }), makeGame({ id: "b", name: "Beta" })]);
     store.selectGame("b");
     render(() => <DetailsView listWidth={320} minListWidth={240} maxListWidth={600} />);
-    expect(page().querySelector("h2")).toHaveTextContent("Beta");
+    await waitFor(() => expect(page().querySelector("h2")).toHaveTextContent("Beta"));
     await fireEvent.click(screen.getByRole("option", { name: "Alpha" }));
     expect(store.selectedId()).toBe("a");
     expect(store.detailsOpen()).toBe(false);
-    expect(page().querySelector("h2")).toHaveTextContent("Alpha");
+    await waitFor(() => expect(page().querySelector("h2")).toHaveTextContent("Alpha"));
     await fireEvent.keyDown(screen.getByRole("listbox", { name: "Games" }), { key: "ArrowDown" });
     expect(store.selectedId()).toBe("b");
-    expect(page().querySelector("h2")).toHaveTextContent("Beta");
+    await waitFor(() => expect(page().querySelector("h2")).toHaveTextContent("Beta"));
   });
 
   it("keeps the actions of the panel on the page", async () => {

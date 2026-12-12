@@ -1,7 +1,7 @@
 import GripVertical from "lucide-solid/icons/grip-vertical";
 import X from "lucide-solid/icons/x";
 import { createResource, createSignal, For, Show } from "solid-js";
-import type { Game } from "../../bindings/Game";
+import type { GameListItem } from "../../bindings/GameListItem";
 import type { QuickLaunchItem } from "../../bindings/QuickLaunchItem";
 import type { TrayIconStyle } from "../../bindings/TrayIconStyle";
 import { translator } from "../../i18n";
@@ -54,7 +54,7 @@ export function TraySettings(props: { model: SettingsModel }) {
   const tray = () =>
     props.model.settings()?.tray ?? { icon: "questkeep", quickLaunchRows: 3, quickLaunch: null };
   const items = () => draft() ?? quickLaunchItems(tray().quickLaunch, store.launchers());
-  const app = (id: string): Game | undefined => apps()?.find((a) => a.id === id);
+  const app = (id: string): GameListItem | undefined => apps()?.find((a) => a.id === id);
   const label = (item: QuickLaunchItem) =>
     item.kind === "store" ? sourceName(item.id) : (app(item.id)?.name ?? tr("quickLaunchGone"));
 

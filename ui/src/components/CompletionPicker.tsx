@@ -2,7 +2,7 @@ import { translator } from "../i18n";
 import { gameChrome } from "../i18n/gameChrome";
 import ChevronDown from "lucide-solid/icons/chevron-down";
 import { createSignal, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { store } from "../lib/store";
 import { Menu } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
@@ -12,7 +12,7 @@ const tr = translator(gameChrome);
 const statuses = () => store.completion().statuses;
 
 /** A game's completion status as a button that opens the list of statuses. */
-export function CompletionPicker(props: { game: Game }) {
+export function CompletionPicker(props: { game: GameListItem }) {
   const [anchor, setAnchor] = createSignal<PopoverAnchor | null>(null);
   let button: HTMLButtonElement | undefined;
   const current = () => statuses().find((s) => s.id === props.game.completionStatus);

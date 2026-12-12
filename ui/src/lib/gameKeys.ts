@@ -1,4 +1,4 @@
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { updateGame } from "./actions";
@@ -15,7 +15,7 @@ const tr = translator(shellCommon);
  */
 export function handleGameKeys(
   event: KeyboardEvent,
-  game: Game | undefined,
+  game: GameListItem | undefined,
   element: Element | null,
 ): boolean {
   if (!game) return false;

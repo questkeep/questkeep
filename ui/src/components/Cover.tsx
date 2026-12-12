@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { store } from "../lib/store";
 
 export function hueFor(name: string): number {
@@ -18,7 +18,7 @@ export function initialsFor(name: string): string {
  * Cover art, or a gradient placeholder when there is none or the image fails to load. With
  * `showName` the placeholder also shows the game's name (cards hide their title otherwise).
  */
-export function Cover(props: { game: Game; showName?: boolean }) {
+export function Cover(props: { game: GameListItem; showName?: boolean }) {
   const [failed, setFailed] = createSignal(false);
   const url = createMemo(() => store.coverUrl(props.game));
   createEffect(on(url, () => setFailed(false), { defer: true }));

@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { store } from "../lib/store";
-import { makeGame, makeScript } from "../test-utils";
+import { listedGame, makeGame, makeScript } from "../test-utils";
 import { CommandBar } from "./CommandBar";
 import { DetailsPanel } from "./DetailsPanel";
 import { GameActionButtons } from "./GameActionButtons";
@@ -43,6 +43,7 @@ function give(...actions: ReturnType<typeof action>[]) {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.mocked(api.getGame).mockImplementation(listedGame(api.listGames));
   store.reset();
   vi.mocked(listen).mockResolvedValue(() => undefined);
   vi.mocked(api.runScript).mockResolvedValue(undefined);

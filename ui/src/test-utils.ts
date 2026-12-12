@@ -3,6 +3,8 @@ import type { RuntimeInfo } from "./bindings/RuntimeInfo";
 import type { Script } from "./bindings/Script";
 import type { ScriptVariable } from "./bindings/ScriptVariable";
 import type { Game } from "./bindings/Game";
+import type { GameListItem } from "./bindings/GameListItem";
+import type { GameQuery } from "./bindings/GameQuery";
 import type { PluginFolder } from "./bindings/PluginFolder";
 import type { PluginInfo } from "./bindings/PluginInfo";
 import type { PluginChanges } from "./bindings/PluginChanges";
@@ -13,6 +15,19 @@ import type { RegistryPluginPreview } from "./bindings/RegistryPluginPreview";
 import type { RegistryPluginView } from "./bindings/RegistryPluginView";
 import type { RegistryVersionView } from "./bindings/RegistryVersionView";
 import type { StoreSettings } from "./bindings/StoreSettings";
+
+/**
+ * A `getGame` mock that answers with the game the `listGames` mock lists (the tests' list
+ * entries are whole games): `vi.mocked(api.getGame).mockImplementation(listedGame(api.listGames))`.
+ */
+export function listedGame(
+  list: (query: GameQuery) => Promise<GameListItem[]>,
+): (id: string) => Promise<Game> {
+  return async (id) => {
+    const games = (await list({} as GameQuery)) ?? [];
+    return games.find((game) => game.id === id) as Game;
+  };
+}
 
 /** A game; unless `copies` is given, its only copy is itself (as the core reports it). */
 export function makeGame(overrides: Partial<Game> = {}): Game {

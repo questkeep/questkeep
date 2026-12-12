@@ -1,10 +1,10 @@
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { store } from "../lib/store";
 import { hueFor, initialsFor } from "./Cover";
 
 /** The game's small icon (from its executable or store), or a coloured initials square. */
-export function GameIcon(props: { game: Game }) {
+export function GameIcon(props: { game: GameListItem }) {
   const [failed, setFailed] = createSignal(false);
   const url = createMemo(() => store.iconUrl(props.game));
   createEffect(on(url, () => setFailed(false), { defer: true }));

@@ -1,6 +1,15 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  on,
+  onCleanup,
+  untrack,
+} from "solid-js";
 import { createStore } from "solid-js/store";
 import type { AccountWarning } from "../bindings/AccountWarning";
 import type { SidebarPage } from "../bindings/SidebarPage";
@@ -13,6 +22,7 @@ import type { Category } from "../bindings/Category";
 import type { CompletionSettings } from "../bindings/CompletionSettings";
 import type { CoreEvent } from "../bindings/CoreEvent";
 import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { GroupBy } from "../bindings/GroupBy";
 import type { ListField } from "../bindings/ListField";
@@ -30,6 +40,7 @@ import type { ValueCount } from "../bindings/ValueCount";
 import type { PopoverAnchor } from "../components/Popover";
 import * as api from "./api";
 import { errorMessage } from "./errors";
+import { isFullGame } from "./gameData";
 import { findPage, isPluginPage, resetRegistry } from "./extensions/registry";
 import { allViews, EXPLORE_ID, viewForGame } from "./views";
 import { backupLabel, IDLE_WORK, workLabel, type BackgroundWork } from "./backgroundWork";
@@ -92,11 +103,14 @@ function createAppStore() {
     anchor: PopoverAnchor;
     returnTo: Element | null;
     /** The game itself, for one that isn't in the open view (the apps launcher). */
-    game?: Game;
+    game?: GameListItem;
   } | null>(null);
   /** Games on the combine screen, if it is open. */
   const [combining, setCombining] = createSignal<readonly string[] | null>(null);
-  const [games, setGames] = createSignal<Game[]>([]);
+  /** The open view's games as list entries (without the long fields the details panel loads). */
+  const [games, setGames] = createSignal<GameListItem[]>([]);
+  /** The selected game with all its data, once loaded (`game` null: it could not be loaded). */
+  const [loadedGame, setLoadedGame] = createSignal<{ id: string; game: Game | null } | null>(null);
   const [detailsOpen, setDetailsOpen] = createSignal(false);
   const [running, setRunning] = createSignal<ReadonlySet<string>>(new Set());
   const [providers, setProviders] = createSignal<ProviderInfo[]>([]);
@@ -142,6 +156,8 @@ function createAppStore() {
   /** The settings section to scroll to when the settings page opens next. */
   const [settingsSection, setSettingsSection] = createSignal<string | null>(null);
   const [coverVersions, setCoverVersions] = createStore<Record<string, number>>({});
+  /** How often each game changed (by entry id): a key for what is loaded per game. */
+  const [gameVersions, setGameVersions] = createStore<Record<string, number>>({});
   const [page, setPage] = createSignal<Page>("library");
   const [showStartPage, setShowStartPage] = createSignal(true);
   const [showStatisticsPage, setShowStatisticsPage] = createSignal(true);
@@ -227,6 +243,7 @@ function createAppStore() {
   const selection = createSelection({
     games,
     pinnedGame,
+    loadedGame,
     activeViewId,
     activeUi,
     updateUi,
@@ -237,16 +254,48 @@ function createAppStore() {
     selectedId,
     selectedIds,
     selectedGames,
-    selectedGame,
+    selectedItem,
     setMulti,
     setSelectedId,
     selectGame,
   } = selection;
+
+  let loadSeq = 0;
+  /** Loads the selected game with all its data (again, after it changed). */
+  async function loadSelectedGame(id: string) {
+    const seq = ++loadSeq;
+    let game: Game | null = null;
+    try {
+      game = (await api.getGame(id)) ?? null;
+      if (game?.id !== id) game = null;
+    } catch {
+      // Shown as no game; the list reports errors.
+    }
+    if (seq === loadSeq && selectedId() === id) setLoadedGame({ id, game });
+  }
+  createEffect(
+    on(selectedId, (id) => {
+      if (id === null || loadedGame()?.id === id) return;
+      // A game opened from elsewhere (a link, the tray) came with all its data.
+      const pinned = untrack(pinnedGame);
+      if (pinned?.id === id) setLoadedGame({ id, game: pinned });
+      else void loadSelectedGame(id);
+    }),
+  );
+  /** Loads the selected game again when the changed games `ids` include it (or a copy of it). */
+  function reloadSelected(ids: readonly string[]) {
+    const game = loadedGame()?.game;
+    if (!game || selectedId() !== game.id) return;
+    if (ids.includes(game.id) || game.copies.some((c) => ids.includes(c.id))) {
+      void loadSelectedGame(game.id);
+    }
+  }
   const views = createViews({
     activeViewId,
     setActiveViewId,
     sidebarPages,
     setSidebarPages,
+    games,
     setGames,
     setViewUi,
     setPage,
@@ -269,6 +318,7 @@ function createAppStore() {
     viewState,
     refresh,
     scheduleRefresh,
+    refreshChanged,
     selectView,
     openExplore,
     resetExplore,
@@ -293,7 +343,15 @@ function createAppStore() {
    * that does. A game no view contains opens in Explore with its filters reset (and is shown
    * over it when even those leave it out, e.g. a hidden game).
    */
-  function openGamePage(game: Game) {
+  function openGamePage(game: Game | GameListItem) {
+    // Which view shows the game depends on all its data (a filter may look at its notes).
+    if (!isFullGame(game)) {
+      void Promise.resolve()
+        .then(() => api.getGame(game.id))
+        .then((full) => full && openGamePage(full))
+        .catch((error: unknown) => pushToast("error", errorMessage(error)));
+      return;
+    }
     const target = viewForGame(sections(), drafts(), activeViewId(), game);
     nav.forceNextStep();
     batch(() => {
@@ -308,6 +366,7 @@ function createAppStore() {
           Object.keys(state.pickedGroup).length === 0 ? state : { ...state, pickedGroup: {} },
         );
       }
+      setLoadedGame({ id: game.id, game });
       setSelectedId(game.id);
       setDetailsOpen(true);
       setActivityGame(null);
@@ -362,7 +421,7 @@ function createAppStore() {
   }
 
   /** The game whose activity drawer is open. */
-  const [activityGame, setActivityGame] = createSignal<Game | null>(null);
+  const [activityGame, setActivityGame] = createSignal<GameListItem | null>(null);
   /** What the Activity page opened with. */
   const [activityRequest, setActivityRequest] = createSignal<ActivityRequest>({
     seq: 0,
@@ -559,10 +618,11 @@ function createAppStore() {
   async function setCompletionStatus(ids: string[], status: string | null) {
     try {
       await api.setCompletionStatus(ids, status);
-      for (const game of await Promise.all(ids.map((id) => api.getGame(id)))) {
-        upsertGame(game);
-        if (pinnedGame()?.id === game.id) setPinnedGame(game);
-      }
+      // Reads only these games (all of the view for a large selection), like a core event does.
+      refreshChanged(ids);
+      reloadSelected(ids);
+      const pinned = pinnedGame();
+      if (pinned && ids.includes(pinned.id)) setPinnedGame(await api.getGame(pinned.id));
     } catch (error) {
       pushToast("error", errorMessage(error));
     }
@@ -618,12 +678,12 @@ function createAppStore() {
 
   /** Opens a game's context menu; focus goes back to where it was when it closes. Pass the
    *  game when the open view may not contain it. */
-  function openContextMenu(id: string, anchor: PopoverAnchor, game?: Game) {
+  function openContextMenu(id: string, anchor: PopoverAnchor, game?: GameListItem) {
     setContextMenu({ id, anchor, returnTo: document.activeElement, game });
   }
 
   /** A game on a start page shelf (it isn't in the open view): the fresh copy for its menu. */
-  function shelfGame(id: string): Game | undefined {
+  function shelfGame(id: string): GameListItem | undefined {
     const data = startData();
     return [...(data?.recentlyPlayed ?? []), ...(data?.recentlyAdded ?? [])].find(
       (s) => s.game.id === id,
@@ -646,34 +706,53 @@ function createAppStore() {
   }
 
   /** Replaces one game in the list with a fresher copy (e.g. a command result). */
-  function upsertGame(game: Game) {
-    setGames((list) => list.map((g) => (g.id === game.id ? game : g)));
+  function upsertGame(game: GameListItem | Game) {
+    batch(() => {
+      setGames((list) => list.map((g) => (g.id === game.id ? game : g)));
+      if (isFullGame(game) && loadedGame()?.id === game.id) setLoadedGame({ id: game.id, game });
+    });
+  }
+
+  /** The changed games `ids` (games or store copies) with the entries of the copies. */
+  function withEntries(ids: readonly string[]): Set<string> {
+    const all = new Set(ids);
+    for (const id of ids) {
+      const entry = entryOfCopy().get(id);
+      if (entry !== undefined) all.add(entry);
+    }
+    return all;
   }
 
   function bumpCover(ids: readonly string[]) {
     batch(() => {
-      for (const id of ids) setCoverVersions(id, (v) => (v ?? 0) + 1);
+      for (const id of withEntries(ids)) setCoverVersions(id, (v) => (v ?? 0) + 1);
     });
   }
 
-  function imageUrl(game: Game, path: string | null): string | null {
+  function bumpGames(ids: readonly string[]) {
+    batch(() => {
+      for (const id of withEntries(ids)) setGameVersions(id, (v) => (v ?? 0) + 1);
+    });
+  }
+
+  function imageUrl(game: GameListItem, path: string | null): string | null {
     if (path === null) return null;
     return `${convertFileSrc(path)}?v=${coverVersions[game.id] ?? 0}`;
   }
 
-  function coverUrl(game: Game): string | null {
+  function coverUrl(game: GameListItem): string | null {
     return imageUrl(game, game.coverPath);
   }
 
-  function iconUrl(game: Game): string | null {
+  function iconUrl(game: GameListItem): string | null {
     return imageUrl(game, game.iconPath);
   }
 
-  function backgroundUrl(game: Game): string | null {
+  function backgroundUrl(game: GameListItem): string | null {
     return imageUrl(game, game.backgroundPath);
   }
 
-  function logoUrl(game: Game): string | null {
+  function logoUrl(game: GameListItem): string | null {
     return imageUrl(game, game.logoPath);
   }
 
@@ -707,10 +786,12 @@ function createAppStore() {
     selectedId,
     selectGame,
     setGames,
-    upsertGame,
+    reloadSelected,
     setRunningState,
     bumpCover,
+    bumpGames,
     scheduleRefresh,
+    refreshChanged,
     scheduleStartRefresh,
     setLibraryRevision,
     setScriptsRevision,
@@ -957,6 +1038,7 @@ function createAppStore() {
       setViewUi({});
       setPinnedGame(null);
       setGames([]);
+      setLoadedGame(null);
       setLoading(false);
       setDetailsOpen(false);
       setPage("library");
@@ -1052,7 +1134,7 @@ function createAppStore() {
         (games().find((g) => g.id === open.id) ??
           shelfGame(open.id) ??
           open.game ??
-          selectedGame());
+          selectedItem());
       if (!open || game?.id !== open.id) return null;
       // On a game of a multi-selection the menu acts on all selected games.
       const all = selectedGames();
@@ -1123,7 +1205,7 @@ function createAppStore() {
     showStatisticsPage,
     showStatistics,
     activityGame,
-    openActivityDrawer: (game: Game) => setActivityGame(game),
+    openActivityDrawer: (game: GameListItem) => setActivityGame(game),
     closeActivityDrawer: () => setActivityGame(null),
     activityRequest,
     activityChange,
@@ -1152,6 +1234,8 @@ function createAppStore() {
     libraryRevision,
     upsertGame,
     bumpCover,
+    /** How often the game `id` changed since the app started (a resource key). */
+    gameVersion: (id: string) => gameVersions[id] ?? 0,
     coverUrl,
     iconUrl,
     backgroundUrl,

@@ -8,7 +8,7 @@ import type { QuestkeepApi } from "./lib/extensions/types";
 import { store } from "./lib/store";
 import type { ViewLayout } from "./bindings/ViewLayout";
 import type { Settings } from "./bindings/Settings";
-import { byTooltip, makeGame, makePlugin } from "./test-utils";
+import { byTooltip, listedGame, makeGame, makePlugin } from "./test-utils";
 
 vi.mock("./lib/api");
 vi.mock("@tauri-apps/api/core", () => ({
@@ -44,6 +44,7 @@ beforeEach(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
   vi.clearAllMocks();
+  vi.mocked(api.getGame).mockImplementation(listedGame(api.listGames));
   localStorage.clear();
   store.reset();
   vi.mocked(api.listProviders).mockResolvedValue([
@@ -278,7 +279,7 @@ describe("App", () => {
     const { container } = render(() => <App />);
     await fireEvent.click(await screen.findByRole("gridcell", { name: "Hades" }));
     expect(container.querySelector(".tile--open")).not.toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Close details" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Close details" }));
     expect(container.querySelector(".tile--open")).toBeNull();
     expect(container.querySelector(".details")).toBeNull();
 
@@ -295,6 +296,7 @@ describe("App", () => {
     const { container } = render(() => <App />);
     await fireEvent.click(await screen.findByRole("gridcell", { name: "Hades" }));
     const panel = () => container.querySelector(".details");
+    await waitFor(() => expect(panel()).not.toBeNull());
     expect(panel()).not.toHaveClass("details--split");
 
     resizeAll(1400);
@@ -326,6 +328,7 @@ describe("App", () => {
     expect(store.panelFloating()).toBe(true);
     expect(container.querySelector(".details")).toBeNull();
     await fireEvent.click(screen.getByRole("gridcell", { name: "Hades" }));
+    await waitFor(() => expect(container.querySelector(".details")).not.toBeNull());
     const panel = container.querySelector(".details");
     expect(panel).not.toHaveClass("details--split");
     await fireEvent.click(screen.getByRole("button", { name: "Dock panel" }));

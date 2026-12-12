@@ -1,7 +1,7 @@
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 
 /** The games a random pick chooses from: the view's games, only installed ones if asked. */
-export function randomPool(games: readonly Game[], installedOnly: boolean): Game[] {
+export function randomPool(games: readonly GameListItem[], installedOnly: boolean): GameListItem[] {
   return installedOnly ? games.filter((game) => game.installed) : [...games];
 }
 
@@ -11,10 +11,10 @@ export function randomPool(games: readonly Game[], installedOnly: boolean): Game
  * it is the only game). Returns the pick and the updated `seen`; `null` for an empty pool.
  */
 export function nextPick(
-  pool: readonly Game[],
+  pool: readonly GameListItem[],
   seen: readonly string[],
   random: () => number = Math.random,
-): { game: Game | null; seen: string[] } {
+): { game: GameListItem | null; seen: string[] } {
   if (pool.length === 0) return { game: null, seen: [...seen] };
   const shown = new Set(seen);
   let fresh = pool.filter((game) => !shown.has(game.id));

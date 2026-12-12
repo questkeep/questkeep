@@ -10,7 +10,7 @@ import ScrollText from "lucide-solid/icons/scroll-text";
 import Search from "lucide-solid/icons/search";
 import SettingsIcon from "lucide-solid/icons/settings";
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { librarySidebar } from "../i18n/librarySidebar";
 import { randomGame } from "../i18n/randomGame";
@@ -145,12 +145,12 @@ export function CommandBar(props: {
 }) {
   const [open, setOpen] = createSignal(false);
   const [text, setText] = createSignal("");
-  const [results, setResults] = createSignal<Game[]>([]);
+  const [results, setResults] = createSignal<GameListItem[]>([]);
   const [selected, setSelected] = createSignal(0);
   // "Run: …" for the action scripts of the selected game.
-  const actions = createGameActions(() => store.selectedGame()?.id ?? null);
+  const actions = createGameActions(() => store.selectedItem()?.id ?? null);
   const allCommands = (): AppCommand[] => {
-    const game = store.selectedGame();
+    const game = store.selectedItem();
     return [
       ...navigationCommands(),
       {
@@ -212,15 +212,14 @@ export function CommandBar(props: {
             await api.listGames({ ...defaultQuery(), search, hidden: "all", kind: "both" }),
             search,
           )
-        : (
-            await api.listGames({
-              ...defaultQuery(),
-              played: "played",
-              kind: "both",
-              sort: "lastPlayed",
-              descending: true,
-            })
-          ).slice(0, RECENT_COUNT);
+        : await api.listGames({
+            ...defaultQuery(),
+            played: "played",
+            kind: "both",
+            sort: "lastPlayed",
+            descending: true,
+            limit: RECENT_COUNT,
+          });
       if (current !== seq) return;
       setResults(games);
       setSelected(0);
@@ -259,7 +258,7 @@ export function CommandBar(props: {
     clearTimeout(timer);
   });
 
-  function run(game: Game | undefined, act: boolean) {
+  function run(game: GameListItem | undefined, act: boolean) {
     if (!game) return;
     close();
     if (!act) {

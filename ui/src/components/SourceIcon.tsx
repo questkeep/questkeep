@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { storesOf } from "../lib/copies";
 import Store from "lucide-solid/icons/store";
 import { sourceInfo } from "../lib/sources";
@@ -27,12 +27,12 @@ export function sourceName(source: string): string {
 }
 
 /** Names of every store a game is in, in play order ("Steam, Epic Games"). */
-export function storeNames(game: Game): string {
+export function storeNames(game: GameListItem): string {
   return storesOf(game).map(sourceName).join(", ");
 }
 
 /** Logos of every store a game is in, in play order (decorative; give the names as text). */
-export function SourceIcons(props: { game: Game }) {
+export function SourceIcons(props: { game: GameListItem }) {
   return (
     <span class="source-icons" aria-hidden="true">
       <For each={storesOf(props.game)}>{(source) => <SourceIcon source={source} />}</For>

@@ -1,4 +1,4 @@
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 
 export type PrimaryAction = "play" | "install" | "running";
 
@@ -8,7 +8,7 @@ export type PrimaryAction = "play" | "install" | "running";
  * no button.
  */
 export function primaryAction(
-  game: Pick<Game, "installed" | "sourceGameId">,
+  game: Pick<GameListItem, "installed" | "sourceGameId">,
   running: boolean,
 ): PrimaryAction | null {
   if (running) return "running";

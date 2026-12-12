@@ -242,6 +242,20 @@ describe("Menus", () => {
 });
 
 describe("Command bar", () => {
+  it("asks only for the few recently played games it shows", async () => {
+    render(() => <TitleBar onAdd={vi.fn<() => void>()} />);
+    const input = screen.getByRole("combobox", { name: "Find a game" });
+    vi.mocked(api.listGames).mockResolvedValue([]);
+    await fireEvent.input(input, { target: { value: "ha" } });
+    await fireEvent.input(input, { target: { value: "" } });
+    await vi.waitFor(() =>
+      expect(vi.mocked(api.listGames).mock.lastCall?.[0]).toMatchObject({
+        sort: "lastPlayed",
+        limit: 5,
+      }),
+    );
+  });
+
   it("finds games anywhere and opens the selected one's page", async () => {
     const hades = makeGame({ id: "h", name: "Hades", sortingName: "hades" });
     const halo = makeGame({ id: "o", name: "Halo", sortingName: "halo", hidden: true });

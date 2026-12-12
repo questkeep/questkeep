@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Game } from "../bindings/Game";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { LibraryView } from "../bindings/LibraryView";
@@ -207,11 +207,78 @@ describe("store", () => {
     expect(store.pluginUpdatesOpen()).toBe(false);
   });
 
-  it("bumps cover versions on gamesChanged", () => {
-    const game = makeGame({ coverPath: "x.jpg" });
+  it("reloads pictures only on imagesChanged, also for a store copy's change", async () => {
+    const [own] = makeGame().copies;
+    if (!own) throw new Error("makeGame gives every game its own copy");
+    const copy = { ...own, id: "c2", source: "gog" };
+    const game = makeGame({ coverPath: "x.jpg", copies: [own, copy] });
+    vi.mocked(api.listGames).mockResolvedValue([game]);
+    await store.refresh();
     expect(store.coverUrl(game)).toBe("x.jpg?v=0");
     store.handleCoreEvent({ type: "gamesChanged", ids: ["g1"] });
+    expect(store.coverUrl(game)).toBe("x.jpg?v=0");
+    expect(store.gameVersion("g1")).toBe(1);
+    store.handleCoreEvent({ type: "imagesChanged", ids: ["g1"] });
     expect(store.coverUrl(game)).toBe("x.jpg?v=1");
+    store.handleCoreEvent({ type: "imagesChanged", ids: ["c2"] });
+    expect(store.coverUrl(game)).toBe("x.jpg?v=2");
+  });
+
+  describe("changed games", () => {
+    const alpha = makeGame({ id: "a", name: "Alpha", sortingName: "Alpha" });
+    const beta = makeGame({ id: "b", name: "Beta", sortingName: "Beta" });
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      vi.mocked(api.listViews).mockResolvedValue(testSections());
+      vi.mocked(api.countGames).mockResolvedValue([2, 0, 0]);
+      vi.mocked(api.listGames).mockResolvedValue([alpha, beta]);
+      await store.loadViews();
+      store.selectView("all");
+      await vi.runAllTimersAsync();
+      vi.mocked(api.listGames).mockClear();
+      vi.mocked(api.countGames).mockClear();
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("reads only the changed games and counts the views once the changes settle", async () => {
+      const covered = { ...beta, coverPath: "b.jpg" };
+      vi.mocked(api.listGames).mockResolvedValue([covered]);
+      store.handleCoreEvent({ type: "gamesChanged", ids: ["b"] });
+      store.handleCoreEvent({ type: "gamesChanged", ids: ["a", "b"] });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(api.listGames).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(api.listGames).mock.calls[0]?.[1]).toEqual(["b", "a"]);
+      // Alpha no longer matches the view: it leaves; Beta is replaced in place.
+      expect(store.games()).toEqual([covered]);
+      expect(api.countGames).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(api.countGames).toHaveBeenCalledTimes(1);
+    });
+
+    it("reloads the view when a game joins it or many changed", async () => {
+      const gamma = makeGame({ id: "g", name: "Gamma" });
+      vi.mocked(api.listGames).mockResolvedValue([gamma]);
+      store.handleCoreEvent({ type: "gamesChanged", ids: ["g"] });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(api.listGames).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(api.listGames).mock.calls[1]?.[1]).toBeUndefined();
+
+      vi.mocked(api.listGames).mockClear();
+      const many = Array.from({ length: 101 }, (_, i) => `id${i}`);
+      store.handleCoreEvent({ type: "gamesChanged", ids: many });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(api.listGames).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(api.listGames).mock.calls[0]?.[1]).toBeUndefined();
+    });
+
+    it("keeps the list when only the table's columns change", async () => {
+      const before = store.query();
+      store.changeColumns(() => [{ id: "playtime", width: 120 }]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(store.query()).toBe(before);
+      expect(api.listGames).not.toHaveBeenCalled();
+    });
   });
 
   it("shows queued notices on start and when the app announces new ones", async () => {

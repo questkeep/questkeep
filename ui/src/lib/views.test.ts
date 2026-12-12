@@ -7,6 +7,7 @@ import { makeGame } from "../test-utils";
 import { defaultQuery } from "./query";
 import {
   sameFilters,
+  sameListing,
   shownName,
   activeFilterCount,
   applyDrop,
@@ -222,5 +223,17 @@ describe("sameFilters", () => {
       true,
     );
     expect(sameFilters(saved, { ...saved, installed: "any" })).toBe(false);
+  });
+});
+
+describe("sameListing", () => {
+  it("compares everything that changes which games list in which order", () => {
+    const query = { ...defaultQuery(), sources: ["steam", "gog"] } as GameQuery;
+    expect(sameListing(query, { ...query, sources: ["gog", "steam"] })).toBe(true);
+    expect(sameListing(query, { ...query, search: null })).toBe(true);
+    expect(sameListing(query, { ...query, search: "ha" })).toBe(false);
+    expect(sameListing(query, { ...query, sort: "playtime" })).toBe(false);
+    expect(sameListing(query, { ...query, descending: !query.descending })).toBe(false);
+    expect(sameListing(query, { ...query, limit: 5 })).toBe(false);
   });
 });

@@ -48,7 +48,7 @@ function readNumber(element: Element, name: string, fallback: number): number {
 }
 
 function activateSelected() {
-  const game = store.selectedGame();
+  const game = store.selectedItem();
   if (game) void activateGame(game.id);
 }
 
@@ -175,7 +175,7 @@ export function GameList(props: { compact?: boolean; docked?: boolean }) {
 
   function onKeyDown(event: KeyboardEvent) {
     const id = activeDescendant();
-    if (handleGameKeys(event, store.selectedGame(), id ? document.getElementById(id) : null))
+    if (handleGameKeys(event, store.selectedItem(), id ? document.getElementById(id) : null))
       return;
     const pageRows = Math.max(1, Math.floor(height() / rowHeight()));
     const target = () =>

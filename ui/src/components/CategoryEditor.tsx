@@ -4,7 +4,7 @@ import Tag from "lucide-solid/icons/tag";
 import X from "lucide-solid/icons/x";
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import type { Category } from "../bindings/Category";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellCategories } from "../i18n/shellCategories";
 import { store } from "../lib/store";
@@ -17,7 +17,7 @@ const optionId = (index: number) => `category-option-${index}`;
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
 /** A game's categories as removable chips, plus a picker that finds or creates categories. */
-export function CategoryEditor(props: { game: Game }) {
+export function CategoryEditor(props: { game: GameListItem }) {
   const [picker, setPicker] = createSignal<PopoverAnchor | null>(null);
   let addButton: HTMLButtonElement | undefined;
 

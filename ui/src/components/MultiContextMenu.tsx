@@ -11,7 +11,7 @@ import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Star from "lucide-solid/icons/star";
 import Trash from "lucide-solid/icons/trash";
 import { createSignal, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { hasStoreCopy } from "../lib/removal";
@@ -34,7 +34,7 @@ const NO_CATEGORIES = { addCategories: [], removeCategories: [] };
 
 /** The right-click menu of a multi-selection: everything in it acts on all selected games. */
 export function MultiContextMenu(props: {
-  games: Game[];
+  games: GameListItem[];
   anchor: PopoverAnchor;
   onDone: (returnFocus: boolean) => void;
 }) {

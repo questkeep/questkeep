@@ -1,5 +1,5 @@
 import { batch, createMemo, createSignal, type Accessor, type Setter } from "solid-js";
-import type { Game } from "../../bindings/Game";
+import type { GameListItem } from "../../bindings/GameListItem";
 import type { GameQuery } from "../../bindings/GameQuery";
 import type { GroupBy } from "../../bindings/GroupBy";
 import type { LibraryView } from "../../bindings/LibraryView";
@@ -11,6 +11,7 @@ import type { ViewSection } from "../../bindings/ViewSection";
 import type { ViewUiState } from "../../bindings/ViewUiState";
 import * as api from "../api";
 import { errorMessage } from "../errors";
+import { PATCH_LIMIT, patchList } from "../listPatch";
 import { defaultDescending, defaultQuery } from "../query";
 import { composeSidebar, splitSidebar, validArrangement, type KnownPage } from "../sidebarPages";
 import { DEFAULT_VIEW_UI } from "../viewUi";
@@ -22,6 +23,7 @@ import {
   exploreView,
   findView,
   sameFilters,
+  sameListing,
   sectionOrder,
   withChange,
   withoutDraft,
@@ -31,18 +33,21 @@ import {
 import type { NewViewInput, Page, Toast } from "./types";
 
 export const REFRESH_DEBOUNCE_MS = 60;
+/** How long the sidebar's counts wait for changes to settle. */
+export const COUNTS_DEBOUNCE_MS = 500;
 
 export interface ViewsDeps {
   activeViewId: Accessor<string | null>;
   setActiveViewId: Setter<string | null>;
   sidebarPages: Accessor<SidebarPage[]>;
   setSidebarPages: Setter<SidebarPage[]>;
-  setGames: Setter<Game[]>;
+  games: Accessor<GameListItem[]>;
+  setGames: Setter<GameListItem[]>;
   setViewUi: Setter<Readonly<Record<string, ViewUiState>>>;
   setPage: Setter<Page>;
   setDetailsOpen: Setter<boolean>;
   setMulti: Setter<ReadonlySet<string>>;
-  setPinnedGame: Setter<Game | null>;
+  setPinnedGame: (game: null) => void;
   pushToast: (kind: Toast["kind"], message: string, action?: Toast["action"]) => void;
 }
 
@@ -56,6 +61,7 @@ export function createViews(deps: ViewsDeps) {
     setActiveViewId,
     sidebarPages,
     setSidebarPages,
+    games,
     setGames,
     setViewUi,
     setPage,
@@ -86,7 +92,13 @@ export function createViews(deps: ViewsDeps) {
       ? effectiveState(view, drafts())
       : { query: defaultQuery(), layout: "grid", group: "none", groupList: false, columns: [] };
   });
-  const query = createMemo<GameQuery>(() => ({ ...viewState().query, search: keyword() }));
+  const query = createMemo(
+    (): GameQuery => ({ ...viewState().query, search: keyword() }),
+    undefined,
+    {
+      equals: sameListing,
+    },
+  );
   const viewMode = createMemo<ViewMode>(() => viewState().layout);
   const groupBy = createMemo<GroupBy>(() => viewState().group);
   /** The open view lists its groups beside the games. */
@@ -97,6 +109,8 @@ export function createViews(deps: ViewsDeps) {
 
   async function refresh(): Promise<void> {
     const seq = ++requestSeq;
+    clearTimeout(changedTimer);
+    changedIds.clear();
     setLoading(true);
     try {
       const list = await api.listGames(query());
@@ -123,6 +137,50 @@ export function createViews(deps: ViewsDeps) {
   function scheduleRefresh(delay = REFRESH_DEBOUNCE_MS) {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => void refresh(), delay);
+  }
+
+  // Games the core reported changed, read together once the changes settle.
+  const changedIds = new Set<string>();
+  let changedTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Updates the changed games `ids` in the open view: reads only those (a cover download sends
+   * one game at a time) and reloads the whole view only when the batch is large or a game joins
+   * the view or moves in its order. An empty `ids` (anything may have changed) reloads.
+   */
+  function refreshChanged(ids: readonly string[]) {
+    if (ids.length === 0) {
+      scheduleRefresh();
+      return;
+    }
+    for (const id of ids) changedIds.add(id);
+    clearTimeout(changedTimer);
+    changedTimer = setTimeout(() => void applyChanged(), REFRESH_DEBOUNCE_MS);
+  }
+
+  async function applyChanged(): Promise<void> {
+    const ids = [...changedIds];
+    changedIds.clear();
+    if (ids.length > PATCH_LIMIT) return refresh();
+    const seq = requestSeq;
+    const listed = query();
+    try {
+      const matching = await api.listGames(listed, ids);
+      // A reload (or another view) since then has the newer list.
+      if (seq !== requestSeq || !sameListing(listed, query())) return;
+      const next = patchList(games(), ids, matching ?? [], listed.sort);
+      if (next === null) return refresh();
+      setGames(next);
+      scheduleCounts();
+    } catch {
+      return refresh();
+    }
+  }
+
+  let countsTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Counts the views again once changes settle (a cover download changes nothing they count). */
+  function scheduleCounts() {
+    clearTimeout(countsTimer);
+    countsTimer = setTimeout(() => void refreshCounts(), COUNTS_DEBOUNCE_MS);
   }
 
   let countSeq = 0;
@@ -350,6 +408,7 @@ export function createViews(deps: ViewsDeps) {
     groupList,
     refresh,
     scheduleRefresh,
+    refreshChanged,
     /** Drops a refresh that is waiting to start. */
     cancelScheduledRefresh: () => clearTimeout(refreshTimer),
     /** Makes a refresh that is under way count for nothing when it ends. */

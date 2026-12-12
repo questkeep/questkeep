@@ -28,7 +28,8 @@ const SECTIONS = [
 async function loadSources(ids: readonly string[]): Promise<CombineSource[]> {
   return Promise.all(
     ids.map(async (id) => {
-      const game = store.games().find((g) => g.id === id) ?? (await api.getGame(id));
+      // All of the game: the combine screen compares notes, links and the rest.
+      const game = await api.getGame(id);
       const [edits, profiles] = await Promise.all([
         api.gameEditInfo(id).catch(() => null),
         api.launchProfiles(id).catch(() => null),

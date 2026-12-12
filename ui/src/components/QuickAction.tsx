@@ -1,7 +1,7 @@
 import { translator } from "../i18n";
 import { gameChrome } from "../i18n/gameChrome";
 import { Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import Download from "lucide-solid/icons/download";
 import Play from "lucide-solid/icons/play";
 import { installWithToast, launchWithToast } from "../lib/actions";
@@ -11,7 +11,7 @@ import { store } from "../lib/store";
 const tr = translator(gameChrome);
 
 interface QuickActionProps {
-  game: Game;
+  game: GameListItem;
   /** Reachable with Tab; only the selected tile or row is, so Tab does not walk the whole page. */
   tabbable: boolean;
 }

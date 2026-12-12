@@ -1,7 +1,7 @@
 import Plus from "lucide-solid/icons/plus";
 import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameScripts } from "../bindings/GameScripts";
 import type { RuntimeInfo } from "../bindings/RuntimeInfo";
 import type { Script } from "../bindings/Script";
@@ -26,7 +26,7 @@ const editing = (open: Script | "new"): Script | null => (open === "new" ? null 
  * their own records), the opt-out of global scripts, and what applies to the game in run order.
  */
 export function ScriptsTab(props: {
-  game: Game;
+  game: GameListItem;
   scripts: GameScripts | null | undefined;
   /** Loads the scripts again (after a change made here). */
   reload: () => void;

@@ -19,7 +19,7 @@ import ImageDown from "lucide-solid/icons/image-down";
 import SquareTerminal from "lucide-solid/icons/square-terminal";
 import Tag from "lucide-solid/icons/tag";
 import { createResource, createSignal, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import {
   activateGame,
   launchGame,
@@ -48,6 +48,7 @@ import { CombinePicker } from "./CombinePicker";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EditGameDialog } from "./EditGameDialog";
 import { extensionEntries } from "./ExtensionIcon";
+import { FullGame } from "./FullGame";
 import { shortcutMenuEntry } from "./shortcutMenu";
 import { manageEntry, showInEntries } from "./gameMenuParts";
 import { gamePage } from "../i18n/gamePage";
@@ -82,7 +83,7 @@ async function report(work: Promise<string | null>, done?: string) {
  * entries open (Edit, Combine, Uninstall, Remove). Closes itself when done.
  */
 export function GameContextMenu(props: {
-  game: Game;
+  game: GameListItem;
   anchor: PopoverAnchor;
   /** Called once the menu and any dialog it opened are closed. */
   onDone: (returnFocus: boolean) => void;
@@ -357,7 +358,9 @@ export function GameContextMenu(props: {
         <SessionsDialog game={game()} onClose={() => props.onDone(true)} />
       </Show>
       <Show when={step() === "edit"}>
-        <EditGameDialog game={game()} onClose={() => props.onDone(true)} />
+        <FullGame id={game().id} onError={() => props.onDone(true)}>
+          {(full) => <EditGameDialog game={full} onClose={() => props.onDone(true)} />}
+        </FullGame>
       </Show>
       <Show when={step() === "uninstall"}>
         <ConfirmDialog

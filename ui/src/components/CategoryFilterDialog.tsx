@@ -1,6 +1,6 @@
 import { createSignal, Show } from "solid-js";
 import type { Category } from "../bindings/Category";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameQuery } from "../bindings/GameQuery";
 import { translator } from "../i18n";
 import { settingsLibrary } from "../i18n/settingsLibrary";
@@ -24,7 +24,7 @@ export function CategoryFilterDialog(props: { category: Category; onClose: () =>
   const [saving, setSaving] = createSignal(false);
 
   const empty = () => activeFilterCount(query()) === 0;
-  const has = (game: Game) => game.categories.includes(props.category.id);
+  const has = (game: GameListItem) => game.categories.includes(props.category.id);
 
   async function save(filter: GameQuery | null) {
     setSaving(true);

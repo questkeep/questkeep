@@ -1,6 +1,6 @@
 import type { Category } from "../bindings/Category";
 import type { CompletionStatus } from "../bindings/CompletionStatus";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GroupBy } from "../bindings/GroupBy";
 import type { GroupMerge } from "../bindings/GroupMerge";
 import { intlLocale, translator } from "../i18n";
@@ -20,7 +20,7 @@ export interface GameGroup {
   label: string;
   /** The store, when grouped by store (for its icon). */
   source: string | null;
-  games: Game[];
+  games: GameListItem[];
 }
 
 const tr = translator(libraryGrouping);
@@ -140,7 +140,7 @@ const LIST_FIELDS = {
   theme: "themes",
   perspective: "perspectives",
   region: "regions",
-} as const satisfies Partial<Record<GroupBy, keyof Game>>;
+} as const satisfies Partial<Record<GroupBy, keyof GameListItem>>;
 
 /** The label of the group of games without a value. */
 export function noValueLabel(by: GroupBy): string {
@@ -172,7 +172,7 @@ function bucket(buckets: Bucket[], value: number | null | undefined): Placement[
 }
 
 /** The groups a game belongs to; empty for "no value". */
-function placements(game: Game, by: GroupBy, ctx: GroupContext): Placement[] {
+function placements(game: GameListItem, by: GroupBy, ctx: GroupContext): Placement[] {
   switch (by) {
     case "source":
       return storesOf(game).map((s) => ({
@@ -236,7 +236,11 @@ function placements(game: Game, by: GroupBy, ctx: GroupContext): Placement[] {
  * Combined groups (`ctx.merges`) take the place of their members under the merge's name, ranked
  * like their first member in the order; a game in several members is listed there once.
  */
-export function groupGames(games: readonly Game[], by: GroupBy, ctx: GroupContext): GameGroup[] {
+export function groupGames(
+  games: readonly GameListItem[],
+  by: GroupBy,
+  ctx: GroupContext,
+): GameGroup[] {
   if (by === "none") return [{ key: "", label: "", source: null, games: [...games] }];
   const collator = new Intl.Collator(intlLocale(), { sensitivity: "base", numeric: true });
   const groups = new Map<string, GameGroup & { rank: number }>();
@@ -285,7 +289,7 @@ export function groupGames(games: readonly Game[], by: GroupBy, ctx: GroupContex
 
 /** One game's place in a grouped layout (the same game can have several). */
 export interface Slot {
-  game: Game;
+  game: GameListItem;
   groupKey: string;
   /** Index of its row in `GroupedLayout.rows`. */
   row: number;
@@ -494,7 +498,7 @@ export function stickyHeader(
 }
 
 /** A group header's short summary: "41 installed · 2,310h", "12 installed", "None installed". */
-export function groupSummary(games: readonly Game[]): string {
+export function groupSummary(games: readonly GameListItem[]): string {
   const installed = games.filter((g) => g.installed).length;
   const hours = Math.round(games.reduce((sum, g) => sum + g.playtimeSeconds, 0) / 3600);
   const installedText =

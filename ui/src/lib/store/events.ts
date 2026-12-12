@@ -1,6 +1,6 @@
 import { batch, type Setter } from "solid-js";
 import type { CoreEvent } from "../../bindings/CoreEvent";
-import type { Game } from "../../bindings/Game";
+import type { GameListItem } from "../../bindings/GameListItem";
 import { translator } from "../../i18n";
 import { shellCommon } from "../../i18n/shellCommon";
 import * as api from "../api";
@@ -17,11 +17,16 @@ export interface EventsDeps {
   syncTracker: ReturnType<typeof createSyncTracker>;
   selectedId: () => string | null;
   selectGame: (id: string | null) => void;
-  setGames: Setter<Game[]>;
-  upsertGame: (game: Game) => void;
+  setGames: Setter<GameListItem[]>;
+  /** Loads the selected game again if `ids` include it. */
+  reloadSelected: (ids: readonly string[]) => void;
   setRunningState: (id: string, value: boolean) => void;
   bumpCover: (ids: readonly string[]) => void;
+  /** Counts a change of these games (resources that depend on a game load again). */
+  bumpGames: (ids: readonly string[]) => void;
   scheduleRefresh: () => void;
+  /** Updates these changed games in the open view (all of it for an empty list). */
+  refreshChanged: (ids: readonly string[]) => void;
   scheduleStartRefresh: () => void;
   setLibraryRevision: Setter<number>;
   setScriptsRevision: Setter<number>;
@@ -50,10 +55,12 @@ export function createEvents(deps: EventsDeps) {
     selectedId,
     selectGame,
     setGames,
-    upsertGame,
+    reloadSelected,
     setRunningState,
     bumpCover,
+    bumpGames,
     scheduleRefresh,
+    refreshChanged,
     scheduleStartRefresh,
     setLibraryRevision,
     setScriptsRevision,
@@ -98,8 +105,13 @@ export function createEvents(deps: EventsDeps) {
     }
     switch (event.type) {
       case "gamesChanged":
+        // Pictures reload only on imagesChanged: most changes leave them alone.
+        bumpGames(event.ids);
+        reloadSelected(event.ids);
+        refreshChanged(event.ids);
+        break;
+      case "imagesChanged":
         bumpCover(event.ids);
-        scheduleRefresh();
         break;
       case "gamesRemoved": {
         const removed = new Set(event.ids);
@@ -128,10 +140,9 @@ export function createEvents(deps: EventsDeps) {
         break;
       case "gameStopped":
         setRunningState(event.id, false);
-        api
-          .getGame(event.id)
-          .then(upsertGame)
-          .catch((error: unknown) => pushToast("error", errorMessage(error)));
+        // Its play time and last played changed.
+        reloadSelected([event.id]);
+        refreshChanged([event.id]);
         break;
       case "gameError":
         showToast("error", event.message);
@@ -147,7 +158,8 @@ export function createEvents(deps: EventsDeps) {
         api
           .getGame(event.id)
           .then((game) => {
-            upsertGame(game);
+            reloadSelected([event.id]);
+            refreshChanged([event.id]);
             pushToast("info", tr("installed", { name: game.name }), {
               label: tr(game.kind === "app" ? "start" : "play"),
               run: () =>

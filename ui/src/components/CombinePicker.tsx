@@ -1,5 +1,5 @@
 import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellCombine } from "../i18n/shellCombine";
 import * as api from "../lib/api";
@@ -19,10 +19,10 @@ const optionId = (index: number) => `combine-option-${index}`;
  * games of the same name; arrows and Enter pick one.
  */
 export function CombinePicker(props: {
-  game: Game;
+  game: GameListItem;
   anchor: PopoverAnchor;
   inside: () => (Element | undefined)[];
-  onPick: (other: Game) => void;
+  onPick: (other: GameListItem) => void;
   onClose: (returnFocus: boolean) => void;
 }) {
   const [text, setText] = createSignal(props.game.name);
@@ -39,7 +39,13 @@ export function CombinePicker(props: {
   );
 
   const [results] = createResource(search, async (term) => {
-    const games = await api.listGames({ ...defaultQuery(), search: term.trim(), hidden: "all" });
+    // One more than shown: the game itself may be among them.
+    const games = await api.listGames({
+      ...defaultQuery(),
+      search: term.trim(),
+      hidden: "all",
+      limit: MAX_RESULTS + 1,
+    });
     return games.filter((g) => g.id !== props.game.id).slice(0, MAX_RESULTS);
   });
   const options = () => results.latest ?? [];

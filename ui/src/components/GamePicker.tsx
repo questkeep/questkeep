@@ -1,6 +1,6 @@
 import Search from "lucide-solid/icons/search";
 import { createSignal, For, onCleanup, onMount } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { scriptsText } from "../i18n/scripts";
 import * as api from "../lib/api";
@@ -21,11 +21,11 @@ const RECENT_COUNT = 8;
 export function GamePicker(props: {
   anchor: PopoverAnchor;
   label?: string;
-  onPick: (game: Game) => void;
+  onPick: (game: GameListItem) => void;
   onClose: (returnFocus: boolean) => void;
 }) {
   const [text, setText] = createSignal("");
-  const [results, setResults] = createSignal<Game[]>([]);
+  const [results, setResults] = createSignal<GameListItem[]>([]);
   const [active, setActive] = createSignal(0);
   let input: HTMLInputElement | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,14 +37,13 @@ export function GamePicker(props: {
     try {
       const games =
         search === ""
-          ? (
-              await api.listGames({
-                ...defaultQuery(),
-                kind: "both",
-                sort: "lastPlayed",
-                descending: true,
-              })
-            ).slice(0, RECENT_COUNT)
+          ? await api.listGames({
+              ...defaultQuery(),
+              kind: "both",
+              sort: "lastPlayed",
+              descending: true,
+              limit: RECENT_COUNT,
+            })
           : rankMatches(
               await api.listGames({ ...defaultQuery(), search, hidden: "all", kind: "both" }),
               search,
@@ -63,7 +62,7 @@ export function GamePicker(props: {
   });
   onCleanup(() => clearTimeout(timer));
 
-  function pick(game: Game | undefined) {
+  function pick(game: GameListItem | undefined) {
     if (!game) return;
     // The owner may unmount this picker when it closes: it hears of the pick first.
     props.onPick(game);
