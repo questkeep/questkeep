@@ -324,7 +324,7 @@ impl Watcher {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|(_, session)| !session.handle.is_finished())
+            .filter(|(_, session)| session.is_live())
             .map(|(id, _)| *id)
             .collect();
         self.live.retain(|game| !tracked.contains(game));

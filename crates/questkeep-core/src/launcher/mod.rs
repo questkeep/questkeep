@@ -46,6 +46,8 @@ pub struct LauncherConfig {
     /// An interval longer than `poll_interval + sleep_gap` is treated as system sleep and not
     /// counted as playtime.
     pub sleep_gap: Duration,
+    /// How often a running session's last-seen time is saved: what a crash loses at most.
+    pub heartbeat_interval: Duration,
 }
 
 impl Default for LauncherConfig {
@@ -54,6 +56,7 @@ impl Default for LauncherConfig {
             poll_interval: Duration::from_secs(2),
             startup_timeout: Duration::from_secs(90),
             sleep_gap: Duration::from_secs(30),
+            heartbeat_interval: Duration::from_secs(30),
         }
     }
 }
@@ -119,9 +122,47 @@ impl LaunchOutcome {
     }
 }
 
+/// A launch from Questkeep: reserved while the game starts, then its tracker thread.
 struct ActiveSession {
     stop: mpsc::Sender<()>,
-    handle: JoinHandle<()>,
+    /// `None` while the game is being started (the launch is reserved).
+    handle: Option<JoinHandle<()>>,
+    /// Tells this launch from a later one of the same game.
+    token: u64,
+}
+
+impl ActiveSession {
+    /// Starting or running.
+    fn is_live(&self) -> bool {
+        self.handle.as_ref().is_none_or(|h| !h.is_finished())
+    }
+}
+
+type ActiveMap = Arc<Mutex<HashMap<Uuid, ActiveSession>>>;
+
+/// Removes the launch `token` of `id` from `active` (its own entry only).
+fn release(active: &ActiveMap, id: Uuid, token: u64) {
+    let mut active = active.lock().unwrap_or_else(PoisonError::into_inner);
+    if active.get(&id).is_some_and(|s| s.token == token) {
+        active.remove(&id);
+    }
+}
+
+/// A game reserved in `active` for a launch that is starting. Dropped before its tracker took
+/// over, it frees the game again.
+struct Reservation {
+    active: ActiveMap,
+    id: Uuid,
+    token: u64,
+    stop: Option<mpsc::Receiver<()>>,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if self.stop.is_some() {
+            release(&self.active, self.id, self.token);
+        }
+    }
 }
 
 /// Starts games and owns their tracker threads.
@@ -130,7 +171,9 @@ pub struct Launcher {
     events: EventBus,
     probe: Arc<dyn ProcessProbe>,
     config: LauncherConfig,
-    active: Arc<Mutex<HashMap<Uuid, ActiveSession>>>,
+    active: ActiveMap,
+    /// Numbers the launches (see [`ActiveSession::token`]).
+    next_token: std::sync::atomic::AtomicU64,
     /// Games the watcher saw started outside Questkeep and is recording.
     outside: Arc<Mutex<HashSet<Uuid>>>,
     watcher: Mutex<Option<watcher::WatcherHandle>>,
@@ -159,6 +202,7 @@ impl Launcher {
             probe,
             config,
             active: Arc::new(Mutex::new(HashMap::new())),
+            next_token: std::sync::atomic::AtomicU64::new(0),
             outside: Arc::new(Mutex::new(HashSet::new())),
             watcher: Mutex::new(None),
             hooks: Mutex::new(None),
@@ -174,7 +218,7 @@ impl Launcher {
     pub fn running(&self) -> Vec<Uuid> {
         let mut ids: HashSet<Uuid> = {
             let mut active = self.active();
-            active.retain(|_, s| !s.handle.is_finished());
+            active.retain(|_, s| s.is_live());
             active.keys().copied().collect()
         };
         ids.extend(
@@ -261,9 +305,7 @@ impl Launcher {
     /// Whether `id` was started from Questkeep and is tracked (starting or running), as opposed
     /// to a game the watcher noticed.
     pub fn is_launched(&self, id: Uuid) -> bool {
-        self.active()
-            .get(&id)
-            .is_some_and(|s| !s.handle.is_finished())
+        self.active().get(&id).is_some_and(ActiveSession::is_live)
     }
 
     /// A function that lists the running games (for hooks that check later, e.g. before closing
@@ -276,7 +318,7 @@ impl Launcher {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .iter()
-                .filter(|(_, s)| !s.handle.is_finished())
+                .filter(|(_, s)| s.is_live())
                 .map(|(id, _)| *id)
                 .collect();
             ids.extend(
@@ -294,30 +336,32 @@ impl Launcher {
     /// game is started on its tracker thread and start errors arrive as [`CoreEvent::GameError`];
     /// otherwise they are returned here.
     pub fn launch(&self, game: &Game) -> Result<()> {
-        if self.running().contains(&game.id) {
-            return Err(CoreError::Launch(format!(
-                "{} is already running.",
-                game.name
-            )));
-        }
         let action = game.play_action.as_ref().ok_or_else(|| {
             CoreError::Launch(format!("{} has no launch action configured.", game.name))
         })?;
         if action.target.trim().is_empty() {
             return Err(CoreError::Launch("The launch target is empty.".into()));
         }
+        // Reserved before anything starts, so a second Play (a double click, the tray and `qk`
+        // at once) is refused instead of starting the game twice.
+        let reservation = self
+            .reserve(game.id)
+            .ok_or_else(|| CoreError::Launch(format!("{} is already running.", game.name)))?;
         let session = self.hooks().map(|hooks| hooks.begin(game));
 
         if session.as_ref().is_some_and(|s| s.has_work_before_start()) {
-            self.spawn_tracker(TrackerStart {
-                game_id: game.id,
-                name: game.name.clone(),
-                matcher: None,
-                start: Some(game.clone()),
-                ignored: IgnoredPrograms::new(&game.ignored_processes),
-                child: None,
-                session,
-            });
+            self.spawn_tracker(
+                TrackerStart {
+                    game_id: game.id,
+                    name: game.name.clone(),
+                    matcher: None,
+                    start: Some(game.clone()),
+                    ignored: IgnoredPrograms::new(&game.ignored_processes),
+                    child: None,
+                    session,
+                },
+                reservation,
+            );
             return Ok(());
         }
 
@@ -335,16 +379,51 @@ impl Launcher {
             return Ok(());
         };
         tracing::info!(game = %game.id, name = %game.name, ?matcher, "game launched");
-        self.spawn_tracker(TrackerStart {
-            game_id: game.id,
-            name: game.name.clone(),
-            matcher: Some(matcher),
-            start: None,
-            ignored: IgnoredPrograms::new(&game.ignored_processes),
-            child,
-            session,
-        });
+        self.spawn_tracker(
+            TrackerStart {
+                game_id: game.id,
+                name: game.name.clone(),
+                matcher: Some(matcher),
+                start: None,
+                ignored: IgnoredPrograms::new(&game.ignored_processes),
+                child,
+                session,
+            },
+            reservation,
+        );
         Ok(())
+    }
+
+    /// Reserves `id` for a launch; `None` when it is starting or running already (from
+    /// Questkeep, or noticed by the watcher).
+    fn reserve(&self, id: Uuid) -> Option<Reservation> {
+        let mut active = self.active();
+        // Finished launches go (their trackers usually remove themselves).
+        active.retain(|_, s| s.is_live());
+        let outside = self
+            .outside
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&id);
+        if outside || active.contains_key(&id) {
+            return None;
+        }
+        let token = self.next_token.fetch_add(1, Ordering::SeqCst);
+        let (stop, receiver) = mpsc::channel();
+        active.insert(
+            id,
+            ActiveSession {
+                stop,
+                handle: None,
+                token,
+            },
+        );
+        Some(Reservation {
+            active: self.active.clone(),
+            id,
+            token,
+            stop: Some(receiver),
+        })
     }
 
     /// A game was started that can't be tracked: says so, and ends its session (post scripts
@@ -375,20 +454,29 @@ impl Launcher {
         ignored: IgnoredPrograms,
         child: Option<Child>,
     ) {
-        self.spawn_tracker(TrackerStart {
-            game_id,
-            name,
-            matcher: Some(matcher),
-            start: None,
-            ignored,
-            child,
-            session: None,
-        });
+        let Some(reservation) = self.reserve(game_id) else {
+            return;
+        };
+        self.spawn_tracker(
+            TrackerStart {
+                game_id,
+                name,
+                matcher: Some(matcher),
+                start: None,
+                ignored,
+                child,
+                session: None,
+            },
+            reservation,
+        );
     }
 
-    fn spawn_tracker(&self, init: TrackerStart) {
+    fn spawn_tracker(&self, init: TrackerStart, mut reservation: Reservation) {
         let game_id = init.game_id;
-        let (stop_tx, stop_rx) = mpsc::channel();
+        let token = reservation.token;
+        let Some(stop_rx) = reservation.stop.take() else {
+            return;
+        };
         let tracker = Tracker {
             game_id,
             name: init.name,
@@ -402,23 +490,22 @@ impl Launcher {
             probe: self.probe.clone(),
             config: self.config,
             stop: stop_rx,
+            active: self.active.clone(),
+            token,
         };
-        // Registered before the thread runs so a second Play is refused at once.
+        // The reservation stays while the thread starts, so a second Play is still refused.
         let mut active = self.active();
         let spawn = std::thread::Builder::new()
             .name(format!("tracker-{game_id}"))
             .spawn(move || tracker.run());
         match spawn {
-            Ok(handle) => {
-                active.insert(
-                    game_id,
-                    ActiveSession {
-                        stop: stop_tx,
-                        handle,
-                    },
-                );
-            }
+            Ok(handle) => match active.get_mut(&game_id) {
+                Some(session) if session.token == token => session.handle = Some(handle),
+                // Shut down meanwhile: the tracker finds its stop channel closed and ends.
+                _ => drop(handle),
+            },
             Err(err) => {
+                active.remove(&game_id);
                 drop(active);
                 tracing::error!(%err, "could not spawn tracker thread");
                 self.events.publish(CoreEvent::GameError {
@@ -447,7 +534,9 @@ impl Launcher {
             let _ = session.stop.send(());
         }
         for (id, session) in sessions {
-            if session.handle.join().is_err() {
+            if let Some(handle) = session.handle
+                && handle.join().is_err()
+            {
                 tracing::error!(game = %id, "tracker thread panicked");
             }
         }
@@ -557,6 +646,9 @@ struct Tracker {
     probe: Arc<dyn ProcessProbe>,
     config: LauncherConfig,
     stop: mpsc::Receiver<()>,
+    /// The launcher's launches, which this one leaves when it ends.
+    active: ActiveMap,
+    token: u64,
 }
 
 enum Wait {
@@ -637,6 +729,12 @@ impl Tracker {
     }
 
     fn run(mut self) {
+        self.track();
+        // Done: the game may be launched again (the thread ends right after).
+        release(&self.active, self.game_id, self.token);
+    }
+
+    fn track(&mut self) {
         if let Some(game) = self.start.take()
             && !self.start(&game)
         {
@@ -702,6 +800,7 @@ impl Tracker {
         let max_interval = self.config.poll_interval + self.config.sleep_gap;
         let mut played = Duration::ZERO;
         let mut last_tick = Instant::now();
+        let mut last_heartbeat = Instant::now();
         let mut shutting_down = false;
         loop {
             let wait = self.wait(self.config.poll_interval);
@@ -721,8 +820,11 @@ impl Tracker {
             if self.check() != Presence::Game {
                 break;
             }
-            if let Err(err) = self.db.heartbeat_session(session_id, Utc::now()) {
-                tracing::warn!(%err, "session heartbeat failed");
+            if now.duration_since(last_heartbeat) >= self.config.heartbeat_interval {
+                last_heartbeat = now;
+                if let Err(err) = self.db.heartbeat_session(session_id, Utc::now()) {
+                    tracing::warn!(%err, "session heartbeat failed");
+                }
             }
         }
 
@@ -787,6 +889,7 @@ mod tests {
             poll_interval: Duration::from_millis(20),
             startup_timeout: Duration::from_millis(300),
             sleep_gap: Duration::from_secs(5),
+            heartbeat_interval: Duration::ZERO,
         }
     }
 
@@ -1117,6 +1220,135 @@ mod tests {
             s.launcher.launch(&s.game),
             Err(CoreError::Launch(_))
         ));
+        s.launcher.shutdown();
+    }
+
+    /// Hooks whose work before the start waits until the test says how it ends.
+    struct HeldStart {
+        begun: Arc<std::sync::atomic::AtomicU32>,
+        ended: Arc<std::sync::atomic::AtomicU32>,
+        release: Arc<Mutex<mpsc::Receiver<()>>>,
+    }
+    struct HeldSession {
+        ended: Arc<std::sync::atomic::AtomicU32>,
+        release: Arc<Mutex<mpsc::Receiver<()>>>,
+    }
+    impl LaunchHooks for HeldStart {
+        fn begin(&self, _: &Game) -> Box<dyn LaunchSession> {
+            self.begun.fetch_add(1, Ordering::SeqCst);
+            Box::new(HeldSession {
+                ended: self.ended.clone(),
+                release: self.release.clone(),
+            })
+        }
+    }
+    impl LaunchSession for HeldSession {
+        fn has_work_before_start(&self) -> bool {
+            true
+        }
+        fn before_start(&mut self) -> std::result::Result<(), String> {
+            let _ = self.release.lock().unwrap().recv();
+            // Stops here: the test game is never really started.
+            Err("stopped by the test".into())
+        }
+        fn ended(&mut self, _: &LaunchOutcome) {
+            self.ended.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_second_start_while_the_game_starts_is_refused_and_keeps_the_first() {
+        let s = setup();
+        let begun = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let ended = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let (release, receiver) = mpsc::channel();
+        s.launcher.set_hooks(Arc::new(HeldStart {
+            begun: begun.clone(),
+            ended: ended.clone(),
+            release: Arc::new(Mutex::new(receiver)),
+        }));
+        s.launcher.launch(&s.game).unwrap();
+        // Two more at once (the tray and `qk play`), while the first is still starting.
+        let refused: Vec<bool> = std::thread::scope(|scope| {
+            let tries: Vec<_> = (0..2)
+                .map(|_| scope.spawn(|| s.launcher.launch(&s.game).is_err()))
+                .collect();
+            tries.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert_eq!(refused, [true, true]);
+        assert_eq!(begun.load(Ordering::SeqCst), 1, "one launch only");
+        assert!(s.launcher.is_launched(s.game.id));
+
+        release.send(()).unwrap();
+        wait_until(|| ended.load(Ordering::SeqCst) == 1);
+        // The launch is over and leaves nothing behind: the game can be started again.
+        wait_until(|| s.launcher.active().is_empty());
+        assert!(s.launcher.running().is_empty());
+        s.launcher.launch(&s.game).unwrap();
+        assert_eq!(begun.load(Ordering::SeqCst), 2);
+        release.send(()).unwrap();
+        wait_until(|| ended.load(Ordering::SeqCst) == 2);
+        s.launcher.shutdown();
+    }
+
+    #[test]
+    fn a_finished_tracker_leaves_the_launches() {
+        let s = setup();
+        s.probe.running.store(true, Ordering::SeqCst);
+        s.launcher.start_tracking(
+            s.game.id,
+            s.game.name.clone(),
+            Matcher::directory("/games/fake"),
+            IgnoredPrograms::default(),
+            None,
+        );
+        wait_until(|| s.db.open_sessions().unwrap().len() == 1);
+        s.probe.running.store(false, Ordering::SeqCst);
+        wait_until(|| s.launcher.active().is_empty());
+        assert_eq!(s.db.get_game(s.game.id).unwrap().play_count, 1);
+    }
+
+    #[test]
+    fn heartbeats_are_saved_once_per_interval() {
+        let s = setup();
+        let launcher = Launcher::with_probe(
+            s.db.clone(),
+            EventBus::new(),
+            s.probe.clone(),
+            LauncherConfig {
+                heartbeat_interval: Duration::from_secs(3600),
+                ..fast()
+            },
+        );
+        s.probe.running.store(true, Ordering::SeqCst);
+        launcher.start_tracking(
+            s.game.id,
+            s.game.name.clone(),
+            Matcher::directory("/games/fake"),
+            IgnoredPrograms::default(),
+            None,
+        );
+        wait_until(|| s.db.open_sessions().unwrap().len() == 1);
+        // Many polls, no heartbeat yet.
+        std::thread::sleep(Duration::from_millis(200));
+        let open = s.db.open_sessions().unwrap();
+        assert_eq!(open[0].last_seen_at, open[0].started_at);
+        launcher.shutdown();
+
+        // With every poll due (the tests' default), they are saved as the game runs.
+        s.launcher.start_tracking(
+            s.game.id,
+            s.game.name.clone(),
+            Matcher::directory("/games/fake"),
+            IgnoredPrograms::default(),
+            None,
+        );
+        wait_until(|| {
+            s.db.open_sessions()
+                .unwrap()
+                .first()
+                .is_some_and(|o| o.last_seen_at > o.started_at)
+        });
         s.launcher.shutdown();
     }
 
