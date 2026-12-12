@@ -3,8 +3,9 @@
 //! windows. The manifest declares each part (`permissions.filesystem`, `registry`, `login`,
 //! `launcher`); everything here only runs when it did.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use questkeep_store_api::auth::{
     CAPTURE_PREFIX, CaptureRule, KeyringTokenStore, LoginWindow, TokenStore, WebSession,
@@ -86,8 +87,8 @@ pub struct LoginSetup {
 
 impl LoginSetup {
     /// Builds the window from `permissions.login`, reading its scripts from the plugin folder.
-    /// The strings live as long as the app: a plugin is loaded a few times per run, and
-    /// [`LoginWindow`] holds `&'static str`.
+    /// [`LoginWindow`] holds `&'static str`, so the texts are interned (see [`leak`]): loading
+    /// the same plugin again reuses them.
     pub fn new(manifest: &PluginManifest, dir: &Path) -> Result<Option<Self>> {
         let Some(login) = &manifest.permissions.login else {
             return Ok(None);
@@ -134,15 +135,13 @@ fn window_for(
             })
         })
         .transpose()?;
-    let rule = login.capture.as_ref().map(|capture| {
-        &*Box::leak(Box::new(CaptureRule {
-            prefix: leak(capture.url_prefix.clone()),
-            param: leak(capture.param.clone()),
-        }))
-    });
+    let rule = login
+        .capture
+        .as_ref()
+        .map(|capture| leak_rule(capture.url_prefix.clone(), capture.param.clone()));
     Ok(LoginWindow {
         title: leak(login.title.clone()),
-        domains: Box::leak(domains.into_boxed_slice()),
+        domains: leak_domains(domains),
         rule,
         user_agent: login.user_agent.clone().map(leak),
         script: login.script.as_deref().map(script).transpose()?,
@@ -152,8 +151,68 @@ fn window_for(
     })
 }
 
+/// The text as `&'static str` for [`LoginWindow`], whose fields are static because the built-in
+/// stores write them as literals. Interned: each distinct text is kept once for the rest of the
+/// run, so loading, reloading or watching a plugin again costs nothing more; only a changed
+/// script adds its new text.
 fn leak(text: String) -> &'static str {
-    Box::leak(text.into_boxed_str())
+    static TEXTS: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut texts = TEXTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = texts.get(text.as_str()).copied() {
+        return known;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "interned once per distinct text: LoginWindow holds &'static str"
+    )]
+    let kept: &'static str = Box::leak(text.into_boxed_str());
+    texts.insert(kept);
+    kept
+}
+
+/// [`CaptureRule`]s, interned like [`leak`] does texts.
+fn leak_rule(prefix: String, param: String) -> &'static CaptureRule {
+    static RULES: OnceLock<Mutex<Vec<&'static CaptureRule>>> = OnceLock::new();
+    let rule = CaptureRule {
+        prefix: leak(prefix),
+        param: leak(param),
+    };
+    let mut rules = RULES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = rules.iter().copied().find(|known| **known == rule) {
+        return known;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "interned once per distinct rule: LoginWindow holds &'static CaptureRule"
+    )]
+    let kept: &'static CaptureRule = Box::leak(Box::new(rule));
+    rules.push(kept);
+    kept
+}
+
+/// A domain list, interned like [`leak`] does texts.
+fn leak_domains(domains: Vec<&'static str>) -> &'static [&'static str] {
+    static LISTS: OnceLock<Mutex<Vec<&'static [&'static str]>>> = OnceLock::new();
+    let mut lists = LISTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = lists.iter().copied().find(|known| **known == domains[..]) {
+        return known;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "interned once per distinct list: LoginWindow holds &'static [&'static str]"
+    )]
+    let kept: &'static [&'static str] = Box::leak(domains.into_boxed_slice());
+    lists.push(kept);
+    kept
 }
 
 /// The store's id once the plugin has said it: browser profiles and the website session are
@@ -500,6 +559,25 @@ mod tests {
             window.navigation(report),
             Navigation::Capture(report.into())
         );
+        // Loading the plugin again keeps nothing new: the same texts are reused.
+        let again = LoginSetup::new(&manifest, tmp.path())
+            .unwrap()
+            .unwrap()
+            .window;
+        assert!(std::ptr::eq(again.script.unwrap(), window.script.unwrap()));
+        assert!(std::ptr::eq(again.domains, window.domains));
+        assert!(std::ptr::eq(again.rule.unwrap(), window.rule.unwrap()));
+        assert!(std::ptr::eq(
+            again.web_session.unwrap().script,
+            window.web_session.unwrap().script
+        ));
+        // A changed script is new text.
+        std::fs::write(tmp.path().join("login.js"), "var a = 2;").unwrap();
+        let changed = LoginSetup::new(&manifest, tmp.path())
+            .unwrap()
+            .unwrap()
+            .window;
+        assert_eq!(changed.script, Some("var a = 2;"));
         // No login permission, no window.
         let plain = PluginManifest::parse(r#"{"id":"ex","name":"E","version":"1","apiVersion":1}"#)
             .unwrap();

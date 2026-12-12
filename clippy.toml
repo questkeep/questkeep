@@ -10,4 +10,5 @@ disallowed-methods = [
     { path = "windows_sys::Win32::System::LibraryLoader::LoadLibraryExW", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
     { path = "windows::Win32::Foundation::CloseHandle", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
     { path = "windows_sys::Win32::Foundation::CloseHandle", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "std::boxed::Box::leak", reason = "no leaking outside startup statics; own the value (Arc) instead, or #[expect] with the reason it is a startup static (docs/CONVENTIONS.md, rule 14)" },
 ]

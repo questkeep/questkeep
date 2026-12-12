@@ -151,6 +151,10 @@ mod tests {
 
     #[test]
     fn activity_events_reach_the_log_once_it_is_attached() {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the layer needs a static sink; one per test"
+        )]
         let sink: &'static Sink = Box::leak(Box::default());
         let subscriber = tracing_subscriber::registry().with(ActivityLayer::new(sink));
         let log = Arc::new(ActivityLog::in_memory());
@@ -184,6 +188,10 @@ mod tests {
     #[test]
     fn a_run_reports_one_http_event_per_plugin_and_host() {
         use questkeep_core::traffic::{Traffic, begin_run, note};
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the layer needs a static sink; one per test"
+        )]
         let sink: &'static Sink = Box::leak(Box::default());
         let log = Arc::new(ActivityLog::in_memory());
         sink.attach(log.clone());

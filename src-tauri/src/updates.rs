@@ -466,6 +466,10 @@ mod tests {
         use questkeep_core::activity::{ActivityLog, SystemLevel, SystemQuery};
         use tracing_subscriber::prelude::*;
 
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the layer needs a static sink; one per test"
+        )]
         let sink: &'static crate::activity_layer::Sink = Box::leak(Box::default());
         let log = std::sync::Arc::new(ActivityLog::in_memory());
         sink.attach(log.clone());
