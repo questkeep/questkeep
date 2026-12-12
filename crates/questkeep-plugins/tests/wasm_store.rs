@@ -258,9 +258,9 @@ fn example_store_loads_scans_reloads_and_unloads() {
     assert_eq!(metadata.release_date.as_deref(), Some("2024-03-14"));
     assert_eq!(metadata.links[0].url, "https://example.com/store/starfall");
     assert_eq!(store.metadata("unknown").unwrap(), None);
-    // Its cover is on example.com, which the example's permissions.http does not list: image
-    // addresses the plugin could not request itself are dropped.
-    assert!(store.cover_candidates("starfall").is_empty());
+    // Its cover is on example.com, which the example lists in permissions.http (image addresses
+    // on other hosts are dropped; see the unit tests in wasm.rs).
+    assert_eq!(store.cover_candidates("starfall").len(), 1);
     assert!(store.cover_candidates("pixel-kart").is_empty());
     assert!(store.background_candidates("starfall").is_empty());
     assert!(store.install_action("starfall").is_none());

@@ -9,6 +9,6 @@
   "providers": [{ "wasm": "provider.wasm" }],
   "permissions": {
     "read": [],
-    "http": []
+    "http": ["example.com"]
   }
 }
