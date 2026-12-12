@@ -30,7 +30,7 @@ fails if `ui/src/bindings` differs from what `cargo test` generated. Run it befo
 `changeset` command is the `@questkeep/changeset` package (https://github.com/questkeep/changeset),
 shared with the plugin repositories; change the tool there, not here.
 Outside CI it ends with `pnpm clean:stale` (artifacts of uninstalled toolchains and anything no
-build used for 7 days, in `target/`, `target/hidden` and the example store); without cargo-sweep
+build used for 7 days, in `target/`, `target/agent`, `target/hidden` and the example store); without cargo-sweep
 installed that step is skipped, and its failure never fails the checks.
 CI (`.github/workflows/ci.yml`) runs the same steps on Windows and Ubuntu, then builds the app.
 

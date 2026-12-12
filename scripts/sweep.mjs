@@ -34,7 +34,8 @@ if (probe.status !== 0) {
 /** Each entry: label, project dir, target dir override (null = the project's default). */
 const targets = [
   ["target", root, null],
-  // The hidden agent test instance builds into its own folder.
+  // Agents build into target/agent; the hidden test instance into target/hidden.
+  ["target/agent", root, path.join(root, "target", "agent")],
   ["target/hidden", root, path.join(root, "target", "hidden")],
   ["example-store", path.join(root, "examples", "plugins", "example-store"), null],
 ];

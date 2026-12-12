@@ -180,7 +180,7 @@ metadata and plugins go through the existing markdown and DOMPurify path.
   there aborts the whole app.
 
 **Enforced:** Check: clippy `undocumented_unsafe_blocks` (on) and `multiple_unsafe_ops_per_block`
-(planned) in `[workspace.lints.clippy]`; `disallowed-methods` for the raw calls outside their guard modules.
+(on) in `[workspace.lints.clippy]`; `disallowed-methods` for the raw calls outside their guard modules.
 
 ## 13. CI and release
 
@@ -230,7 +230,8 @@ Turning on the checks fails `pnpm check` until the existing breaks are fixed. Or
      `#[expect(..., reason = ...)]`.
 2. **Next, with the matching fixes:**
    - `disallowed-methods` for the opener, `raw_arg`, `mpsc::channel` and `Box::leak`;
-   - `multiple_unsafe_ops_per_block`;
+   - `multiple_unsafe_ops_per_block`, with `disallowed-methods` for raw `CoInitializeEx`,
+     `LoadLibrary(Ex)W` and `CloseHandle` outside their guards. **Done** (package H);
    - moving the updater signing key out of the build (H3; zizmor does not catch it). **Done:**
      only the `sign` job of `release.yml` gets the key, in one step, from the main-only `release`
      Environment;
