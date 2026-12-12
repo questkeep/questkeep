@@ -27,6 +27,8 @@ export interface ScriptRun {
   name: string;
   game: { id: string; name: string };
   output: OutputLine[];
+  /** Characters in `output`, kept up to date instead of summed for every line. */
+  chars: number;
   /** Characters dropped from the start because the output grew too long. */
   dropped: number;
   ended: boolean;
@@ -42,6 +44,7 @@ export function startRun(id: string, name: string, game: { id: string; name: str
     name,
     game,
     output: [],
+    chars: 0,
     dropped: 0,
     ended: false,
     exitCode: null,
@@ -65,23 +68,69 @@ export function parseLine(parser: AnsiParser, text: string): ParseToken[] {
 
 /** The run after one core event (unchanged for events of other runs). */
 export function applyRunEvent(run: ScriptRun, event: CoreEvent): ScriptRun {
-  if (event.type === "scriptRunEnded" && event.run === run.id) {
-    return { ...run, ended: true, exitCode: event.exitCode, error: event.error };
+  return applyRunEvents(run, [event]);
+}
+
+/**
+ * The run after several core events in their order (events of other runs change nothing). The
+ * output is copied once per batch, and its length is kept rather than summed again.
+ */
+export function applyRunEvents(run: ScriptRun, events: readonly CoreEvent[]): ScriptRun {
+  let next = run;
+  let output: OutputLine[] | null = null;
+  let chars = run.chars;
+  for (const event of events) {
+    if (event.type === "scriptRunEnded" && event.run === run.id) {
+      next = { ...next, ended: true, exitCode: event.exitCode, error: event.error };
+    } else if (event.type === "scriptOutput" && event.run === run.id && !next.ended) {
+      const tokens = parseLine(run.parsers[event.stream], event.text);
+      output ??= [...run.output];
+      const line = { stream: event.stream, tokens, text: tokens.map((t) => t.value).join("") };
+      output.push(line);
+      chars += line.text.length;
+    }
   }
-  if (event.type !== "scriptOutput" || event.run !== run.id || run.ended) return run;
-  const tokens = parseLine(run.parsers[event.stream], event.text);
-  const line = { stream: event.stream, tokens, text: tokens.map((t) => t.value).join("") };
-  const output = [...run.output, line];
-  let dropped = run.dropped;
-  let total = output.reduce((sum, piece) => sum + piece.text.length, 0);
+  if (output === null) return next;
   // Whole lines go, the newest always stays.
-  while (total > MAX_OUTPUT_CHARS && output.length > 1) {
-    const first = output.shift();
-    if (!first) break;
-    dropped += first.text.length;
-    total -= first.text.length;
+  let first = 0;
+  let dropped = run.dropped;
+  while (chars > MAX_OUTPUT_CHARS && output.length - first > 1) {
+    const length = output[first]?.text.length ?? 0;
+    dropped += length;
+    chars -= length;
+    first++;
   }
-  return { ...run, output, dropped };
+  return { ...next, output: first > 0 ? output.slice(first) : output, chars, dropped };
+}
+
+/**
+ * Collects items and hands them over together once per animation frame (script output can come
+ * as thousands of lines a second; the dialog draws once per frame).
+ */
+export function perFrame<T>(
+  deliver: (items: T[]) => void,
+  schedule: (run: () => void) => number = requestAnimationFrame,
+  cancel: (frame: number) => void = cancelAnimationFrame,
+) {
+  let queue: T[] = [];
+  let frame: number | null = null;
+  return {
+    push(item: T) {
+      queue.push(item);
+      frame ??= schedule(() => {
+        frame = null;
+        const items = queue;
+        queue = [];
+        deliver(items);
+      });
+    },
+    /** Drops what waits for the next frame. */
+    dispose() {
+      if (frame !== null) cancel(frame);
+      frame = null;
+      queue = [];
+    },
+  };
 }
 
 /** All output as plain text, without escape codes (for copying). */

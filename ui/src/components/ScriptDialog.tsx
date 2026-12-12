@@ -13,7 +13,8 @@ import {
   Switch,
 } from "solid-js";
 import { Portal } from "solid-js/web";
-import type { Game } from "../bindings/Game";
+import type { CoreEvent } from "../bindings/CoreEvent";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { PreTiming } from "../bindings/PreTiming";
 import type { RuntimeId } from "../bindings/RuntimeId";
@@ -39,8 +40,9 @@ import {
   type VariableSyntax,
 } from "../lib/scripts";
 import {
-  applyRunEvent,
+  applyRunEvents,
   onScriptRunEvent,
+  perFrame,
   type ScriptRun,
   startRun,
   succeeded,
@@ -167,12 +169,15 @@ export function ScriptDialog(props: {
   const [showRun, setShowRun] = createSignal(false);
   let runButton: HTMLButtonElement | undefined;
   let outputButton: HTMLButtonElement | undefined;
-  const stopListening = onScriptRunEvent((event) => {
+  // Output is drawn once per frame, however many lines arrive.
+  const runEvents = perFrame<CoreEvent>((events) => {
     const current = run();
-    if (current) setRun(applyRunEvent(current, event));
+    if (current) setRun(applyRunEvents(current, events));
   });
+  const stopListening = onScriptRunEvent((event) => runEvents.push(event));
   onCleanup(() => {
     stopListening();
+    runEvents.dispose();
     // A run nobody can see any more doesn't keep going.
     const current = run();
     if (current && !current.ended) void api.stopScriptRun(current.id).catch(() => undefined);
@@ -181,7 +186,7 @@ export function ScriptDialog(props: {
     rect: (runButton ?? document.body).getBoundingClientRect(),
     align: "start",
   });
-  const [valuesGame, setValuesGame] = createSignal<Game | undefined>(
+  const [valuesGame, setValuesGame] = createSignal<GameListItem | undefined>(
     sampleGame(store.games(), start.gameId),
   );
   const [syntax, setSyntax] = createSignal<VariableSyntax>(

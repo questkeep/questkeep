@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { CoreEvent } from "../bindings/CoreEvent";
 import {
   applyRunEvent,
+  applyRunEvents,
+  perFrame,
   cssColor,
   MAX_OUTPUT_CHARS,
   outputText,
@@ -62,6 +65,47 @@ describe("script runs", () => {
     run = write(run, "end");
     expect(run.output.map((line) => line.text.length)).toEqual([half.length, 3]);
     expect(run.dropped).toBe(half.length);
+  });
+
+  it("applies a batch of events in order and keeps the length without summing", () => {
+    const run = startRun("r1", "Try", game);
+    const out = (text: string): CoreEvent => ({ type: "scriptOutput", run: "r1", stream: "stdout", text });
+    const half = "x".repeat(MAX_OUTPUT_CHARS / 2);
+    const next = applyRunEvents(run, [
+      out(half),
+      { type: "scriptOutput", run: "r2", stream: "stdout", text: "other run" },
+      out(half),
+      out("end"),
+      { type: "scriptRunEnded", run: "r1", exitCode: 0, error: null },
+      out("after the end"),
+    ]);
+    expect(next.output.map((line) => line.text.length)).toEqual([half.length, 3]);
+    expect(next.chars).toBe(half.length + 3);
+    expect(next.dropped).toBe(half.length);
+    expect(succeeded(next)).toBe(true);
+    // The run it started from is left as it was.
+    expect(run.output).toEqual([]);
+    expect(applyRunEvents(next, [])).toBe(next);
+  });
+
+  it("hands over what arrived once per frame", () => {
+    const frames: (() => void)[] = [];
+    const delivered: number[][] = [];
+    const cancel = vi.fn<(frame: number) => void>();
+    const batch = perFrame<number>(
+      (items) => delivered.push(items),
+      (run) => frames.push(run),
+      cancel,
+    );
+    batch.push(1);
+    batch.push(2);
+    expect(frames).toHaveLength(1);
+    frames[0]?.();
+    batch.push(3);
+    expect(frames).toHaveLength(2);
+    batch.dispose();
+    expect(cancel).toHaveBeenCalledWith(2);
+    expect(delivered).toEqual([[1, 2]]);
   });
 
   it("reads colors and keeps them across lines of one output", () => {
