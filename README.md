@@ -51,6 +51,18 @@ tutorials for writing theme, extension and store plugins.
 - **Portable mode**: put an empty `portable.txt` next to the executable to keep all data in a
   `data/` folder beside it.
 
+## Installing
+
+Download the installer for your system from the
+[latest release](https://github.com/questkeep/questkeep/releases/latest); the
+[Installation](https://github.com/questkeep/questkeep/wiki/Installation) page of the wiki lists
+the packages.
+
+**Windows SmartScreen warning:** the Windows installers and the portable exe are not signed with
+a code-signing certificate, so Windows may show "Windows protected your PC" when you start them.
+Choose **More info**, then **Run anyway**. Questkeep's own updates are still verified: the app
+only installs updates signed with the project's update key.
+
 ## Building from source
 
 Node.js, pnpm and Rust (with clippy, rustfmt and the `wasm32-wasip2` target) are installed and
