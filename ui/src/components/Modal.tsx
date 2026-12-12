@@ -54,6 +54,15 @@ export function Modal(props: ParentProps<ModalProps>) {
   onMount(() => {
     const preferred = dialog()?.querySelector<HTMLElement>("[data-autofocus]");
     (preferred ?? focusables()[0] ?? dialog())?.focus();
+    // Solid's delegated handlers listen on the document, which keys typed in a TrustedSurface
+    // never reach (its shadow host stops them), so there the dialog listens on its own element.
+    // Elsewhere it keeps the delegated handler, so handlers inside it (a search box's Esc) run
+    // first.
+    const element = dialog();
+    if (element?.getRootNode() instanceof ShadowRoot) {
+      element.addEventListener("keydown", onKeyDown);
+      onCleanup(() => element.removeEventListener("keydown", onKeyDown));
+    }
   });
   onCleanup(() => {
     if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
@@ -110,9 +119,7 @@ export function Modal(props: ParentProps<ModalProps>) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabindex="-1"
-        // A native listener, not Solid's delegated one (which listens on the document): inside a
-        // TrustedSurface the shadow host stops keys before they reach the document.
-        on:keydown={onKeyDown}
+        onKeyDown={onKeyDown}
       >
         <header class="modal__header">
           <h2 id={titleId} class="modal__title">
