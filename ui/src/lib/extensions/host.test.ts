@@ -3,7 +3,13 @@ import type { PluginInfo } from "../../bindings/PluginInfo";
 import { makePlugin } from "../../test-utils";
 import * as app from "../api";
 import { store } from "../store";
-import { extensionStates, resetExtensions, setImporter, syncExtensions } from "./host";
+import {
+  extensionStates,
+  queuedExtensions,
+  resetExtensions,
+  setImporter,
+  syncExtensions,
+} from "./host";
 import { settingsControllers, titleBarButtons, trackedCount } from "./registry";
 import type { ExtensionModule, QuestkeepApi } from "./types";
 
@@ -280,5 +286,53 @@ describe("extension host", () => {
     ]);
     expect(app.getPluginSettings).toHaveBeenCalledWith("ext");
     expect(seen).toEqual({ greet: false, size: 3, extra: 1 });
+  });
+
+  it("undoes an activate that finishes after its timeout, and its api adds nothing more", async () => {
+    vi.useFakeTimers();
+    try {
+      const log: string[] = [];
+      let finish: (() => void) | undefined;
+      let kept: QuestkeepApi | undefined;
+      setImporter(async () => ({
+        activate: (api: QuestkeepApi) => {
+          kept = api;
+          return new Promise<() => void>((resolve) => {
+            finish = () => resolve(() => log.push("late cleanup"));
+          });
+        },
+      }));
+      const synced = syncExtensions([extension()]);
+      await vi.advanceTimersByTimeAsync(31_000);
+      await synced;
+      expect(extensionStates().ext?.status).toBe("failed");
+      // It goes on after all: what it returns is undone at once, the api refuses.
+      finish?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(log).toEqual(["late cleanup"]);
+      expect(() => kept?.ui.addTitleBarButton(button("late"))).toThrow(/unloaded/);
+      expect(labels()).toEqual([]);
+      expect(trackedCount("ext")).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the api of an unloaded extension and keeps no queue for removed plugins", async () => {
+    let kept: QuestkeepApi | undefined;
+    setImporter(async () => ({
+      activate: (api: QuestkeepApi) => {
+        kept = api;
+      },
+    }));
+    await syncExtensions([extension()]);
+    expect(() => kept?.ui.addTitleBarButton(button("on"))).not.toThrow();
+    expect(labels()).toEqual(["on"]);
+    await syncExtensions([]);
+    expect(labels()).toEqual([]);
+    expect(() => kept?.ui.addTitleBarButton(button("after"))).toThrow(/unloaded/);
+    expect(labels()).toEqual([]);
+    expect(kept?.plugin.id).toBe("ext");
+    expect(queuedExtensions()).toBe(0);
   });
 });
