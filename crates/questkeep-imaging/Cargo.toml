@@ -12,6 +12,8 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# Writes 1-bit PNGs for the decode budget tests (already in the tree through image).
+png = "0.18.1"
 
 [lints]
 workspace = true

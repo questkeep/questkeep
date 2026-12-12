@@ -3,12 +3,20 @@
 //!
 //! Icons are stored as `images/icons/<game id>.png`, always [`ICON_SIZE`] x [`ICON_SIZE`] RGBA.
 //! 32 px stays sharp at 150-200 % display scaling, where menu icons are drawn at 16-20 logical px.
+//!
+//! Memory: every decode checks the image's size from its header against a budget before any
+//! pixel is decoded (a 60 KB PNG can claim 8192 x 8192 pixels), and scaling reads the decoded
+//! image through a view: at most one extra copy of the cropped region (premultiplied alpha) is
+//! made, none for opaque images.
 
 use std::io::Cursor;
 use std::path::Path;
 
 use image::imageops::{self, FilterType};
-use image::{ImageFormat, ImageReader, Limits, RgbaImage};
+use image::{
+    DynamicImage, GenericImageView, ImageBuffer, ImageDecoder, ImageFormat, ImageReader, Limits,
+    Rgba, RgbaImage,
+};
 
 /// Edge length of a stored icon in pixels.
 pub const ICON_SIZE: u32 = 32;
@@ -17,9 +25,15 @@ const MIN_SOURCE_SIDE: u32 = 8;
 /// Provider icons must be (almost) square; wide logos and box art are rejected. Allowed ratio of
 /// the longer to the shorter side.
 const MAX_ICON_ASPECT: f32 = 1.15;
-/// Decoding limit, so a crafted image cannot allocate gigabytes.
+/// Longest side any decoded image may have.
 const MAX_DECODED_SIDE: u32 = 8192;
-const MAX_DECODE_ALLOC: u64 = 256 * 1024 * 1024;
+/// Decoded size budget (width x height x 4 bytes, RGBA) for covers and backgrounds: 64 MiB, e.g.
+/// 4096 x 4096 or a 4K screenshot. Checked from the header before decoding.
+pub const MAX_IMAGE_RGBA_BYTES: u64 = 64 * 1024 * 1024;
+/// Decoded size budget for icon sources (store, site and application icons): 16 MiB, 2048 x 2048.
+pub const MAX_ICON_RGBA_BYTES: u64 = 16 * 1024 * 1024;
+/// Decoded size budget for stored icons (they are [`ICON_SIZE`] px; 256 x 256 leaves room).
+const MAX_STORED_ICON_RGBA_BYTES: u64 = 256 * 256 * 4;
 /// Stored icons are tiny; anything bigger is not ours.
 const MAX_STORED_ICON_BYTES: u64 = 256 * 1024;
 
@@ -41,36 +55,69 @@ pub struct IconRgba {
     pub rgba: Vec<u8>,
 }
 
-/// Decodes PNG/JPEG/ICO bytes, makes the image square as `mode` says, scales it to
-/// [`ICON_SIZE`] and returns the PNG bytes. `None` for invalid, unsupported, too small, wrongly
-/// shaped or fully transparent images.
-pub fn icon_png_from_bytes(bytes: &[u8], mode: SquareFrom) -> Option<Vec<u8>> {
+/// A region of an image: x, y, width, height.
+type Rect = (u32, u32, u32, u32);
+
+/// Whether a `width` x `height` image fits `budget` bytes as RGBA.
+fn within_budget(width: u32, height: u32, budget: u64) -> bool {
+    u64::from(width) * u64::from(height) * 4 <= budget
+}
+
+/// Decodes `bytes` if they are one of `formats` and their decoded size (read from the header,
+/// before decoding) fits `budget` bytes of RGBA. The decoder's own buffer is capped at twice the
+/// budget (16-bit RGBA takes 8 bytes per pixel).
+fn decode_within(bytes: &[u8], formats: &[ImageFormat], budget: u64) -> Option<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
-    if !matches!(
-        reader.format()?,
-        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Ico
-    ) {
+    if !formats.contains(&reader.format()?) {
         return None;
     }
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_DECODED_SIDE);
     limits.max_image_height = Some(MAX_DECODED_SIDE);
-    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    limits.max_alloc = Some(budget.saturating_mul(2));
     reader.limits(limits);
-    let decoded = reader.decode().ok()?.into_rgba8();
-    icon_png_from_image(&decoded, mode)
+    let decoder = reader.into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 || !within_budget(width, height, budget) {
+        return None;
+    }
+    DynamicImage::from_decoder(decoder).ok()
+}
+
+/// Decodes PNG/JPEG/ICO bytes, makes the image square as `mode` says, scales it to
+/// [`ICON_SIZE`] and returns the PNG bytes. `None` for invalid, unsupported, too small, too
+/// large, wrongly shaped or fully transparent images.
+pub fn icon_png_from_bytes(bytes: &[u8], mode: SquareFrom) -> Option<Vec<u8>> {
+    let budget = match mode {
+        SquareFrom::Icon => MAX_ICON_RGBA_BYTES,
+        SquareFrom::CoverTop => MAX_IMAGE_RGBA_BYTES,
+    };
+    let formats = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Ico];
+    let decoded = decode_within(bytes, &formats, budget)?;
+    let rect = icon_square(decoded.width(), decoded.height(), mode)?;
+    encode_icon(&scale_decoded(&decoded, rect, ICON_SIZE, ICON_SIZE))
 }
 
 /// Like [`icon_png_from_bytes`] for pixels that are already decoded (executable icons).
 pub fn icon_png_from_rgba(icon: &IconRgba, mode: SquareFrom) -> Option<Vec<u8>> {
-    let image = RgbaImage::from_raw(icon.width, icon.height, icon.rgba.clone())?;
-    icon_png_from_image(&image, mode)
+    let image = rgba_view(icon)?;
+    let rect = icon_square(icon.width, icon.height, mode)?;
+    encode_icon(&scale_view(&image, rect, true, ICON_SIZE, ICON_SIZE))
 }
 
-fn icon_png_from_image(source: &RgbaImage, mode: SquareFrom) -> Option<Vec<u8>> {
-    let (w, h) = source.dimensions();
+/// Borrows decoded pixels as an image (no copy). `None` when the buffer has the wrong length.
+fn rgba_view(icon: &IconRgba) -> Option<ImageBuffer<Rgba<u8>, &[u8]>> {
+    if icon.width == 0 || icon.height == 0 {
+        return None;
+    }
+    ImageBuffer::from_raw(icon.width, icon.height, icon.rgba.as_slice())
+}
+
+/// The square an icon is cut from, or `None` when the source is too small or (for
+/// [`SquareFrom::Icon`]) not square enough.
+fn icon_square(w: u32, h: u32, mode: SquareFrom) -> Option<Rect> {
     let (short, long) = (w.min(h), w.max(h));
     if short < MIN_SOURCE_SIDE {
         return None;
@@ -83,8 +130,11 @@ fn icon_png_from_image(source: &RgbaImage, mode: SquareFrom) -> Option<Vec<u8>> 
         SquareFrom::Icon => (h - short) / 2,
         SquareFrom::CoverTop => 0,
     };
-    let square = imageops::crop_imm(source, x, y, short, short).to_image();
-    let small = resize_straight_alpha(&square, ICON_SIZE, ICON_SIZE);
+    Some((x, y, short, short))
+}
+
+/// PNG bytes of a finished icon; `None` when it is fully transparent.
+fn encode_icon(small: &RgbaImage) -> Option<Vec<u8>> {
     if small.pixels().all(|p| p.0[3] == 0) {
         return None;
     }
@@ -93,16 +143,36 @@ fn icon_png_from_image(source: &RgbaImage, mode: SquareFrom) -> Option<Vec<u8>> 
     Some(out.into_inner())
 }
 
-/// Lanczos resize that does not bleed the color of transparent pixels into the edges: the
-/// resampling runs on premultiplied alpha and the result is converted back.
-fn resize_straight_alpha(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
-    let mut premultiplied = source.clone();
-    for p in premultiplied.pixels_mut() {
+/// Scales the `rect` region of a decoded image to `width` x `height` (see [`scale_view`]).
+fn scale_decoded(source: &DynamicImage, rect: Rect, width: u32, height: u32) -> RgbaImage {
+    match source.as_rgba8() {
+        // The common case: read the pixels directly instead of converting each one.
+        Some(rgba) => scale_view(rgba, rect, true, width, height),
+        None => scale_view(source, rect, source.color().has_alpha(), width, height),
+    }
+}
+
+/// Lanczos resize of the `rect` region of `source` that does not bleed the color of transparent
+/// pixels into the edges: with `alpha`, the resampling runs on a premultiplied copy of the
+/// region (the only copy made) and the result is converted back. Without `alpha` it reads the
+/// source directly.
+fn scale_view<I>(source: &I, rect: Rect, alpha: bool, width: u32, height: u32) -> RgbaImage
+where
+    I: GenericImageView<Pixel = Rgba<u8>>,
+{
+    let (x, y, w, h) = rect;
+    if !alpha {
+        let region = imageops::crop_imm(source, x, y, w, h);
+        return imageops::resize(&*region, width, height, FilterType::Lanczos3);
+    }
+    let premultiplied = RgbaImage::from_fn(w, h, |px, py| {
+        let mut p = source.get_pixel(x + px, y + py);
         let a = u32::from(p.0[3]);
         for c in &mut p.0[..3] {
             *c = ((u32::from(*c) * a + 127) / 255) as u8;
         }
-    }
+        p
+    });
     let mut out = imageops::resize(&premultiplied, width, height, FilterType::Lanczos3);
     for p in out.pixels_mut() {
         let a = u32::from(p.0[3]);
@@ -125,8 +195,7 @@ pub fn load_icon_rgba(path: &Path) -> Option<IconRgba> {
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
-    let decoded = image::load_from_memory_with_format(&bytes, ImageFormat::Png).ok()?;
-    let rgba = decoded.into_rgba8();
+    let rgba = decode_within(&bytes, &[ImageFormat::Png], MAX_STORED_ICON_RGBA_BYTES)?.into_rgba8();
     Some(IconRgba {
         width: rgba.width(),
         height: rgba.height(),
@@ -140,7 +209,8 @@ const MAX_IMAGE_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// Reads a PNG/JPEG image and scales it to exactly `width` x `height` pixels, cropping the excess
 /// like CSS `object-fit: cover` (centered horizontally, from the top when `top` is set, else
 /// centered). For drawing covers at their exact on-screen pixel size, so nothing is scaled again
-/// (and aliased) when drawing. `None` for missing, unsupported or invalid files.
+/// (and aliased) when drawing. `None` for missing, unsupported, invalid or too large files
+/// ([`MAX_IMAGE_RGBA_BYTES`]).
 pub fn load_image_filled(path: &Path, width: u32, height: u32, top: bool) -> Option<IconRgba> {
     if width == 0 || height == 0 {
         return None;
@@ -150,24 +220,15 @@ pub fn load_image_filled(path: &Path, width: u32, height: u32, top: bool) -> Opt
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
-    let mut reader = ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    if !matches!(reader.format()?, ImageFormat::Png | ImageFormat::Jpeg) {
-        return None;
-    }
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_DECODED_SIDE);
-    limits.max_image_height = Some(MAX_DECODED_SIDE);
-    limits.max_alloc = Some(MAX_DECODE_ALLOC);
-    reader.limits(limits);
-    let source = reader.decode().ok()?.into_rgba8();
-    Some(fill(&source, width, height, top))
+    let formats = [ImageFormat::Png, ImageFormat::Jpeg];
+    let source = decode_within(&bytes, &formats, MAX_IMAGE_RGBA_BYTES)?;
+    let rect = cover_rect(source.width(), source.height(), width, height, top);
+    Some(filled(scale_decoded(&source, rect, width, height)))
 }
 
-fn fill(source: &RgbaImage, width: u32, height: u32, top: bool) -> IconRgba {
-    let (sw, sh) = source.dimensions();
-    // Largest crop of the source with the target's aspect ratio.
+/// The largest region of a `sw` x `sh` source with the aspect ratio of `width` x `height`,
+/// centered horizontally, and from the top or centered vertically.
+fn cover_rect(sw: u32, sh: u32, width: u32, height: u32, top: bool) -> Rect {
     let target_aspect = f64::from(width) / f64::from(height);
     let (cw, ch) = if f64::from(sw) / f64::from(sh) > target_aspect {
         (
@@ -182,11 +243,13 @@ fn fill(source: &RgbaImage, width: u32, height: u32, top: bool) -> IconRgba {
     };
     let x = (sw - cw) / 2;
     let y = if top { 0 } else { (sh - ch) / 2 };
-    let cropped = imageops::crop_imm(source, x, y, cw, ch).to_image();
-    let out = resize_straight_alpha(&cropped, width, height);
+    (x, y, cw, ch)
+}
+
+fn filled(out: RgbaImage) -> IconRgba {
     IconRgba {
-        width,
-        height,
+        width: out.width(),
+        height: out.height(),
         rgba: out.into_raw(),
     }
 }
@@ -224,8 +287,9 @@ pub fn scale_icon(icon: &IconRgba, side: u32) -> Option<IconRgba> {
     if icon.width == side && icon.height == side {
         return Some(icon.clone());
     }
-    let image = RgbaImage::from_raw(icon.width, icon.height, icon.rgba.clone())?;
-    Some(fill(&image, side, side, false))
+    let image = rgba_view(icon)?;
+    let rect = cover_rect(icon.width, icon.height, side, side, false);
+    Some(filled(scale_view(&image, rect, true, side, side)))
 }
 
 #[cfg(test)]
@@ -429,6 +493,86 @@ mod tests {
         assert!(load_image_filled(&path, 0, 10, true).is_none());
         std::fs::write(dir.path().join("bad.png"), b"nope").unwrap();
         assert!(load_image_filled(&dir.path().join("bad.png"), 10, 10, true).is_none());
+    }
+
+    /// A black 1-bit grayscale PNG: tiny on disk however large it claims to be.
+    fn one_bit_png(width: u32, height: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::One);
+        let mut writer = encoder.write_header().unwrap();
+        let row = width.div_ceil(8) as usize;
+        writer
+            .write_image_data(&vec![0; row * height as usize])
+            .unwrap();
+        writer.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn oversized_images_are_refused_from_their_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let huge = one_bit_png(8192, 8192);
+        assert!(huge.len() < 1024 * 1024, "the bomb is small on disk");
+        assert!(icon_png_from_bytes(&huge, SquareFrom::Icon).is_none());
+        assert!(icon_png_from_bytes(&huge, SquareFrom::CoverTop).is_none());
+        let path = dir.path().join("huge.png");
+        std::fs::write(&path, &huge).unwrap();
+        assert!(load_image_filled(&path, 60, 90, false).is_none());
+        assert!(cover_tile_jpeg(&path, 60, 90).is_none());
+        // Stored icons have their own, small budget even under the file size limit.
+        assert!(load_icon_rgba(&path).is_none());
+    }
+
+    #[test]
+    fn icon_sources_have_a_lower_budget_than_covers() {
+        // 2048 x 2048 is exactly the icon budget; one more row and column is over it.
+        let fits = one_bit_png(2048, 2048);
+        assert!(icon_png_from_bytes(&fits, SquareFrom::Icon).is_some());
+        let over = one_bit_png(2049, 2049);
+        assert!(icon_png_from_bytes(&over, SquareFrom::Icon).is_none());
+        assert!(icon_png_from_bytes(&over, SquareFrom::CoverTop).is_some());
+        assert!(within_budget(4096, 4096, MAX_IMAGE_RGBA_BYTES));
+        assert!(!within_budget(4096, 4097, MAX_IMAGE_RGBA_BYTES));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.png");
+        std::fs::write(&path, &one_bit_png(300, 300)).unwrap();
+        assert!(load_icon_rgba(&path).is_none(), "stored icons are small");
+        std::fs::write(&path, &one_bit_png(256, 256)).unwrap();
+        assert!(load_icon_rgba(&path).is_some());
+    }
+
+    #[test]
+    fn opaque_and_converted_sources_scale_like_rgba_ones() {
+        // An RGB JPEG (no alpha: read directly) and a gray+alpha PNG (converted per pixel).
+        let jpg = encode(&two_tone(64, 64), ImageFormat::Jpeg);
+        let out = decode(&icon_png_from_bytes(&jpg, SquareFrom::Icon).unwrap());
+        assert!(out.get_pixel(16, 2).0[0] > 200 && out.get_pixel(16, 29).0[2] > 200);
+        let gray = image::GrayAlphaImage::from_fn(64, 64, |x, _| {
+            if x < 32 {
+                image::LumaA([255, 255])
+            } else {
+                image::LumaA([0, 0])
+            }
+        });
+        let mut png = Cursor::new(Vec::new());
+        gray.write_to(&mut png, ImageFormat::Png).unwrap();
+        let out = decode(&icon_png_from_bytes(png.get_ref(), SquareFrom::Icon).unwrap());
+        assert_eq!(out.get_pixel(2, 16).0, [255, 255, 255, 255]);
+        assert_eq!(out.get_pixel(29, 16).0[3], 0);
+    }
+
+    #[test]
+    fn empty_pixels_are_refused() {
+        let empty = IconRgba {
+            width: 0,
+            height: 0,
+            rgba: Vec::new(),
+        };
+        assert!(scale_icon(&empty, 16).is_none());
+        assert!(icon_png_from_rgba(&empty, SquareFrom::Icon).is_none());
     }
 
     #[test]
