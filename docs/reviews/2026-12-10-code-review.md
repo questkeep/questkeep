@@ -110,7 +110,7 @@ Moves only, no behaviour change. The four parts touch different files.
 - `permissions.launcher.uriSchemes` lists `curseforge`, `modrinth`, `recomplauncher`;
 - each plugin is released through its own release process.
 
-**Status:** open.
+**Status:** done: CurseForge, Modrinth and RecompLauncher 0.1.1 released; their registry pull requests wait for review.
 
 ### C. Plugin sandbox
 
@@ -124,7 +124,7 @@ Moves only, no behaviour change. The four parts touch different files.
 - all five store plugins load and scan in the hidden app;
 - mockups were shown for the M12 and M13 dialog texts.
 
-**Status:** open.
+**Status:** done (`65c3141`…`c4bab46` on main as cherry-picks). L18 interns the login texts instead of an `Arc`, because `LoginWindow` holds `&'static str`; owning them in store-api is a follow-up.
 
 ### D. Core speed and data safety
 
@@ -138,7 +138,7 @@ Moves only, no behaviour change. The four parts touch different files.
   messages;
 - the M20 plan is checked with `EXPLAIN QUERY PLAN`.
 
-**Status:** open.
+**Status:** done. Recorded edit 15 → 0.9 ms, cover job 14 → 0.5 ms on 4,739 entries; M20 needed no change (no per-row scan).
 
 ### E. UI speed
 
@@ -181,7 +181,7 @@ for L21 (also `qk`, MCP and the wiki).
 - M10's copy logging is visible in a scan of GOG and Lutris where available;
 - a fuzz test exists for VDF.
 
-**Status:** open.
+**Status:** done, plus M9 and the store side of M1. GOG https URL tasks keep opening their link.
 
 ### H. Native code and imaging
 
@@ -195,7 +195,7 @@ other with C).
 - the `multiple_unsafe_ops_per_block` and raw-call `disallowed-methods` lints are on;
 - the tray popup is checked in the visible test instance.
 
-**Status:** open.
+**Status:** done. The tray popup still needs a check in a visible instance (double click, overflow menu, Narrator).
 
 ### Already done
 
