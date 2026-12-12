@@ -20,6 +20,13 @@ function write(run: ScriptRun, text: string, stream: "stdout" | "stderr" = "stdo
   return applyRunEvent(run, { type: "scriptOutput", run: run.id, stream, text });
 }
 
+const out = (text: string): CoreEvent => ({
+  type: "scriptOutput",
+  run: "r1",
+  stream: "stdout",
+  text,
+});
+
 describe("script runs", () => {
   it("collects the output of its own run line by line", () => {
     let run = startRun("r1", "Try", game);
@@ -69,7 +76,6 @@ describe("script runs", () => {
 
   it("applies a batch of events in order and keeps the length without summing", () => {
     const run = startRun("r1", "Try", game);
-    const out = (text: string): CoreEvent => ({ type: "scriptOutput", run: "r1", stream: "stdout", text });
     const half = "x".repeat(MAX_OUTPUT_CHARS / 2);
     const next = applyRunEvents(run, [
       out(half),

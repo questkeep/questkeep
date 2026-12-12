@@ -110,8 +110,8 @@ function ToolForm(props: {
   const [automatic] = createResource(
     () => JSON.stringify([lookup().kind, lookup().target, store.siteIconsVersion()]),
     (key) => {
-      const [kind, target, version] = JSON.parse(key) as [ActionKind, string, number];
-      const asked = { kind, target, version };
+      const [askedKind, askedTarget, version] = JSON.parse(key) as [ActionKind, string, number];
+      const asked = { kind: askedKind, target: askedTarget, version };
       return asked.target === ""
         ? Promise.resolve(undefined)
         : Promise.resolve()

@@ -295,18 +295,18 @@ describe("group list", () => {
   it("keeps its rows when the games change and updates their counts", async () => {
     render(() => <GroupList />);
     const list = screen.getByRole("listbox", { name: "Groups" });
-    const rows = within(list).getAllByRole("option");
+    const before = within(list).getAllByRole("option");
     // Doom becomes an RPG: a fresh list, the same groups.
     store.upsertGame({ ...doom, categories: [rpg.id] });
     await waitFor(() =>
-      expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
-        "All groups3",
-        "Co-op1",
-        "RPG3",
-      ]),
+      expect(
+        within(list)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["All groups3", "Co-op1", "RPG3"]),
     );
     const after = within(list).getAllByRole("option");
-    for (const [i, row] of after.entries()) expect(row).toBe(rows[i]);
+    for (const [i, row] of after.entries()) expect(row).toBe(before[i]);
   });
 
   it("is a view option in the Group by menu", async () => {

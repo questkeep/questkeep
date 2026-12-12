@@ -76,13 +76,13 @@ export function applyRunEvent(run: ScriptRun, event: CoreEvent): ScriptRun {
  * output is copied once per batch, and its length is kept rather than summed again.
  */
 export function applyRunEvents(run: ScriptRun, events: readonly CoreEvent[]): ScriptRun {
-  let next = run;
+  let end: Pick<ScriptRun, "ended" | "exitCode" | "error"> | null = null;
   let output: OutputLine[] | null = null;
   let chars = run.chars;
   for (const event of events) {
     if (event.type === "scriptRunEnded" && event.run === run.id) {
-      next = { ...next, ended: true, exitCode: event.exitCode, error: event.error };
-    } else if (event.type === "scriptOutput" && event.run === run.id && !next.ended) {
+      end = { ended: true, exitCode: event.exitCode, error: event.error };
+    } else if (event.type === "scriptOutput" && event.run === run.id && !run.ended && !end) {
       const tokens = parseLine(run.parsers[event.stream], event.text);
       output ??= [...run.output];
       const line = { stream: event.stream, tokens, text: tokens.map((t) => t.value).join("") };
@@ -90,6 +90,7 @@ export function applyRunEvents(run: ScriptRun, events: readonly CoreEvent[]): Sc
       chars += line.text.length;
     }
   }
+  const next = end ? { ...run, ...end } : run;
   if (output === null) return next;
   // Whole lines go, the newest always stays.
   let first = 0;
