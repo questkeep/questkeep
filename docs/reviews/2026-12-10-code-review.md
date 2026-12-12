@@ -97,7 +97,7 @@ Moves only, no behaviour change. The four parts touch different files.
 - the README explains the SmartScreen warning;
 - a dry run on GitHub passes (dispatched only with the user's OK).
 
-**Status:** open.
+**Status:** done (`329a403`, `85474ec`, `1b20597`); the dry run waits for the `release` Environment setup.
 
 ### B. Plugin repositories
 
