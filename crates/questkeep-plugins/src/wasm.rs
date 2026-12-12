@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use questkeep_plugin_sdk::wire::{self, CallArgs, Method, ProviderDescriptor};
 use questkeep_store_api::auth::{AccountAuth, AccountStatus, AuthError, LoginWindow, WebSession};
@@ -343,6 +343,9 @@ struct HostState {
     sandbox: Arc<Sandbox>,
     /// Requests of the running call per host, reported to the activity log when it ends.
     traffic: BTreeMap<String, Traffic>,
+    /// When the running call's deadline passes; host functions that can run long (SQLite)
+    /// stop there, since the engine's interruption can't stop host code.
+    call_ends: Instant,
 }
 
 /// What a store needs for its website session: its login setup, the service and the store id.
@@ -494,8 +497,14 @@ impl host::Host for HostState {
             .sandbox
             .host_path(&path)
             .ok_or_else(|| format!("\"{path}\" is not a path below /host"))?;
-        let rows = questkeep_store_api::sqlite::query_rows(&host_path, "database", &sql, &params)
-            .map_err(|e| e.to_string())?;
+        let rows = questkeep_store_api::sqlite::query_rows(
+            &host_path,
+            "database",
+            &sql,
+            &params,
+            self.call_ends,
+        )
+        .map_err(|e| e.to_string())?;
         serde_json::to_string(&rows).map_err(|e| e.to_string())
     }
 
@@ -913,6 +922,7 @@ impl WasmProvider {
             if let Some(config) = config {
                 live.store
                     .set_epoch_deadline(Runtime::ticks(self.runtime.limits.quick));
+                live.store.data_mut().call_ends = Instant::now() + self.runtime.limits.quick;
                 let args = encode(&CallArgs::config(&config))?;
                 match live
                     .bindings
@@ -929,6 +939,7 @@ impl WasmProvider {
             return Err(ProviderError::Unsupported);
         };
         live.store.set_epoch_deadline(Runtime::ticks(deadline));
+        live.store.data_mut().call_ends = Instant::now() + deadline;
         let result = work(live);
         self.report_traffic(std::mem::take(&mut live.store.data_mut().traffic));
         match result {
@@ -1076,6 +1087,7 @@ fn instantiate(
         http: http_agent(),
         sandbox: Arc::new(sandbox.clone()),
         traffic: BTreeMap::new(),
+        call_ends: Instant::now() + runtime.limits.quick,
     };
     let mut store = Store::new(&runtime.engine, state);
     store.limiter(|state| &mut state.limits);
