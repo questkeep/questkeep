@@ -14,4 +14,4 @@ mod transport;
 
 pub use client::{CallError, Client, ConnectError};
 pub use endpoint::Endpoint;
-pub use transport::{ClaimError, Connection, Listener};
+pub use transport::{ClaimError, Closer, Connection, Listener, MAX_REQUEST};
