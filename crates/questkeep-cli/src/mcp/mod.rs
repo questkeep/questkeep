@@ -112,7 +112,7 @@ fn handle(ctx: &mut Context, read_only: bool, message: &Value) -> Option<Value> 
         "tools/list" => {
             let tools: Vec<Value> = tools::all()
                 .into_iter()
-                .filter(|t| !read_only || t.read_only)
+                .filter(|t| !read_only || t.hints.read_only)
                 .map(|t| t.describe())
                 .collect();
             let mut result = json!({ "tools": tools });
@@ -128,7 +128,7 @@ fn handle(ctx: &mut Context, read_only: bool, message: &Value) -> Option<Value> 
             };
             let offered = tools::all()
                 .into_iter()
-                .any(|t| t.name == name && (!read_only || t.read_only));
+                .any(|t| t.name == name && (!read_only || t.hints.read_only));
             if !offered {
                 return Some(error(
                     &id,

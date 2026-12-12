@@ -18,11 +18,38 @@ pub struct Tool {
     title: &'static str,
     description: &'static str,
     input: Value,
+    pub hints: Hints,
+}
+
+/// What a tool does, for the client's annotations (MCP tool hints). Named fields, so no tool
+/// gets a wrong hint from a swapped argument (review finding M2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hints {
     pub read_only: bool,
-    destructive: bool,
-    idempotent: bool,
-    /// Talks to stores or the web (syncs, metadata), not only the local library.
-    open_world: bool,
+    pub destructive: bool,
+    /// Calling it again with the same arguments changes nothing more.
+    pub idempotent: bool,
+    /// Reaches beyond the library: stores, the web, or programs started on the user's PC.
+    pub open_world: bool,
+    /// Starts a program on the user's PC, now or later (a game added here is started by
+    /// play_game). Always open world.
+    pub starts_programs: bool,
+}
+
+impl Hints {
+    /// Reads the library only.
+    const READ: Self = Self {
+        read_only: true,
+        destructive: false,
+        idempotent: true,
+        open_world: false,
+        starts_programs: false,
+    };
+    /// Changes the library; doing it twice is the same as once.
+    const CHANGE: Self = Self {
+        read_only: false,
+        ..Self::READ
+    };
 }
 
 impl Tool {
@@ -34,10 +61,10 @@ impl Tool {
             "inputSchema": self.input,
             "annotations": {
                 "title": self.title,
-                "readOnlyHint": self.read_only,
-                "destructiveHint": self.destructive,
-                "idempotentHint": self.idempotent,
-                "openWorldHint": self.open_world,
+                "readOnlyHint": self.hints.read_only,
+                "destructiveHint": self.hints.destructive,
+                "idempotentHint": self.hints.idempotent,
+                "openWorldHint": self.hints.open_world,
             },
         })
     }
@@ -120,31 +147,24 @@ fn count_schema() -> Value {
     object(Value::Object(props), &[])
 }
 
-#[allow(clippy::too_many_arguments)]
 fn tool(
     name: &'static str,
     title: &'static str,
     description: &'static str,
     input: Value,
-    read_only: bool,
-    destructive: bool,
-    idempotent: bool,
-    open_world: bool,
+    hints: Hints,
 ) -> Tool {
     Tool {
         name,
         title,
         description,
         input,
-        read_only,
-        destructive,
-        idempotent,
-        open_world,
+        hints,
     }
 }
 
 fn read(name: &'static str, title: &'static str, description: &'static str, input: Value) -> Tool {
-    tool(name, title, description, input, true, false, true, false)
+    tool(name, title, description, input, Hints::READ)
 }
 
 fn change(
@@ -153,7 +173,7 @@ fn change(
     description: &'static str,
     input: Value,
 ) -> Tool {
-    tool(name, title, description, input, false, false, true, false)
+    tool(name, title, description, input, Hints::CHANGE)
 }
 
 fn destroy(
@@ -162,7 +182,12 @@ fn destroy(
     description: &'static str,
     input: Value,
 ) -> Tool {
-    tool(name, title, description, input, false, true, false, false)
+    let hints = Hints {
+        destructive: true,
+        idempotent: false,
+        ..Hints::CHANGE
+    };
+    tool(name, title, description, input, hints)
 }
 
 /// Every tool, in a fixed order.
@@ -280,10 +305,13 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["source", "query"],
             ),
-            true,
-            false,
-            true,
-            true,
+            Hints {
+                read_only: true,
+                destructive: false,
+                idempotent: true,
+                open_world: true,
+                starts_programs: false,
+            },
         ),
         read(
             "app_info",
@@ -292,10 +320,10 @@ pub fn all() -> Vec<Tool> {
             object(json!({}), &[]),
         ),
         // Changing
-        change(
+        tool(
             "add_game",
             "Add a game",
-            "Adds a program as a game (Questkeep fetches cover and details in the background).",
+            "Adds a program as a game (Questkeep fetches cover and details in the background). This registers a program that play_game will start on the user's PC with the given arguments; only add programs the user asked for.",
             object(
                 json!({
                     "executable": string("Full path of the program to start"),
@@ -306,6 +334,12 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["executable"],
             ),
+            Hints {
+                idempotent: false,
+                open_world: true,
+                starts_programs: true,
+                ..Hints::CHANGE
+            },
         ),
         change(
             "edit_game",
@@ -349,10 +383,12 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["game"],
             ),
-            false,
-            false,
-            false,
-            false,
+            Hints {
+                idempotent: false,
+                open_world: true,
+                starts_programs: true,
+                ..Hints::CHANGE
+            },
         ),
         tool(
             "install_game",
@@ -365,10 +401,13 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["game"],
             ),
-            false,
-            false,
-            true,
-            true,
+            Hints {
+                read_only: false,
+                destructive: false,
+                idempotent: true,
+                open_world: true,
+                starts_programs: true,
+            },
         ),
         tool(
             "uninstall_game",
@@ -381,10 +420,13 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["game"],
             ),
-            false,
-            true,
-            true,
-            true,
+            Hints {
+                read_only: false,
+                destructive: true,
+                idempotent: true,
+                open_world: true,
+                starts_programs: true,
+            },
         ),
         change(
             "write_store_categories",
@@ -422,12 +464,15 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &[],
             ),
-            false,
-            false,
-            true,
-            true,
+            Hints {
+                read_only: false,
+                destructive: false,
+                idempotent: true,
+                open_world: true,
+                starts_programs: false,
+            },
         ),
-        change(
+        tool(
             "combine_games",
             "Combine games",
             "Makes one entry of the same game in several stores.",
@@ -438,6 +483,10 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["into", "others"],
             ),
+            Hints {
+                idempotent: false,
+                ..Hints::CHANGE
+            },
         ),
         change(
             "separate_copy",
@@ -474,11 +523,15 @@ pub fn all() -> Vec<Tool> {
                 &["games"],
             ),
         ),
-        change(
+        tool(
             "create_category",
             "Create a category",
             "Creates a category.",
             object(json!({ "name": string("Its name") }), &["name"]),
+            Hints {
+                idempotent: false,
+                ..Hints::CHANGE
+            },
         ),
         change(
             "rename_category",
@@ -497,10 +550,10 @@ pub fn all() -> Vec<Tool> {
             "Add playtime",
             "Adds a play session by hand.",
             object(add_session, &["game", "startedAt", "duration"]),
-            false,
-            false,
-            false,
-            false,
+            Hints {
+                idempotent: false,
+                ..Hints::CHANGE
+            },
         ),
         change(
             "edit_session",
@@ -531,10 +584,13 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &[],
             ),
-            false,
-            false,
-            true,
-            true,
+            Hints {
+                read_only: false,
+                destructive: false,
+                idempotent: true,
+                open_world: true,
+                starts_programs: false,
+            },
         ),
         tool(
             "link_metadata",
@@ -549,10 +605,13 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["game", "source", "id"],
             ),
-            false,
-            false,
-            true,
-            true,
+            Hints {
+                read_only: false,
+                destructive: false,
+                idempotent: true,
+                open_world: true,
+                starts_programs: false,
+            },
         ),
         change(
             "unlink_metadata",
@@ -1073,7 +1132,42 @@ mod tests {
                     tool.name
                 );
             }
-            assert!(!(tool.read_only && tool.destructive), "{}", tool.name);
+            let hints = tool.hints;
+            assert!(!(hints.read_only && hints.destructive), "{}", tool.name);
+            // A tool that starts programs reaches beyond the library, and does something new
+            // each time.
+            if hints.starts_programs {
+                assert!(hints.open_world && !hints.read_only, "{}", tool.name);
+            }
+        }
+    }
+
+    #[test]
+    fn tools_that_start_programs_say_so() {
+        let tools = all();
+        let starting: Vec<&str> = tools
+            .iter()
+            .filter(|t| t.hints.starts_programs)
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(
+            starting,
+            ["add_game", "play_game", "install_game", "uninstall_game"]
+        );
+        for tool in tools.iter().filter(|t| t.hints.starts_programs) {
+            let described = tool.describe();
+            assert_eq!(
+                described["annotations"]["openWorldHint"], true,
+                "{}",
+                tool.name
+            );
+        }
+        let add = tools.iter().find(|t| t.name == "add_game").unwrap();
+        assert!(!add.hints.idempotent);
+        assert!(add.description.contains("play_game will start"));
+        for name in ["create_category", "combine_games", "play_game"] {
+            let tool = tools.iter().find(|t| t.name == name).unwrap();
+            assert!(!tool.hints.idempotent, "{name}");
         }
     }
 
