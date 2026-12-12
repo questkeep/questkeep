@@ -42,6 +42,8 @@ const RESTORE_DIR: &str = "restore-pending";
 const READY: &str = "READY";
 /// Where the replaced files go during the swap (deleted after it).
 const REPLACED_DIR: &str = "restore-replaced";
+/// The step journal of a swap that is under way (see [`apply_pending_restore`]).
+const JOURNAL: &str = "restore-journal.json";
 /// The settings key whose value a restore keeps from the current install.
 const SETTINGS_KEY: &str = "backups";
 /// The copy of an archive being restored, inside the data dir, while it is staged.
@@ -483,112 +485,305 @@ fn unpack(archive: &Path, target: &Path) -> Result<()> {
 /// Swaps a prepared restore in, before the database is opened. Returns whether one was applied.
 /// The backup settings of the current install are kept. If moving the restored files in fails,
 /// the replaced ones are moved back.
+///
+/// Crash-safe: every move is a step of a fixed list, and the journal (`restore-journal.json`)
+/// notes the steps done (and whether each moved something) before the next one starts. When the
+/// app ends halfway, the next start goes on where it stopped: forward, or back when it was
+/// putting things back. `restore-replaced` (the replaced data) is deleted only after the journal
+/// says the swap finished, and only an empty one after a swap was undone.
 pub fn apply_pending_restore(paths: &DataPaths) -> Result<bool> {
-    // Left over when the app ended while staging an import.
-    let _ = fs::remove_file(paths.root().join(IMPORT_COPY));
+    apply_restore(paths, &mut |_, _| Inject::Go)
+}
+
+/// Whether a swap stopped halfway (its journal is left): the data folder is not usable until a
+/// later [`apply_pending_restore`] finishes it.
+pub fn restore_unfinished(paths: &DataPaths) -> bool {
+    journal_path(paths).exists()
+}
+
+/// Where a step of [`apply_restore`] is (for the tests that stop it there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum At {
+    /// Before the step's move.
+    Before,
+    /// After the move, before the journal notes it.
+    After,
+}
+
+/// What the tests make happen at a point of [`apply_restore`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Inject {
+    Go,
+    /// The app ends here (nothing more runs, nothing is cleaned up).
+    Crash,
+    /// The move fails (only `At::Before` of a forward step).
+    #[cfg_attr(not(test), allow(dead_code))]
+    Fail,
+}
+
+/// The journal of a running swap.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Journal {
+    phase: Phase,
+    /// Per step done (forward) or still to undo (back): whether it moved something.
+    moved: Vec<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Phase {
+    /// Moving the current data out and the restored data in.
+    #[default]
+    Forward,
+    /// A move failed: putting everything back.
+    Back,
+    /// Every move is done; only cleaning up is left.
+    Done,
+}
+
+/// One move of the swap: `from` to `to`.
+struct Step {
+    from: PathBuf,
+    to: PathBuf,
+}
+
+/// The moves of a swap, always in this order: the old databases' journals aside, the current
+/// data aside, the restored data in.
+fn restore_steps(paths: &DataPaths) -> Vec<Step> {
     let staging = paths.root().join(RESTORE_DIR);
-    if !staging.join(READY).is_file() {
-        if staging.exists() {
-            // An unfinished preparation: never swap it in.
-            let _ = fs::remove_dir_all(&staging);
-        }
-        return Ok(false);
-    }
-    keep_backup_settings(&paths.settings_file(), &staging.join(SETTINGS_ENTRY));
-
     let replaced = paths.root().join(REPLACED_DIR);
-    if replaced.exists() {
-        fs::remove_dir_all(&replaced).map_err(|e| io_error("clear", &replaced, &e))?;
-    }
-    fs::create_dir_all(&replaced).map_err(|e| io_error("create", &replaced, &e))?;
-
     let db = paths.database_file();
     let activity = paths.activity_file();
-    let journals = [
+    let mut steps = Vec::new();
+    // The old databases' journals belong to the old databases.
+    for journal in [
         sibling(&db, "-wal"),
         sibling(&db, "-shm"),
         sibling(&activity, "-wal"),
         sibling(&activity, "-shm"),
+    ] {
+        let name = journal.file_name().unwrap_or_default().to_owned();
+        steps.push(Step {
+            from: journal,
+            to: replaced.join(name),
+        });
+    }
+    // Without an activity log in the archive (older backups) the log starts empty: today's
+    // history would not match the old library.
+    let items = [
+        (db, DB_ENTRY),
+        (activity, ACTIVITY_ENTRY),
+        (paths.settings_file(), SETTINGS_ENTRY),
+        (paths.images_dir(), IMAGES_ENTRY),
     ];
-    let swaps: Vec<(PathBuf, PathBuf, PathBuf)> = vec![
-        (db.clone(), replaced.join(DB_ENTRY), staging.join(DB_ENTRY)),
-        // Without one in the archive (older backups) the log starts empty: today's history would
-        // not match the old library.
-        (
-            activity.clone(),
-            replaced.join(ACTIVITY_ENTRY),
-            staging.join(ACTIVITY_ENTRY),
-        ),
-        (
-            paths.settings_file(),
-            replaced.join(SETTINGS_ENTRY),
-            staging.join(SETTINGS_ENTRY),
-        ),
-        (
-            paths.images_dir(),
-            replaced.join(IMAGES_ENTRY),
-            staging.join(IMAGES_ENTRY),
-        ),
-    ];
-    // The old databases' journals belong to the old databases.
-    for journal in &journals {
-        if journal.exists() {
-            let name = journal.file_name().unwrap_or_default();
-            fs::rename(journal, replaced.join(name)).map_err(|e| io_error("move", journal, &e))?;
-        }
+    for (current, name) in &items {
+        steps.push(Step {
+            from: current.clone(),
+            to: replaced.join(name),
+        });
     }
-    let mut moved_out: Vec<&(PathBuf, PathBuf, PathBuf)> = Vec::new();
-    let mut moved_in: Vec<&(PathBuf, PathBuf, PathBuf)> = Vec::new();
-    let mut outcome = Ok(());
-    for swap in &swaps {
-        let (current, aside, _) = swap;
-        if current.exists() {
-            if let Err(e) = fs::rename(current, aside) {
-                outcome = Err(io_error("move", current, &e));
-                break;
-            }
-            moved_out.push(swap);
-        }
+    for (current, name) in &items {
+        steps.push(Step {
+            from: staging.join(name),
+            to: current.clone(),
+        });
     }
-    if outcome.is_ok() {
-        for swap in &swaps {
-            let (current, _, restored) = swap;
-            if restored.exists() {
-                if let Err(e) = fs::rename(restored, current) {
-                    outcome = Err(io_error("move", restored, &e));
-                    break;
-                }
-                moved_in.push(swap);
-            }
-        }
+    steps
+}
+
+fn journal_path(paths: &DataPaths) -> PathBuf {
+    paths.root().join(JOURNAL)
+}
+
+fn read_journal(paths: &DataPaths) -> Result<Option<Journal>> {
+    let path = journal_path(paths);
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| io_error("read", &path, &e)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(io_error("read", &path, &err)),
     }
-    if let Err(err) = outcome {
-        // Put everything back as it was.
-        for (current, _, restored) in moved_in {
-            let _ = fs::rename(current, restored);
-        }
-        for (current, aside, _) in moved_out {
-            let _ = fs::rename(aside, current);
-        }
-        for journal in &journals {
-            let name = journal.file_name().unwrap_or_default();
-            let _ = fs::rename(replaced.join(name), journal);
-        }
-        let _ = fs::remove_file(staging.join(READY));
-        return Err(err);
+}
+
+/// Writes the journal through a synced temporary file, so it is either the old or the new one.
+fn write_journal(paths: &DataPaths, journal: &Journal) -> Result<()> {
+    let path = journal_path(paths);
+    let tmp = sibling(&path, ".tmp");
+    let write = || -> io::Result<()> {
+        let mut file = File::create(&tmp)?;
+        file.write_all(&serde_json::to_vec(journal)?)?;
+        file.sync_all()?;
+        fs::rename(&tmp, &path)
+    };
+    write().map_err(|e| io_error("write", &path, &e))
+}
+
+/// Moves `from` to `to` when `from` exists; whether it is moved. A step the journal does not
+/// note yet may have moved already (the app ended right after): its `from` is gone and its `to`
+/// is there then. (A `to` never exists before its step: the steps move into a fresh folder, or
+/// back where an earlier step moved the current data away.)
+fn move_if_there(from: &Path, to: &Path) -> Result<bool> {
+    let exists = |path: &Path| fs::symlink_metadata(path).is_ok();
+    if !exists(from) {
+        return Ok(exists(to));
     }
-    // The first start after the restore records it in the activity log.
-    let created_at = fs::read_to_string(staging.join(MANIFEST))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
-        .map(|m| m.created_at);
-    let marker = serde_json::json!({ "createdAt": created_at });
-    if let Err(err) = fs::write(paths.restored_marker(), marker.to_string()) {
-        tracing::warn!(%err, "could not note the restore for the activity log");
-    }
-    let _ = fs::remove_dir_all(&staging);
-    let _ = fs::remove_dir_all(&replaced);
+    fs::rename(from, to).map_err(|e| io_error("move", from, &e))?;
     Ok(true)
+}
+
+/// The application of [`apply_pending_restore`], with `inject` called around each move.
+fn apply_restore(paths: &DataPaths, inject: &mut dyn FnMut(usize, At) -> Inject) -> Result<bool> {
+    // Left over when the app ended while staging an import.
+    let _ = fs::remove_file(paths.root().join(IMPORT_COPY));
+    let staging = paths.root().join(RESTORE_DIR);
+    let replaced = paths.root().join(REPLACED_DIR);
+    let mut journal = match read_journal(paths)? {
+        Some(journal) => journal,
+        None => {
+            if !staging.join(READY).is_file() {
+                if staging.exists() {
+                    // An unfinished preparation: never swap it in.
+                    let _ = fs::remove_dir_all(&staging);
+                }
+                return Ok(false);
+            }
+            if replaced.exists() {
+                // Not from a swap this journal knows (an older version's): it may hold the only
+                // copy of data, so it is set aside, never deleted.
+                let aside = paths.root().join(format!(
+                    "{REPLACED_DIR}-{}",
+                    Utc::now().format("%Y%m%d-%H%M%S")
+                ));
+                tracing::warn!(path = %aside.display(), "kept data replaced by an earlier restore");
+                fs::rename(&replaced, &aside).map_err(|e| io_error("move", &replaced, &e))?;
+            }
+            keep_backup_settings(&paths.settings_file(), &staging.join(SETTINGS_ENTRY));
+            fs::create_dir_all(&replaced).map_err(|e| io_error("create", &replaced, &e))?;
+            let journal = Journal::default();
+            write_journal(paths, &journal)?;
+            journal
+        }
+    };
+    let steps = restore_steps(paths);
+
+    if journal.phase == Phase::Forward {
+        while journal.moved.len() < steps.len() {
+            let index = journal.moved.len();
+            let step = &steps[index];
+            let moved = match inject(index, At::Before) {
+                Inject::Crash => return Err(crashed()),
+                Inject::Fail => Err(io_error("move", &step.from, &"injected failure")),
+                Inject::Go => move_if_there(&step.from, &step.to),
+            };
+            let noted = moved.and_then(|moved| {
+                if inject(index, At::After) == Inject::Crash {
+                    return Err(crashed());
+                }
+                journal.moved.push(moved);
+                write_journal(paths, &journal)
+            });
+            if let Err(err) = noted {
+                if is_crash(&err) {
+                    return Err(err);
+                }
+                tracing::warn!(%err, "restoring the backup failed, putting the data back");
+                journal.phase = Phase::Back;
+                note(paths, &journal);
+                undo(paths, &steps, &mut journal, inject)?;
+                return Err(err);
+            }
+        }
+        // The first start after the restore records it in the activity log.
+        let created_at = fs::read_to_string(staging.join(MANIFEST))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
+            .map(|m| m.created_at);
+        let marker = serde_json::json!({ "createdAt": created_at });
+        if let Err(err) = fs::write(paths.restored_marker(), marker.to_string()) {
+            tracing::warn!(%err, "could not note the restore for the activity log");
+        }
+        journal.phase = Phase::Done;
+        if let Err(err) = write_journal(paths, &journal) {
+            // Everything is in place: only the cleanup waits for the next start.
+            tracing::warn!(%err, "could not note the finished restore");
+            return Ok(true);
+        }
+    }
+    match journal.phase {
+        Phase::Back => {
+            undo(paths, &steps, &mut journal, inject)?;
+            Err(CoreError::Invalid(
+                "Restoring the backup did not finish; the data from before is back.".into(),
+            ))
+        }
+        Phase::Done | Phase::Forward => {
+            let _ = fs::remove_dir_all(&staging);
+            if let Err(err) = fs::remove_dir_all(&replaced)
+                && err.kind() != io::ErrorKind::NotFound
+            {
+                tracing::warn!(%err, "could not delete the data replaced by the restore");
+            }
+            fs::remove_file(journal_path(paths))
+                .map_err(|e| io_error("delete", &journal_path(paths), &e))?;
+            Ok(true)
+        }
+    }
+}
+
+/// Puts back what the noted steps moved, last first, then ends the restore: it is not tried
+/// again, and `restore-replaced` goes only when nothing is left in it.
+fn undo(
+    paths: &DataPaths,
+    steps: &[Step],
+    journal: &mut Journal,
+    inject: &mut dyn FnMut(usize, At) -> Inject,
+) -> Result<()> {
+    while let Some(&moved) = journal.moved.last() {
+        let index = journal.moved.len() - 1;
+        let step = &steps[index];
+        if inject(index, At::Before) == Inject::Crash {
+            return Err(crashed());
+        }
+        if moved {
+            move_if_there(&step.to, &step.from)?;
+        }
+        if inject(index, At::After) == Inject::Crash {
+            return Err(crashed());
+        }
+        journal.moved.pop();
+        note(paths, journal);
+    }
+    let staging = paths.root().join(RESTORE_DIR);
+    let _ = fs::remove_file(staging.join(READY));
+    // Only an empty one: anything still in it is data.
+    let replaced = paths.root().join(REPLACED_DIR);
+    if let Err(err) = fs::remove_dir(&replaced)
+        && err.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(%err, "kept the folder of replaced data after putting it back");
+    }
+    fs::remove_file(journal_path(paths)).map_err(|e| io_error("delete", &journal_path(paths), &e))
+}
+
+/// Writes the journal while putting things back; a failure only costs the note (the moves go
+/// on, and each one checks what is still to move).
+fn note(paths: &DataPaths, journal: &Journal) {
+    if let Err(err) = write_journal(paths, journal) {
+        tracing::warn!(%err, "could not note the restore's progress");
+    }
+}
+
+const CRASHED: &str = "crashed (test)";
+
+/// The error of a test that stops [`apply_restore`] as if the app ended.
+fn crashed() -> CoreError {
+    CoreError::Invalid(CRASHED.into())
+}
+
+fn is_crash(err: &CoreError) -> bool {
+    matches!(err, CoreError::Invalid(message) if message == CRASHED)
 }
 
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
@@ -993,5 +1188,169 @@ mod tests {
         assert!(apply_pending_restore(&paths).unwrap());
         let db = Database::open(&paths.database_file()).unwrap();
         assert_eq!(names(&db), ["Old Game"]);
+    }
+
+    /// A data folder whose library has Hades and Celeste, a new cover and settings, with a
+    /// restore of an older backup (Hades only, the old cover) staged.
+    fn staged_restore(root: &Path) -> DataPaths {
+        let (paths, db) = library(root);
+        db.upsert_imported(
+            "steam",
+            &[ImportedGame::installed("1", "Hades")],
+            Utc::now(),
+        )
+        .unwrap();
+        fs::create_dir_all(paths.images_dir().join("covers")).unwrap();
+        fs::write(paths.images_dir().join("covers/a.jpg"), b"old").unwrap();
+        fs::write(paths.settings_file(), r#"{"autoSyncMinutes": 5}"#).unwrap();
+        let never = AtomicBool::new(false);
+        let archive = PathBuf::from(
+            create_backup(
+                &db,
+                None,
+                &paths,
+                &root.join("backups"),
+                5,
+                &never,
+                &|_, _| {},
+            )
+            .unwrap()
+            .path,
+        );
+        db.upsert_imported(
+            "steam",
+            &[
+                ImportedGame::installed("1", "Hades"),
+                ImportedGame::installed("2", "Celeste"),
+            ],
+            Utc::now(),
+        )
+        .unwrap();
+        fs::write(paths.images_dir().join("covers/a.jpg"), b"new").unwrap();
+        import_backup(&archive, &paths, &mut || Ok(())).unwrap();
+        drop(db);
+        paths
+    }
+
+    /// The library, the cover and whether anything of the swap is left over.
+    fn state(paths: &DataPaths) -> (Vec<String>, Vec<u8>, bool) {
+        let db = Database::open(&paths.database_file()).unwrap();
+        let mut games = names(&db);
+        games.sort();
+        drop(db);
+        let leftovers = [JOURNAL, REPLACED_DIR]
+            .iter()
+            .any(|name| paths.root().join(name).exists());
+        (
+            games,
+            fs::read(paths.images_dir().join("covers/a.jpg")).unwrap(),
+            leftovers,
+        )
+    }
+
+    fn step_count(root: &Path) -> usize {
+        restore_steps(&DataPaths::new(root)).len()
+    }
+
+    #[test]
+    fn a_restore_stopped_at_any_step_is_finished_by_the_next_start() {
+        let steps = step_count(Path::new("x"));
+        for index in 0..steps {
+            for at in [At::Before, At::After] {
+                let tmp = tempfile::tempdir().unwrap();
+                let paths = staged_restore(tmp.path());
+                let crash = apply_restore(&paths, &mut |i, a| {
+                    if (i, a) == (index, at) {
+                        Inject::Crash
+                    } else {
+                        Inject::Go
+                    }
+                });
+                assert!(crash.is_err_and(|e| is_crash(&e)));
+                assert!(restore_unfinished(&paths), "step {index} {at:?}");
+
+                assert!(
+                    apply_pending_restore(&paths).unwrap(),
+                    "step {index} {at:?}"
+                );
+                assert_eq!(
+                    state(&paths),
+                    (vec!["Hades".to_string()], b"old".to_vec(), false),
+                    "step {index} {at:?}"
+                );
+                assert!(!paths.root().join(RESTORE_DIR).exists());
+                assert!(!apply_pending_restore(&paths).unwrap(), "applied once");
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_move_puts_everything_back_even_when_stopped_while_doing_so() {
+        let steps = step_count(Path::new("x"));
+        let current = (
+            vec!["Celeste".to_string(), "Hades".to_string()],
+            b"new".to_vec(),
+            false,
+        );
+        for failing in 0..steps {
+            // Without a stop: the error comes back and the data is as before.
+            let tmp = tempfile::tempdir().unwrap();
+            let paths = staged_restore(tmp.path());
+            let failed = apply_restore(&paths, &mut |i, a| {
+                if (i, a) == (failing, At::Before) {
+                    Inject::Fail
+                } else {
+                    Inject::Go
+                }
+            });
+            assert!(failed.is_err_and(|e| !is_crash(&e)), "step {failing}");
+            assert_eq!(state(&paths), current, "step {failing}");
+            assert!(!apply_pending_restore(&paths).unwrap(), "not tried again");
+
+            // Stopped at each move back: the next start goes on putting things back.
+            for undo in 0..failing {
+                let tmp = tempfile::tempdir().unwrap();
+                let paths = staged_restore(tmp.path());
+                let mut failed = false;
+                let stopped = apply_restore(&paths, &mut |i, a| {
+                    if !failed && (i, a) == (failing, At::Before) {
+                        failed = true;
+                        Inject::Fail
+                    } else if failed && (i, a) == (undo, At::After) {
+                        Inject::Crash
+                    } else {
+                        Inject::Go
+                    }
+                });
+                assert!(stopped.is_err_and(|e| is_crash(&e)));
+                assert!(restore_unfinished(&paths));
+                assert!(
+                    apply_pending_restore(&paths).is_err(),
+                    "says it did not restore"
+                );
+                assert_eq!(state(&paths), current, "step {failing}, back at {undo}");
+                assert!(!apply_pending_restore(&paths).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn replaced_data_without_a_journal_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = staged_restore(tmp.path());
+        let earlier = paths.root().join(REPLACED_DIR);
+        fs::create_dir_all(&earlier).unwrap();
+        fs::write(earlier.join(DB_ENTRY), b"only copy").unwrap();
+        assert!(apply_pending_restore(&paths).unwrap());
+        let kept: Vec<PathBuf> = fs::read_dir(paths.root())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(&format!("{REPLACED_DIR}-")))
+            })
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(fs::read(kept[0].join(DB_ENTRY)).unwrap(), b"only copy");
     }
 }

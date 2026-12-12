@@ -147,12 +147,19 @@ impl Library {
                 "restored a backup"
             ),
             Ok(false) => {}
-            Err(err) => tracing::error!(
-                target: "activity",
-                source = "app",
-                kind = "restoreFailed",
-                "could not restore the backup: {err}"
-            ),
+            Err(err) => {
+                tracing::error!(
+                    target: "activity",
+                    source = "app",
+                    kind = "restoreFailed",
+                    "could not restore the backup: {err}"
+                );
+                // Halfway through, the library files may be set aside: opening would start an
+                // empty library. The next start goes on with the swap.
+                if backup::restore_unfinished(&paths) {
+                    return Err(err);
+                }
+            }
         }
         let db = Arc::new(Database::open(&paths.database_file())?);
         Ok(Self::with_database(paths, db, providers, events, secrets))
