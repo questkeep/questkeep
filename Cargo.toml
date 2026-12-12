@@ -99,4 +99,7 @@ opt-level = 3
 [profile.release]
 codegen-units = 1
 lto = true
+# Line tables for crash dumps. On Windows they go into the .pdb next to the exe (the release
+# attaches questkeep.pdb and qk.pdb), never into the exe; `strip` keeps the Linux binaries bare.
+debug = "line-tables-only"
 strip = true
