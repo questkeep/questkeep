@@ -555,7 +555,14 @@ export const scriptRuntimes = (refresh = false) =>
 /** The variables a script of `kind` gets, with their values for a game. */
 export const scriptVariables = (gameId: string, kind: ScriptKind) =>
   invoke<ScriptVariable[]>("script_variables", { id: gameId, kind });
-export const readScriptFile = (path: string) => invoke<string>("read_script_file", { path });
+/** A script file the user picked in the dialog this opens, with its text; `null` when cancelled.
+ * Only the picked file is read: the window can't name a path to read. */
+export const importScriptFile = (dialog: {
+  title: string;
+  scripts: string;
+  allFiles: string;
+  startAt?: string;
+}) => invoke<{ path: string; text: string } | null>("import_script_file", { dialog });
 /** Runs a saved script for a game now (an action's button, "Run now"). */
 export const runScript = (id: string, gameId: string) => invoke<void>("run_script", { id, gameId });
 /** Runs a script as edited, before it is saved. */

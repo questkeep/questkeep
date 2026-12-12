@@ -10,6 +10,7 @@ mod external;
 mod game_window;
 mod i18n;
 mod install_kind;
+mod open;
 mod plugin_files;
 mod protocol;
 mod safe_mode;
@@ -269,6 +270,10 @@ fn build_state(app: &tauri::AppHandle, paths: DataPaths) -> Result<Started, star
         Err(err) => tracing::error!(%err, "could not recover play sessions"),
     }
     let launcher = Launcher::new(library.database().clone(), events.clone());
+    launcher.set_uri_rules(questkeep_core::launcher::UriRules::new(
+        library.database().clone(),
+        library.providers().clone(),
+    ));
     launcher.set_hooks(Arc::new(questkeep_core::automation::Automation::new(
         library.database().clone(),
         library.providers().clone(),
@@ -592,7 +597,7 @@ pub fn run() {
             commands::set_run_global_scripts,
             commands::script_runtimes,
             commands::script_variables,
-            commands::read_script_file,
+            commands::import_script_file,
             commands::run_script,
             commands::run_script_draft,
             commands::stop_script_run,

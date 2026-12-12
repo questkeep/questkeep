@@ -210,7 +210,7 @@ impl ShellWebSession {
         let url: Url = url
             .parse()
             .map_err(|_| "The store address is invalid.".to_string())?;
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(1);
         let hidden = self.hidden_window(provider, Some(window), url, Some(tx))?;
         let result = rx
             .recv_timeout(SESSION_TIMEOUT)
@@ -233,7 +233,7 @@ impl ShellWebSession {
         provider: &str,
         window: Option<&LoginWindow>,
         url: Url,
-        captured: Option<mpsc::Sender<String>>,
+        captured: Option<mpsc::SyncSender<String>>,
     ) -> Result<tauri::WebviewWindow, String> {
         // A new label each time: closing the previous window finishes later on the main thread,
         // and a renewal opens the next one right away.
@@ -264,7 +264,8 @@ impl ShellWebSession {
                     Some(Navigation::Block) => false,
                     Some(Navigation::Capture(found)) => {
                         if let Some(tx) = &captured {
-                            let _ = tx.send(found);
+                            // The first capture is the answer; later ones are dropped.
+                            let _ = tx.try_send(found);
                         }
                         false
                     }

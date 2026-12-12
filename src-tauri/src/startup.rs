@@ -103,7 +103,7 @@ pub fn claim_library(paths: &DataPaths) -> Result<Listener, StartError> {
 /// Asks the holder of the library who it is (it may hang while starting: then nothing).
 fn probe(endpoint: &questkeep_ipc::Endpoint) -> Option<HelloReply> {
     let endpoint = endpoint.clone();
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
         let reply = Client::connect(&endpoint, &questkeep_core::app_version())
             .ok()
@@ -162,7 +162,10 @@ pub fn report(err: &StartError) {
             ))
             .show();
         if choice == rfd::MessageDialogResult::Custom(download)
-            && let Err(err) = questkeep_core::platform::open_uri(RELEASES_URL)
+            && let Err(err) = questkeep_core::platform::open_uri(
+                RELEASES_URL,
+                &questkeep_core::platform::UriPolicy::Web,
+            )
         {
             tracing::warn!(%err, "could not open the release page");
         }

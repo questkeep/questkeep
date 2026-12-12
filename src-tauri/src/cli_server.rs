@@ -4,6 +4,7 @@
 //! Every method is a library call like the matching Tauri command, made as the "Command line"
 //! actor. The method names and shapes are internal: only `qk --json` output is a contract.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -28,6 +29,13 @@ use crate::AppState;
 
 /// While watching, how long the connection may stay silent before a ping checks the client.
 const PING_INTERVAL: Duration = Duration::from_secs(15);
+/// Clients served at once; more are turned away (review finding L12).
+const MAX_CLIENTS: usize = 32;
+/// How long a new client has to say hello before it is hung up on.
+const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+/// Events waiting for one `events.watch` client; a client that falls this far behind is dropped
+/// (review finding L11).
+const WATCH_QUEUE: usize = 1000;
 
 type Answer = Result<Value, RpcError>;
 
@@ -49,18 +57,29 @@ pub fn spawn(mut listener: Listener, state: Arc<AppState>, app: tauri::AppHandle
             }
         });
     }
+    let clients = Arc::new(AtomicUsize::new(0));
     let spawned = std::thread::Builder::new()
         .name("cli-pipe".into())
         .spawn(move || {
             loop {
                 match listener.accept() {
                     Ok(connection) => {
+                        let Some(slot) = ClientSlot::take(&clients) else {
+                            tracing::warn!(
+                                max = MAX_CLIENTS,
+                                "command line pipe: too many clients, one turned away"
+                            );
+                            continue;
+                        };
                         let state = state.clone();
                         let app = app.clone();
                         let watchers = watchers.clone();
-                        let client = std::thread::Builder::new()
-                            .name("cli-client".into())
-                            .spawn(move || serve(connection, &state, &app, &watchers));
+                        let client = std::thread::Builder::new().name("cli-client".into()).spawn(
+                            move || {
+                                let _slot = slot;
+                                serve(connection, &state, &app, &watchers);
+                            },
+                        );
                         if let Err(err) = client {
                             tracing::warn!(%err, "could not start a command line client thread");
                         }
@@ -77,26 +96,112 @@ pub fn spawn(mut listener: Listener, state: Arc<AppState>, app: tauri::AppHandle
     }
 }
 
+/// One of the [`MAX_CLIENTS`] places; given back when dropped.
+struct ClientSlot(Arc<AtomicUsize>);
+
+impl ClientSlot {
+    fn take(clients: &Arc<AtomicUsize>) -> Option<Self> {
+        clients
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                (n < MAX_CLIENTS).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| Self(clients.clone()))
+    }
+}
+
+impl Drop for ClientSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Clients following the core events (`events.watch`).
-#[derive(Clone, Default)]
-struct Watchers(Arc<Mutex<Vec<mpsc::Sender<Value>>>>);
+#[derive(Clone)]
+struct Watchers {
+    clients: Arc<Mutex<Vec<mpsc::SyncSender<Value>>>>,
+    queue: usize,
+}
+
+impl Default for Watchers {
+    fn default() -> Self {
+        Self {
+            clients: Arc::default(),
+            queue: WATCH_QUEUE,
+        }
+    }
+}
 
 impl Watchers {
     fn add(&self) -> mpsc::Receiver<Value> {
-        let (tx, rx) = mpsc::channel();
-        self.0
+        let (tx, rx) = mpsc::sync_channel(self.queue);
+        self.clients
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(tx);
         rx
     }
 
-    /// Runs on the publishing thread: only queues. Gone clients drop out.
+    /// Runs on the publishing thread: only queues, never waits. Gone clients drop out, and so do
+    /// clients that stopped reading: their queue is full, they are cut off.
     fn send(&self, event: &Value) {
-        self.0
+        self.clients
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|tx| tx.send(event.clone()).is_ok());
+            .retain(|tx| match tx.try_send(event.clone()) {
+                Ok(()) => true,
+                Err(mpsc::TrySendError::Full(_)) => {
+                    tracing::warn!("a command line watch client stopped reading; it is dropped");
+                    false
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => false,
+            });
+    }
+}
+
+/// Hangs up on a client that has not said hello within [`HELLO_TIMEOUT`]. Dropping the guard
+/// (hello said, or the client gone) ends the wait.
+struct HelloDeadline(Option<mpsc::SyncSender<()>>);
+
+impl HelloDeadline {
+    fn start(connection: &Connection, timeout: Duration) -> Self {
+        let closer = match connection.closer() {
+            Ok(closer) => closer,
+            Err(err) => {
+                tracing::debug!(%err, "no hello deadline for a command line client");
+                return Self(None);
+            }
+        };
+        let (done, wait) = mpsc::sync_channel::<()>(1);
+        let spawned = std::thread::Builder::new()
+            .name("cli-hello".into())
+            .spawn(move || {
+                if wait.recv_timeout(timeout) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
+                tracing::info!("a command line client did not say hello in time");
+                // Until the serving thread gives up (it drops the guard): a read that started
+                // just after a close is ended by the next one.
+                loop {
+                    closer.close();
+                    if wait.recv_timeout(Duration::from_millis(200))
+                        != Err(RecvTimeoutError::Timeout)
+                    {
+                        return;
+                    }
+                }
+            });
+        match spawned {
+            Ok(_) => Self(Some(done)),
+            Err(err) => {
+                tracing::debug!(%err, "no hello deadline for a command line client");
+                Self(None)
+            }
+        }
+    }
+
+    fn met(&mut self) {
+        self.0.take();
     }
 }
 
@@ -107,6 +212,7 @@ fn serve(
     watchers: &Watchers,
 ) {
     let mut greeted = false;
+    let mut deadline = HelloDeadline::start(&connection, HELLO_TIMEOUT);
     loop {
         let request: Request = match connection.receive() {
             Ok(Some(request)) => request,
@@ -120,6 +226,9 @@ fn serve(
         if request.method == HELLO {
             let answer = hello(state, &request.params);
             greeted = answer.is_ok();
+            if greeted {
+                deadline.met();
+            }
             if connection.send(&respond(id, answer)).is_err() {
                 return;
             }
@@ -295,12 +404,10 @@ fn call(state: &AppState, app: &tauri::AppHandle, method: &str, p: &Value) -> An
             to_value(&games)
         }
         "games.openFolder" => {
-            use tauri_plugin_opener::OpenerExt;
             let folder = lib
                 .install_folder(game(state, p, "game")?.id)
                 .map_err(core)?;
-            app.opener()
-                .open_path(folder.display().to_string(), None::<&str>)
+            crate::open::open_folder(app, &folder)
                 .map_err(|e| failed(format!("Could not open the folder: {e}")))?;
             Ok(json!(folder.display().to_string()))
         }
@@ -692,5 +799,37 @@ mod tests {
             nullable::<String>(&p, "link").unwrap(),
             Some(Some("x".into()))
         );
+    }
+
+    #[test]
+    fn at_most_32_clients_are_served_at_once() {
+        let clients = Arc::new(AtomicUsize::new(0));
+        let slots: Vec<ClientSlot> = (0..MAX_CLIENTS)
+            .map(|_| ClientSlot::take(&clients).unwrap())
+            .collect();
+        assert!(ClientSlot::take(&clients).is_none());
+        drop(slots.into_iter().next());
+        assert!(ClientSlot::take(&clients).is_some(), "a place came free");
+    }
+
+    #[test]
+    fn a_watch_client_that_stops_reading_is_dropped() {
+        let watchers = Watchers {
+            clients: Arc::default(),
+            queue: 3,
+        };
+        let reading = watchers.add();
+        let stalled = watchers.add();
+        for n in 0..3 {
+            watchers.send(&json!(n));
+            assert_eq!(reading.recv().unwrap(), json!(n));
+        }
+        // The stalled client's queue is full: the next event cuts it off; the other one goes on.
+        watchers.send(&json!(3));
+        assert_eq!(reading.recv().unwrap(), json!(3));
+        assert_eq!(watchers.clients.lock().unwrap().len(), 1);
+        let left: Vec<Value> = stalled.try_iter().collect();
+        assert_eq!(left, [json!(0), json!(1), json!(2)]);
+        assert!(stalled.recv().is_err(), "disconnected after what it had");
     }
 }

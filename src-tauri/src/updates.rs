@@ -340,7 +340,8 @@ fn install_bytes(
     std::fs::write(&installer, bytes).map_err(|e| e.to_string())?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let script = dir.join("install.ps1");
-    let text = relaunch_script(std::process::id(), kind, &installer, &exe);
+    let sha256 = sha256_hex(bytes);
+    let text = relaunch_script(std::process::id(), kind, &installer, &sha256, &exe);
     std::fs::write(&script, text).map_err(|e| e.to_string())?;
     let system_root = std::env::var("SYSTEMROOT").unwrap_or_else(|_| r"C:\Windows".into());
     let powershell =
@@ -409,13 +410,28 @@ impl InstallerKind {
     }
 }
 
+/// The SHA-256 of `bytes` as lowercase hex.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .as_slice()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// A PowerShell script that waits for the app (`pid`) to quit, runs the installer silently and
 /// starts `exe` again, also when the install failed or was declined (the old version still works).
+/// The installer runs only while its SHA-256 is still `sha256`, the hash of the bytes the
+/// updater checked: the temp folder can be written by other programs of the user meanwhile
+/// (review finding L2).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn relaunch_script(
     pid: u32,
     kind: InstallerKind,
     installer: &std::path::Path,
+    sha256: &str,
     exe: &std::path::Path,
 ) -> String {
     let quote = |p: &std::path::Path| format!("'{}'", p.to_string_lossy().replace('\'', "''"));
@@ -430,18 +446,23 @@ fn relaunch_script(
             quote(installer)
         ),
     };
+    // Only hex digits reach the script.
+    let sha256: String = sha256.chars().filter(char::is_ascii_hexdigit).collect();
     format!(
         "$ErrorActionPreference = 'Stop'\r\n\
          try {{ Wait-Process -Id {pid} -Timeout 60 }} catch {{ }}\r\n\
-         try {{ {install} }} catch {{ }}\r\n\
+         try {{\r\n\
+         \x20 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath {file}).Hash\r\n\
+         \x20 if ($hash -eq '{sha256}') {{ {install} }}\r\n\
+         }} catch {{ }}\r\n\
          Start-Process -FilePath {exe}\r\n",
+        file = quote(installer),
         exe = quote(exe)
     )
 }
 
 /// Opens the page of the newest release found, or the list of releases.
 fn open_release_page(app: &AppHandle) -> CmdResult<()> {
-    use tauri_plugin_opener::OpenerExt;
     let url = app
         .try_state::<Updates>()
         .and_then(|u| u.available())
@@ -449,7 +470,7 @@ fn open_release_page(app: &AppHandle) -> CmdResult<()> {
             || format!("{RELEASES_URL}/latest"),
             |info| format!("{RELEASES_URL}/tag/v{}", info.version),
         );
-    app.opener().open_url(url, None::<&str>).map_err(|e| {
+    crate::open::open_web(&url).map_err(|e| {
         tracing::warn!(error = %e, "could not open the release page");
         format!("Could not open the release page: {e}")
     })
@@ -530,8 +551,19 @@ mod tests {
     #[test]
     fn relaunch_script_installs_silently_and_starts_the_app() {
         let exe = Path::new(r"C:\Users\O'Neil\Questkeep\questkeep.exe");
-        let nsis = relaunch_script(42, InstallerKind::Nsis, Path::new(r"C:\t\setup.exe"), exe);
+        let nsis = relaunch_script(
+            42,
+            InstallerKind::Nsis,
+            Path::new(r"C:\t\setup.exe"),
+            "ab12'; evil",
+            exe,
+        );
         assert!(nsis.contains("Wait-Process -Id 42"));
+        // The installer runs only after its hash matched; nothing but hex digits gets in.
+        assert!(nsis.contains(
+            r"$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\t\setup.exe').Hash"
+        ));
+        assert!(nsis.contains("if ($hash -eq 'ab12e') { Start-Process -FilePath 'C:\\t"));
         assert!(nsis.contains("'/S','/UPDATE'"));
         assert!(
             nsis.contains(r"Start-Process -FilePath 'C:\Users\O''Neil\Questkeep\questkeep.exe'")
@@ -540,8 +572,10 @@ mod tests {
             1,
             InstallerKind::Msi,
             Path::new(r"C:\a b\Questkeep.msi"),
+            &sha256_hex(b"abc"),
             exe,
         );
+        assert!(msi.contains("'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'"));
         assert!(msi.contains(r#"('"' + 'C:\a b\Questkeep.msi' + '"'),'/quiet'"#));
         assert!(msi.contains("-Verb RunAs"));
     }

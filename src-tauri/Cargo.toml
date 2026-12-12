@@ -34,6 +34,8 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing-appender = "0.2.5"
 uuid = "1.28.0"
+# The update installer's checksum, checked again right before it runs.
+sha2 = "0.11.1"
 # Message boxes before there is a window (start errors); the version tauri-plugin-dialog uses.
 rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
 

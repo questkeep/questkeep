@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { ScriptInput } from "../bindings/ScriptInput";
@@ -139,7 +138,8 @@ describe("ScriptDialog", () => {
       target: { value: '"{installdir}\\saves" {Nope}' },
     });
     const preview = screen.getByRole("group", { name: "Preview" });
-    expect(preview).toHaveTextContent('C:\\Windows\\explorer.exe "C:\\Games\\Hades\\saves" {Nope}');
+    // Each argument as Windows gets it: quotes only where a value needs them.
+    expect(preview).toHaveTextContent("C:\\Windows\\explorer.exe C:\\Games\\Hades\\saves {Nope}");
     expect(preview).toHaveTextContent("Working folder: C:\\Games\\Hades");
     expect(within(preview).getByText("Preview for Hades")).toBeInTheDocument();
   });
@@ -216,7 +216,10 @@ describe("ScriptDialog", () => {
   });
 
   it("picks the runtime of a linked file from its extension and imports a copy", async () => {
-    vi.mocked(api.readScriptFile).mockResolvedValue("print('hi')");
+    vi.mocked(api.importScriptFile).mockResolvedValue({
+      path: "C:\\Tools\\go.sh",
+      text: "print('hi')",
+    });
     render(() => <ScriptDialog script={null} kind="pre" onClose={() => undefined} />);
     await ready();
     await fireEvent.click(source("Linked script file"));
@@ -230,12 +233,16 @@ describe("ScriptDialog", () => {
     );
     await fireEvent.click(screen.getByRole("button", { name: "Import a copy" }));
     await waitFor(() => expect(textbox("Script")).toHaveValue("print('hi')"));
+    // The dialog starts at the linked file; only what is picked there is read.
+    expect(vi.mocked(api.importScriptFile).mock.calls[0]?.[0].startAt).toBe("C:\\Tools\\go.sh");
     expect(source("Script")).toBeChecked();
   });
 
   it("imports a file into an empty editor, and asks before replacing text", async () => {
-    vi.mocked(open).mockResolvedValue("C:\\Tools\\go.sh");
-    vi.mocked(api.readScriptFile).mockResolvedValue("echo imported");
+    vi.mocked(api.importScriptFile).mockResolvedValue({
+      path: "C:\\Tools\\go.sh",
+      text: "echo imported",
+    });
     render(() => <ScriptDialog script={null} kind="pre" onClose={() => undefined} />);
     await ready();
     await fireEvent.click(source("Script"));
@@ -243,7 +250,10 @@ describe("ScriptDialog", () => {
     await waitFor(() => expect(textbox("Script")).toHaveValue("echo imported"));
     expect(screen.getByRole("combobox", { name: "Runtime" })).toHaveTextContent("Bash");
 
-    vi.mocked(api.readScriptFile).mockResolvedValue("echo second");
+    vi.mocked(api.importScriptFile).mockResolvedValue({
+      path: "C:\\Tools\\go.sh",
+      text: "echo second",
+    });
     await fireEvent.click(screen.getByRole("button", { name: "Import file…" }));
     const ask = await screen.findByRole("dialog", { name: "Replace the script?" });
     expect(textbox("Script")).toHaveValue("echo imported");

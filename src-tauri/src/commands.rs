@@ -467,10 +467,17 @@ pub async fn restore_store_categories(
     .await
 }
 
+/// Stores whose Add game option is watched for a new game: one worker per store.
+static ADD_GAME_WATCHES: questkeep_core::library::AddGameWatches =
+    questkeep_core::library::AddGameWatches::new();
+/// How long after the last click a store is watched for the new game.
+const ADD_GAME_WATCH: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// Runs one of a provider's "Add game" menu entries. For a way to add games (e.g. Prism
 /// Launcher's "Add Instance" dialog) a worker then checks the provider every few seconds for up to
 /// ten minutes and imports the first new game it sees, so the game shows up without a manual
-/// sync; the shop and key redemption entries just open their page.
+/// sync; another click while it watches gives it ten minutes more (one worker per store). The
+/// shop and key redemption entries just open their page.
 #[tauri::command]
 pub async fn add_game_with_option(
     state: State<'_, Arc<AppState>>,
@@ -483,20 +490,27 @@ pub async fn add_game_with_option(
         let Some(before) = s.library.run_add_game_option(&provider_id, &option_id)? else {
             return Ok(());
         };
+        if !ADD_GAME_WATCHES.begin(&provider_id, std::time::Instant::now() + ADD_GAME_WATCH) {
+            return Ok(());
+        }
+        let store = provider_id.clone();
         std::thread::Builder::new()
             .name("add-game-watch".into())
             .spawn(move || {
-                let added = app_state.library.wait_for_new_games(
+                let added = app_state.library.wait_for_new_games_in(
+                    &ADD_GAME_WATCHES,
                     &provider_id,
                     &before,
                     std::time::Duration::from_secs(5),
-                    std::time::Duration::from_secs(600),
                 );
                 if added {
                     app_state.queue_downloads();
                 }
             })
-            .map_err(|e| CoreError::Invalid(format!("Could not watch for the new game: {e}")))?;
+            .map_err(|e| {
+                ADD_GAME_WATCHES.end(&store);
+                CoreError::Invalid(format!("Could not watch for the new game: {e}"))
+            })?;
         Ok(())
     })
     .await
@@ -900,14 +914,11 @@ pub async fn open_app_folder(
     state: State<'_, Arc<AppState>>,
     kind: String,
 ) -> CmdResult<()> {
-    use tauri_plugin_opener::OpenerExt;
     let folder = blocking(state, move |s| s.library.app_folder(&kind)).await?;
-    app.opener()
-        .open_path(folder.display().to_string(), None::<&str>)
-        .map_err(|e| {
-            tracing::warn!(error = %e, "could not open a folder");
-            format!("Could not open the folder: {e}")
-        })
+    crate::open::open_folder(&app, &folder).map_err(|e| {
+        tracing::warn!(error = %e, "could not open a folder");
+        format!("Could not open the folder: {e}")
+    })
 }
 
 /// Opens a game's install folder in the file manager, from Rust for the same reason.
@@ -917,18 +928,16 @@ pub async fn open_install_folder(
     state: State<'_, Arc<AppState>>,
     id: String,
 ) -> CmdResult<()> {
-    use tauri_plugin_opener::OpenerExt;
     let folder = blocking(state, move |s| s.library.install_folder(parse_id(&id)?)).await?;
-    app.opener()
-        .open_path(folder.display().to_string(), None::<&str>)
-        .map_err(|e| {
-            tracing::warn!(error = %e, "could not open an install folder");
-            format!("Could not open the folder: {e}")
-        })
+    crate::open::open_folder(&app, &folder).map_err(|e| {
+        tracing::warn!(error = %e, "could not open an install folder");
+        format!("Could not open the folder: {e}")
+    })
 }
 
-/// Opens a game's manual: a web address in the browser, a file (relative ones against the install
-/// folder) with its system handler. Done from Rust so the webview needs no permission for it.
+/// Opens a game's manual: a web address in the browser, a document (relative ones against the
+/// install folder) with its system handler; any other file is shown in the file manager. Done
+/// from Rust so the webview needs no permission for it.
 #[tauri::command]
 pub async fn open_manual(
     app: tauri::AppHandle,
@@ -936,17 +945,15 @@ pub async fn open_manual(
     id: String,
 ) -> CmdResult<()> {
     use questkeep_core::manual::{ManualTarget, resolve};
-    use tauri_plugin_opener::OpenerExt;
     let target = blocking(state, move |s| {
         let game = s.library.get_game(parse_id(&id)?)?;
         resolve(game.manual.as_deref(), game.install_dir.as_deref())
     })
     .await?;
     let opened = match target {
-        ManualTarget::Url(url) => app.opener().open_url(url, None::<&str>),
-        ManualTarget::File(path) => app
-            .opener()
-            .open_path(path.display().to_string(), None::<&str>),
+        ManualTarget::Url(url) => crate::open::open_web(&url),
+        ManualTarget::File(path) => crate::open::open_document(&app, &path),
+        ManualTarget::Reveal(path) => crate::open::reveal(&app, &path),
     };
     opened.map_err(|e| {
         tracing::warn!(error = %e, "could not open a manual");
@@ -2123,11 +2130,60 @@ pub async fn script_variables(
     .await
 }
 
-/// The text of a script file, to import it into the editor.
+/// A script file the user picked to import, with its text.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedScriptFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// Labels of the script file dialog, in the window's language.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptFileDialog {
+    pub title: String,
+    pub scripts: String,
+    pub all_files: String,
+    /// The file the dialog starts at (the linked file, for "Import a copy").
+    #[serde(default)]
+    pub start_at: Option<String>,
+}
+
+/// Asks for a script file and returns its text, to import it into the editor; `None` when the
+/// dialog was cancelled. Only the file the user just picked is read: the window can't name a
+/// path of its own (review finding L7).
 #[tauri::command]
-pub async fn read_script_file(state: State<'_, Arc<AppState>>, path: String) -> CmdResult<String> {
+pub async fn import_script_file(
+    state: State<'_, Arc<AppState>>,
+    window: tauri::WebviewWindow,
+    dialog: ScriptFileDialog,
+) -> CmdResult<Option<ImportedScriptFile>> {
+    use tauri_plugin_dialog::DialogExt;
     blocking(state, move |s| {
-        s.library.scripts().read_file(std::path::Path::new(&path))
+        let mut picker = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(dialog.title)
+            .add_filter(dialog.scripts, &["ps1", "sh", "cmd", "bat", "py"])
+            .add_filter(dialog.all_files, &["*"]);
+        if let Some(start) = dialog.start_at.as_deref().map(std::path::Path::new) {
+            if let Some(folder) = start.parent().filter(|f| f.is_dir()) {
+                picker = picker.set_directory(folder);
+            }
+            if let Some(name) = start.file_name() {
+                picker = picker.set_file_name(name.to_string_lossy());
+            }
+        }
+        let Some(path) = picker.blocking_pick_file().and_then(|p| p.into_path().ok()) else {
+            return Ok(None);
+        };
+        let text = s.library.scripts().read_file(&path)?;
+        Ok(Some(ImportedScriptFile {
+            path: path.display().to_string(),
+            text,
+        }))
     })
     .await
 }

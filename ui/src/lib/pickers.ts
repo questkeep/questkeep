@@ -1,4 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
+import * as api from "./api";
 import { translator } from "../i18n";
 import { scriptsText } from "../i18n/scripts";
 import { shellCommon } from "../i18n/shellCommon";
@@ -64,7 +65,18 @@ export function pickManualFile(): Promise<string | null> {
   ]);
 }
 
-/** A script file to link or import. */
+/** A script file to import with its text, picked in a dialog that starts at `startAt` (the
+ * linked file). The app reads only the file picked there. */
+export function importScriptFile(startAt?: string) {
+  return api.importScriptFile({
+    title: trScripts("chooseScriptFile"),
+    scripts: trScripts("filterScripts"),
+    allFiles: trScripts("filterAllFiles"),
+    startAt,
+  });
+}
+
+/** A script file to link. */
 export function pickScriptFile(): Promise<string | null> {
   return pickFile(trScripts("chooseScriptFile"), [
     { name: trScripts("filterScripts"), extensions: ["ps1", "sh", "cmd", "bat", "py"] },

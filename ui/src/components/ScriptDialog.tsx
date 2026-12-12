@@ -28,7 +28,7 @@ import { scriptsText } from "../i18n/scripts";
 import * as api from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { insertAtCursor } from "../lib/fieldInsert";
-import { pickDirectory, pickExecutable, pickScriptFile } from "../lib/pickers";
+import { importScriptFile, pickDirectory, pickExecutable, pickScriptFile } from "../lib/pickers";
 import { defaultQuery } from "../lib/query";
 import { blankScript, cleanInput, inputOf, sameInput, scriptIssue } from "../lib/scriptDraft";
 import {
@@ -162,7 +162,7 @@ export function ScriptDialog(props: {
   const [saving, setSaving] = createSignal(false);
   const [filtering, setFiltering] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
-  const [replacing, setReplacing] = createSignal<string | null>(null);
+  const [replacing, setReplacing] = createSignal<{ path: string; text: string } | null>(null);
   const [runPicker, setRunPicker] = createSignal<PopoverAnchor | null>(null);
   /** The last run started here ("Run now"), and whether its output shows. */
   const [run, setRun] = createSignal<ScriptRun | null>(null);
@@ -304,31 +304,24 @@ export function ScriptDialog(props: {
 
   /** Import file…: the file's text replaces the editor's (after asking, unless it is empty). */
   async function importFile() {
-    const path = await pickScriptFile();
-    if (path === null) return;
     try {
-      const text = await api.readScriptFile(path);
-      if ((draft().content ?? "").trim() === "") await importTo(path, text);
-      else setReplacing(path);
+      const picked = await importScriptFile();
+      if (picked === null) return;
+      if ((draft().content ?? "").trim() === "") await importTo(picked.path, picked.text);
+      else setReplacing(picked);
     } catch (failure) {
       setError(errorMessage(failure));
     }
   }
 
-  async function confirmReplace(path: string) {
-    try {
-      await importTo(path, await api.readScriptFile(path));
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  }
-
-  /** Import a copy: reads the linked file and keeps its text as a script of the library. */
+  /** Import a copy: the file dialog opens at the linked file (the app reads only a file picked
+   * there), and its text becomes a script of the library. */
   async function importCopy() {
     const path = draft().program.trim();
     if (path === "") return;
     try {
-      await importTo(path, await api.readScriptFile(path));
+      const picked = await importScriptFile(path);
+      if (picked !== null) await importTo(picked.path, picked.text);
     } catch (failure) {
       setError(errorMessage(failure));
     }
@@ -882,13 +875,13 @@ export function ScriptDialog(props: {
         </Portal>
       </Show>
       <Show when={replacing()}>
-        {(path) => (
+        {(picked) => (
           <Portal>
             <ConfirmDialog
               title={tr("importReplaceTitle")}
               message={tr("importReplaceMessage")}
               confirmLabel={tr("importReplace")}
-              onConfirm={() => void confirmReplace(path())}
+              onConfirm={() => void importTo(picked().path, picked().text)}
               onClose={() => setReplacing(null)}
             />
           </Portal>

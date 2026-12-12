@@ -8,7 +8,7 @@
 //! only turns it into Tauri menu items, so it has no unit tests of its own (creating a tray icon
 //! needs a real desktop session).
 
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -51,7 +51,21 @@ static UPDATE: Mutex<Option<String>> = Mutex::new(None);
 /// The glyph the user chose.
 static ICON_STYLE: Mutex<TrayIconStyle> = Mutex::new(TrayIconStyle::Questkeep);
 /// Wakes the refresh thread (set once the tray exists).
-static TRIGGER: Mutex<Option<Sender<Trigger>>> = Mutex::new(None);
+static TRIGGER: Mutex<Option<SyncSender<Trigger>>> = Mutex::new(None);
+/// How many changes may wait for the menu; more in one burst change nothing (the menu is rebuilt
+/// once for all of them), except a lost store change, which [`RELIST`] keeps.
+const TRIGGER_QUEUE: usize = 64;
+/// A store change that found the queue full: the next rebuild lists the launchers again.
+static RELIST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Queues `trigger` without waiting.
+fn queue(tx: &SyncSender<Trigger>, trigger: Trigger) {
+    if let Err(mpsc::TrySendError::Full(trigger)) = tx.try_send(trigger)
+        && trigger.relists_launchers()
+    {
+        RELIST.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 /// Everything the menu shows; two equal models need no rebuild.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -137,7 +151,7 @@ fn send(trigger: Trigger) {
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
     {
-        let _ = tx.send(trigger);
+        queue(tx, trigger);
     }
 }
 
@@ -165,7 +179,7 @@ pub fn create(app: &AppHandle, state: &Arc<AppState>) -> tauri::Result<()> {
     let tray = builder.build(app)?;
     crate::tray_theme::watch(move |light| set_glyph(&tray, light));
 
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(TRIGGER_QUEUE);
     *TRIGGER.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx.clone());
     state.library.events().subscribe(move |event| {
         let trigger = match event {
@@ -197,7 +211,7 @@ pub fn create(app: &AppHandle, state: &Arc<AppState>) -> tauri::Result<()> {
             | CoreEvent::ActivityAdded { .. } => return,
         };
         // The receiver only goes away at shutdown.
-        let _ = tx.send(trigger);
+        queue(&tx, trigger);
     });
     let app = app.clone();
     let state = Arc::clone(state);
@@ -216,6 +230,7 @@ fn refresh_loop(app: &AppHandle, state: &AppState, rx: &Receiver<Trigger>) {
     let mut first = true;
     loop {
         let mut rescan = launchers.is_none();
+        rescan |= RELIST.swap(false, std::sync::atomic::Ordering::SeqCst);
         if !first {
             match rx.recv() {
                 Ok(trigger) => rescan |= trigger.relists_launchers(),

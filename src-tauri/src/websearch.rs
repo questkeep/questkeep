@@ -58,7 +58,7 @@ pub fn search_images(
     }
     let _busy = BUSY.lock().unwrap_or_else(|e| e.into_inner());
     let url = start_url(query, size, transparent)?;
-    let (tx, rx) = mpsc::channel::<String>();
+    let (tx, rx) = mpsc::sync_channel::<String>(1);
     let label = format!("websearch-{}", COUNTER.fetch_add(1, Ordering::Relaxed));
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
         .title("Questkeep image search")
@@ -71,7 +71,8 @@ pub fn search_images(
         .initialization_script(init_script(query, size, transparent))
         .on_navigation(move |url| {
             if let Some(payload) = url.as_str().strip_prefix(CAPTURE_PREFIX) {
-                let _ = tx.send(percent_decode(payload));
+                // The first capture is the answer; later ones are dropped.
+                let _ = tx.try_send(percent_decode(payload));
                 return false;
             }
             // Only DuckDuckGo may load; redirects elsewhere are refused.
