@@ -137,6 +137,15 @@ popup's More menu, and hidden games in Explore.
 - Safe mode (`--safe-mode`): starts with all plugins off and the default theme and an always visible banner; offered in a message box when Questkeep was started and closed several times in a few minutes.
 - Game logos that would hardly show on the page's background get a light or dark glow; one in practically the background's own color is replaced by the name.
 
+## Done in the next release
+
+- Code review fixes (`docs/reviews/2026-12-10-code-review.md`): the updater key only in a main-only
+  signing job, debug symbols attached to releases; a stricter plugin sandbox (folder and image host
+  checks, link schemes, local-network rules, resource limits, dialogs themes cannot restyle, a
+  warning when a local plugin replaces a registry one); faster edits and cover jobs on large
+  libraries; a second start of a running game is refused; crash-safe backup restore; safer store
+  links and sign-outs; image decoding within a memory budget; one tray popup per double click.
+
 ## Next
 
 - **Verify on Linux**: Heroic Amazon (Nile) and sideloaded games, owned games from Heroic/Lutris.

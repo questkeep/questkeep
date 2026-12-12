@@ -117,6 +117,11 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **The action row is planned from measured widths** (`planActionRow`): the tool buttons are measured named and as icons in a hidden copy, then the page picks, best first, one line with names, one line with icons, one line with Favorite/Hide/Edit folded, else Play's group on its own line with names, icons, or as many icons as fit plus "…". Measuring both forms up front avoids the flicker of trying a form and checking whether it wrapped.
 - **Shortcuts start Questkeep, not the game:** `questkeep.exe --start <id>` keeps tracking, scripts and the store launch path in one place, and the shortcut keeps working when the game moves between stores. Questkeep records each file it writes (`game_shortcuts`) and deletes only files that still point at `--start <that id>`, so a shortcut the user renamed, moved or re-targeted is never touched. The icon is the game's own executable when it starts one, else its icon PNG wrapped in an .ico (PNG-in-ICO) under `<data>/shortcut-icons`. The COM calls (IShellLinkW) need `unsafe`; the module allows it like the other platform helpers.
 - **"Newly installed" means installed by this sync, not added by it:** a store's first sync brings every installed game at once; counting those would put hundreds of shortcuts on the desktop. New entries count only when the store had been synced before; games that were already installed get shortcuts through multi-select instead. Automatic shortcuts go away when the game is uninstalled; ones the user asked for stay until the game is removed.
+- **A game that is starting or running is not started again:** the launcher reserves the game in
+  its `active` map under the lock before anything runs, so a second Play (a double click, the tray,
+  `qk play`) is refused with "<name> is already running." instead of replacing the first session
+  and losing its playtime. Games the watcher saw started outside Questkeep count as running. The
+  tracker saves playtime every 30 s (it was only at the end), so a crash loses at most that.
 
 ## Steam and covers
 
@@ -148,6 +153,18 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **Metadata is fetched by one worker with at least 1.5 s between requests**: Steam's appdetails
   endpoint allows roughly 200 requests per 5 minutes. A store without data marks the game as
   checked; network errors don't, so they're retried on the next start.
+- **Store links and images from outside data are rebuilt, not passed on** (review M1, L3, L10):
+  every store declares the fixed URI schemes its actions use (`LibraryProvider::uri_schemes`, with
+  a test that each URI it produces uses one). Battle.net builds `battlenet://` from a checked
+  product code instead of `aggregate.json`'s `launch_uri`, a folder other users may write. A GOG
+  `URLTask` link from the game folder opens only when it is a plain https address (web games);
+  anything else opens the game's page in Galaxy. Ids that go into URIs or command lines must be
+  plain (`is_plain_id`: letters, digits, `_`, `-`, no leading `-`). Store image addresses go
+  through `image_url`: https kept, `http` and `//` upgraded, the rest dropped.
+- **Signing out ends the sign-in at the store where it has an endpoint** (Amazon device
+  deregistration, Epic session kill), best effort and after the local tokens are forgotten, so a
+  failed request never keeps the user signed in. Amazon's device serial is a hash of the machine
+  GUID rather than the GUID itself.
 
 ## Frontend
 
@@ -797,6 +814,11 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **EA owned offers match installs by title too:** a manifest may list other content ids than the owned offer, which imported the game twice; `title_key` (no trademark signs, case, trailing year) pairs them.
 - **Settings show one page at a time, grouped in the nav:** one long scrolling page with a scroll-spy nav had grown past what a user can scan (15+ sections, General alone had ten groups). Pages (`PAGES` in `SettingsPage.tsx`) hold one or more parts; a part keeps its old section id, so `showSettingsSection("metadata")` still lands in the right place by switching the page and scrolling to the part. Content stays 720 px wide and left-aligned: wider rows put the label too far from the control, and empty space beside a settings page is normal.
 - **Derived game data is migrated per game in the background (`state_version`), not in SQL migrations:** a schema migration runs for every row at open and would block the start (a cover tile needs a decode and resize, 50+ ms per game). `games.state_version` says how far a game is; `game_state::migrate` runs the missing steps for games below `CURRENT_VERSION` on a thread after start, and a failed game is retried at the next start. New files are written where the data changes (cover import/store) so only old libraries are caught up.
+- **A restore swaps in step by step with a journal** (`restore-journal.json`, written as a synced
+  temp file and renamed): twelve fixed moves, each noted before the next one; a restart after a
+  crash continues forward, or back once a move failed. `restore-replaced/` is deleted only after a
+  finished swap, and a leftover one without a journal is renamed aside, never deleted. While a
+  journal remains the library does not open, rather than starting with half a swap (review L25).
 
 ## Removing games
 
@@ -815,6 +837,14 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **Play sessions are read live from the library:** the timeline merges them from `play_sessions` (keyset paging over time, kind and id) instead of copying them into the log, so editing or deleting a session never leaves a stale copy.
 - **Retention by size for the library part, by age for the system part:** entries are what people look back on (oldest go first beyond `libraryMaxMb`, default 50 MB, sized by the rows' share of the used pages); system events (requests, plugin warnings) are noise after a while (`systemDays`, default 30). Pruning runs at most hourly from the background loop and gives the pages back.
 - **Backups carry the log:** `activity.sqlite` goes into the archive (`VACUUM INTO`, a failure only warns) and is swapped in on restore with its journals; an archive without it (older versions) restores with an empty log rather than the newer one, which would describe a library that no longer exists. The first start after a restore writes a "restored the backup from <date>" entry.
+- **A recorded change snapshots only the entries it touches** (`entries_by_ids`, and copies and
+  extras limited to those ids): a single edit used to read the whole library twice (15 ms on
+  4,700 entries, now under 1 ms). The auto-category worker returns before taking a recording turn
+  when no category has an automatic filter. A test checks that a partial snapshot equals the same
+  part of the whole one, so the log stays the same.
+- **Settings are read once and changed through `SettingsStore::update`:** reads and writes from
+  several threads used to read, change and write the file each time, and two at once could lose
+  one change. Hand edits of `settings.json` while Questkeep runs are overwritten; quit it first.
 
 ## Plugin folders
 
@@ -856,6 +886,27 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   dependencies into the subscriber (millions from Cranelift while compiling a plugin) only for it to
   drop them: installing a plugin took 4.4 s in the app but 0.45 s without a subscriber. The activity
   layer's hint is INFO (its events are INFO and above); keep that true when adding activity events.
+- **Hardening after the 2026-12 review** (`docs/reviews/2026-12-10-code-review.md`, package C):
+  - A compiled `.cwasm` loads only when its sha256 matches the one Questkeep recorded when it wrote
+    it (`<data>/plugins/compiled.json`); otherwise it is compiled again. `Component::deserialize`
+    runs native code, so "only Questkeep writes that folder" became something checked.
+  - One mount check (`MountPolicy`) skips read mounts, chosen folders and folder defaults that are,
+    contain or lie in the data folder, `plugins/` or `plugin-compiled/`, and lists them in the
+    plugin's details. The whole-drive `filesystem: read` view is not checked: the decision above
+    (store plugins may read the whole PC) stands.
+  - Plugin image addresses (covers, backgrounds, logos, icons, news images, achievement icons) pass
+    the same `permissions.http` check as the plugin's own requests, inside `WasmProvider`: an image
+    the core downloads on a plugin's behalf must not reach a host the user never saw.
+  - `permissions.launcher.uriSchemes` lists the link schemes a plugin's actions open; dangerous ones
+    are refused at load, and a new scheme in an update needs review like a new host.
+  - Plain `http://` rules only for this PC and private networks, shown in their own install line:
+    an internet host over http could be read or changed on the way.
+  - Instance limits (memory, tables, instances) at four times what the published plugins need.
+  - The install, update and permission dialogs draw in a shadow root with the default theme
+    (`TrustedSurface`), so theme or extension CSS cannot hide or restyle what a plugin asks for. Its
+    host stops keys from reaching the app's shortcuts, so dialogs inside listen on their own element.
+  - Login window texts are interned (each distinct string kept once) instead of leaked per load:
+    `LoginWindow` holds `&'static str` across all stores; owning them in store-api is a follow-up.
 
 ## Plugin registry
 
@@ -865,7 +916,7 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
 - **Registry lookups use the cached index; installs of a withdrawn version are refused:** the browser fetches the index, install/preview read what it fetched, so the user installs what they saw. A downgrade to a withdrawn version is refused in v1 (an already-installed withdrawn version stays usable).
 - **Plugin icons are plain images, checked at install:** the manifest `icon` (svg/png, 200 KB) is validated when a plugin is staged (so zips and registry installs get it too) and shown only as `<img>` (installed: through the `qkplugin` scheme; preview: a `data:` URL), never inlined. The SVG script/handler check is a second line of defence; a broken image falls back to the generic puzzle icon. A disabled plugin offers no icon (its files are not served).
 - **Updates are announced, never installed silently; the bell entry is a to-do, not an event:** the check (20 s after start, every 12 h, only with a registry plugin installed) refreshes the index, and the bell holds one entry for the updates pending *now* (text lists them, updated in place, unread only for new (plugin, version) pairs, gone when nothing is pending or the user dismissed that set). A plugin is third-party code (a store starts programs, an extension has the app's rights), so an update stays the user's decision, like the install. The first design announced each pair once and never recreated the entry; a user who had looked at it (or restarted) then had nothing left reminding him of the update, which is the opposite of a notification that "stays in the center". The entry is recreated at start from the cached index (it needs no network) and re-derived on every plugin change, so installing an update fixes the text without the UI being involved. The dismissal is detected by the entry being missing from the bell (no hook into the bell, which also covers "Clear all"), and kept in `plugin-update-notices.json` as the dismissed pairs. It carries no system notification (it could pop up over a game) and an unreachable registry stays silent (offline is normal).
-- **"Update all" leaves out updates that ask for more (`changes.needsReview`):** the user agreed to the installed version's permissions, not to a new web host, readable folder, folder request, extension or extra store. Such an update is compared with the *installed* manifest on the backend (the UI cannot see it) and stays in the list with its own Update button, which opens the normal install dialog showing the permissions. The rest is installed after one confirmation without a `folders` argument, so earlier folder choices stay. Fewer permissions never need review.
+- **"Update all" leaves out updates that ask for more (`changes.needsReview`):** the user agreed to the installed version's permissions, not to a new web host, link scheme, readable folder, folder request, extension or extra store. Such an update is compared with the *installed* manifest on the backend (the UI cannot see it) and stays in the list with its own Update button, which opens the normal install dialog showing the permissions. The rest is installed after one confirmation without a `folders` argument, so earlier folder choices stay. Fewer permissions never need review.
 - **Folders are chosen in the install dialog, not after the load:** a plugin whose default folder is missing would fail its first scan, so `install_plugin`/`install_registry_plugin` take the choices, check them like `set_plugin_folder` before anything changes and save them with the install; the UI skips the first scan (and says where to choose) when a folder is still unset with a missing default.
 - **The bell badge stays for pending plugin updates:** opening the bell marks entries read, so a one-time notice would vanish after one look while the updates are still pending. The badge counts unread entries plus one for an already-read plugin-updates entry (never twice) and goes when the updates are installed or the entry is dismissed; the label then says "need attention", not "unread".
 
