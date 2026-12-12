@@ -231,7 +231,9 @@ Turning on the checks fails `pnpm check` until the existing breaks are fixed. Or
 2. **Next, with the matching fixes:**
    - `disallowed-methods` for the opener, `raw_arg`, `mpsc::channel` and `Box::leak`;
    - `multiple_unsafe_ops_per_block`;
-   - moving the updater signing key out of the build (H3; zizmor does not catch it);
+   - moving the updater signing key out of the build (H3; zizmor does not catch it). **Done:**
+     only the `sign` job of `release.yml` gets the key, in one step, from the main-only `release`
+     Environment;
    - the `innerHTML` and `createResource` greps.
 
    Each lands together with the fix for its review findings, so `main` stays green.

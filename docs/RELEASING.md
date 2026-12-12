@@ -40,6 +40,8 @@ pnpm changeset status                                 # current version, pending
 2. GitHub, Actions, **Release**, **Run workflow** on `main`. Tick **dry_run** to compute the
    version, render the notes (see the run summary) and build the installers without committing,
    tagging or publishing anything. A dry run may run from any branch; a real release only from `main`.
+   A dry run on `main` also signs the updater bundles and shows `latest.json` in the run summary;
+   from other branches the `sign` job is skipped (they never get the signing key).
 3. The workflow:
    1. `prepare` computes current/next version and the notes. No changesets: stop.
    2. `build` (Windows, Ubuntu 22.04) writes the version into `src-tauri/tauri.conf.json`,
@@ -51,7 +53,16 @@ pnpm changeset status                                 # current version, pending
       `src-tauri/tauri.cli-<os>.conf.json` (Windows: `<install>\bin\qk.exe`, put on the user's PATH by
       `windows/hooks.nsh`; Linux deb/rpm: `/usr/bin/qk`). Bundles: NSIS `.exe`, `.msi` and the
       portable exe (`Questkeep_X.Y.Z_x64_portable.exe`, a copy of `target/release/questkeep.exe`)
-      for Windows; `.AppImage`, `.deb` and `.rpm` for Linux; plus the `.sig` updater signatures.
+      for Windows; `.AppImage`, `.deb` and `.rpm` for Linux. The Windows build also uploads
+      `questkeep.pdb` and `qk.pdb` (debug symbols for crash dumps: the release profile writes line
+      tables into them, the exes stay without debug info); they are release assets, not part of
+      the installers. The build runs **without** the signing key.
+   3. `sign` (only on `main`, in the `release` Environment) downloads the bundles and runs
+      `tauri signer sign --app-version X.Y.Z` on each updater bundle (NSIS `-setup.exe`, `.msi`,
+      `.AppImage`, `.deb`, `.rpm`). That one step is the only one with `TAURI_SIGNING_PRIVATE_KEY`
+      and its password in its `env`; it writes the `.sig` files, and the next step builds
+      `latest.json` from them (`scripts/release/latest-json.mjs`). It uploads the `.sig` files and
+      `latest.json` as the `signatures` artifact.
       `latest.json` gets one entry per package type (`windows-x86_64-nsis`, `-msi`,
       `linux-x86_64-appimage`, `-deb`, `-rpm`) and the plain `windows-x86_64` / `linux-x86_64`
       keys (NSIS, AppImage) for older versions. The portable exe has no entry: a copy that isn't
@@ -59,11 +70,12 @@ pnpm changeset status                                 # current version, pending
       the release page instead of updating. The release notes get a "Portable use" and a
       "Command line (qk)" note. A local `pnpm build` leaves `qk` out; to bundle it, run
       `node scripts/build-cli.mjs` and add `--config src-tauri/tauri.cli-windows.conf.json`.
-   3. `release` (not on dry runs) fails if `main` moved during the build, then commits
+   4. `release` (not on dry runs) fails if `main` moved during the build, then commits
       `chore(release): vX.Y.Z` (version files, deleted changesets, and `docs/ROADMAP.md` with
       "Done in the next release" renamed to "Done in vX.Y") as `github-actions[bot]`,
-      pushes it, pushes the annotated tag `vX.Y.Z`, generates `latest.json` from the `.sig` files
-      and runs `gh release create` with the notes and every asset.
+      pushes it, pushes the annotated tag `vX.Y.Z`, and runs `gh release create` with the notes
+      and every asset: the bundles and PDBs from `build`, the `.sig` files and `latest.json` from
+      `sign`. Only that `gh` step gets `GH_TOKEN`.
 4. Only one release runs at a time (`concurrency: release`). If the `release` job fails after the
    tag was pushed, re-run the failed job: it detects the existing tag and only publishes the
    release (uploading with `--clobber` if the release already exists).
@@ -87,23 +99,41 @@ installer signature against the public key in `src-tauri/tauri.conf.json`. You g
    This writes the private key to `~/.tauri/questkeep.key` and the public key to
    `~/.tauri/questkeep.key.pub`. **Never commit the private key; back it up.** If it is lost, installed
    apps can never verify a new key and users must reinstall manually.
-2. In GitHub, Settings, Secrets and variables, Actions, add repository secrets:
-   - `TAURI_SIGNING_PRIVATE_KEY`: the **content** of `~/.tauri/questkeep.key`
-   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password (empty string if none)
+2. Create the `release` Environment (it keeps the key away from other branches and from the build):
+   1. GitHub, Settings, Environments, **New environment**, name `release`.
+   2. **Deployment branches and tags**: **Selected branches and tags**, add the rule `main` (branch).
+      No other branch or tag.
+   3. Under **Environment secrets** add:
+      - `TAURI_SIGNING_PRIVATE_KEY`: the **content** of `~/.tauri/questkeep.key`
+      - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password (empty string if none)
+   4. If these two exist as **repository** secrets (Settings, Secrets and variables, Actions,
+      Repository secrets), delete them there. Repository secrets reach every job of every branch,
+      so the Environment's branch rule only protects the key once it lives in the Environment alone.
 3. Paste the content of `~/.tauri/questkeep.key.pub` as `plugins.updater.pubkey` in
    `src-tauri/tauri.conf.json` (it currently holds a `REPLACE_WITH_PUBLIC_KEY...` placeholder) and
    commit it.
 
-Without the secrets the workflow still works: it warns, builds without updater artifacts and
-publishes without `latest.json`, so that release does not auto-update installed apps. With the
-secrets set but the placeholder public key still in place, the build fails on purpose.
+Create the Environment before the first run on `main`: GitHub creates a missing Environment named
+in a workflow on the fly, without a branch rule.
+
+Without the secrets the workflow still works: `sign` warns and signs nothing, and the release is
+published without `latest.json`, so it does not auto-update installed apps. With the secrets set
+but the placeholder public key still in place, `sign` fails on purpose.
+
+Why a separate job: the build runs every build script and proc macro of several hundred crates and
+the JS packages; none of them should be able to read the key. The `sign` job installs only the
+root package (the Tauri CLI) from the lockfile, without cache, and passes the key to the one step
+that runs `tauri signer sign`. A dry run from a branch cannot get the key: the job is skipped, and
+a branch that edits the workflow to run it anyway fails on the Environment's branch rule.
 
 ## Builds without the key
 
-`bundle.createUpdaterArtifacts` is `false` in `tauri.conf.json`, so `pnpm build` and CI work
-without the private key. Only the signed release build adds `--config
-src-tauri/tauri.updater.conf.json`, which turns updater artifacts on. Dev builds (`pnpm dev`) are
-not affected. The update commands return "no update" in debug builds.
+`bundle.createUpdaterArtifacts` is `false` in `tauri.conf.json`, so `pnpm build`, CI and the
+release build work without the private key. Tauri 2's updater bundles are the installers and
+packages themselves, so the release signs them afterwards (`sign` job) instead of building with
+updater artifacts on. To sign a local build by hand: `pnpm tauri signer sign --app-version X.Y.Z
+<bundle>` with `TAURI_SIGNING_PRIVATE_KEY` (and its password) set. Dev builds (`pnpm dev`) are not
+affected. The update commands return "no update" in debug builds.
 
 Dev builds (`pnpm dev`, `scripts/dev-hidden.ps1`) present the version the pending changesets will
 release (`pnpm changeset dev-version`) instead of the released one, so plugins
