@@ -2,7 +2,6 @@ import { translator } from "../i18n";
 import { gameEdit } from "../i18n/gameEdit";
 import { gameSetup } from "../i18n/gameSetup";
 import { scriptsText } from "../i18n/scripts";
-import { shellAddGame } from "../i18n/shellAddGame";
 import {
   createEffect,
   createResource,
@@ -13,11 +12,9 @@ import {
   Show,
   Switch,
   untrack,
-  type JSX,
 } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Game } from "../bindings/Game";
-import type { GameKind } from "../bindings/GameKind";
 import type { GameEditInfo } from "../bindings/GameEditInfo";
 import type { GameLink } from "../bindings/GameLink";
 import type { GameMetadata } from "../bindings/GameMetadata";
@@ -43,9 +40,6 @@ import {
   parseHours,
   parseScore,
   SECTION_FIELDS,
-  shortUrl,
-  sourceLabel,
-  sourceName,
   startValues,
 } from "../lib/editGame";
 import {
@@ -57,22 +51,25 @@ import {
   sameAction,
 } from "../lib/editDrafts";
 import { errorMessage } from "../lib/errors";
-import { deriveGameName } from "../lib/names";
-import { pickDirectory, pickExecutable, pickGameImage, pickManualFile } from "../lib/pickers";
+import { pickGameImage } from "../lib/pickers";
 import { store } from "../lib/store";
-import { ChipInput } from "./ChipInput";
-import { Cover } from "./Cover";
 import { EditLaunchSection } from "./EditLaunchSection";
-import { ImagePicker, imageSrc } from "./ImagePicker";
-import { MetadataLinkPicker } from "./MetadataLinkPicker";
+import { DetailsSection } from "./editGame/DetailsSection";
+import type { MetadataDraft } from "./editGame/draft";
+import { GeneralSection } from "./editGame/GeneralSection";
+import { ImagesSection } from "./editGame/ImagesSection";
+import { urlOf } from "./editGame/ImageRow";
+import { LinksSection } from "./editGame/LinksSection";
+import { MetadataSection } from "./editGame/MetadataSection";
+import { SetupSection } from "./editGame/SetupSection";
+import { TrackingSection } from "./editGame/TrackingSection";
+import { ImagePicker } from "./ImagePicker";
 import { Modal } from "./Modal";
 import { ScriptsTab } from "./ScriptsTab";
 import { ProgramPicker } from "./ProgramPicker";
-import { sourceName as storeName } from "./SourceIcon";
 
 const tr = translator(gameEdit);
 const trSetup = translator(gameSetup);
-const trAdd = translator(shellAddGame);
 const trScripts = translator(scriptsText);
 
 export type Section =
@@ -85,11 +82,6 @@ export type Section =
   | "tracking"
   | "scripts"
   | "images";
-
-const KINDS: readonly (readonly [GameKind, "kindGame" | "kindApp"])[] = [
-  ["game", "kindGame"],
-  ["app", "kindApp"],
-];
 
 /** The sections in order; Setup only for games added by hand, Metadata only for the others. */
 export const SECTIONS: {
@@ -118,140 +110,10 @@ export const SECTIONS: {
 
 const RELEASE_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 
-const nameOf = (id: string) => storeName(id);
-
-/** The shown address of a game's image, fresh after it changed. */
-function urlOf(game: Game, slot: ImageSlot): string | null {
-  if (slot === "cover") return store.coverUrl(game);
-  if (slot === "logo") return store.logoUrl(game);
-  return slot === "icon" ? store.iconUrl(game) : store.backgroundUrl(game);
-}
-
 /** Changes a game, failing like the other Save steps. */
 async function patch(gameId: string, update: Parameters<typeof updateGame>[1]) {
   const failed = await updateGame(gameId, update);
   if (failed) throw new Error(failed);
-}
-
-/** The id of a metadata field's input, for its label. */
-const fieldId = (field: MetadataField) => `edit-field-${field}`;
-
-/** The label row of a metadata field: its name and where the value comes from. */
-function FieldLabel(props: {
-  label: string;
-  field: MetadataField;
-  info: GameEditInfo;
-  edited: boolean;
-  onReset: () => void;
-}) {
-  const source = () => props.info.automaticSources[props.field];
-  // The source note sits next to the <label>, not inside it: it can hold a button.
-  return (
-    <span class="field__label edit-field__label">
-      <label for={fieldId(props.field)}>{props.label}</label>
-      <Show
-        when={props.edited}
-        fallback={<span class="edit-field__source">{sourceLabel(source(), nameOf)}</span>}
-      >
-        <span class="edit-field__source edit-field__source--user">
-          {tr("editedByYou")} ·{" "}
-          <button type="button" class="link-btn" onClick={() => props.onReset()}>
-            {source() === undefined
-              ? tr("clear")
-              : tr("useValue", { source: sourceName(source(), nameOf) })}
-          </button>
-        </span>
-      </Show>
-    </span>
-  );
-}
-
-/** One image row of the Images section. */
-function ImageRow(props: {
-  game: Game;
-  slot: ImageSlot;
-  title: string;
-  hint: string;
-  path: string | null;
-  /** A change waiting for Save: the new image's file or URL, or null when it goes. */
-  draft: string | null | undefined;
-  user: boolean;
-  onChoose: () => void;
-  onPick: () => void;
-  onRemove: () => void;
-}) {
-  return (
-    <div class={`image-row image-row--${props.slot}`}>
-      <div class="image-row__frame">
-        <Switch>
-          <Match when={typeof props.draft === "string" && props.draft}>
-            {(draft) => (
-              <Show
-                when={props.slot === "cover"}
-                fallback={<img class="image-row__img" src={imageSrc(draft())} alt="" />}
-              >
-                {/* Framed like the saved cover below, so picking doesn't change how it looks. */}
-                <div class="image-row__cover">
-                  <img class="cover cover--image" src={imageSrc(draft())} alt="" />
-                </div>
-              </Show>
-            )}
-          </Match>
-          <Match when={props.draft === null}>
-            <span class="muted">{tr("none")}</span>
-          </Match>
-          <Match when={true}>
-            <Show
-              when={props.slot === "cover"}
-              fallback={
-                <Show when={props.path} fallback={<span class="muted">{tr("none")}</span>}>
-                  {(path) => (
-                    <img
-                      class="image-row__img"
-                      src={urlOf(props.game, props.slot) ?? imageSrc(path())}
-                      alt=""
-                    />
-                  )}
-                </Show>
-              }
-            >
-              <div class="image-row__cover">
-                <Cover game={props.game} />
-              </div>
-            </Show>
-          </Match>
-        </Switch>
-      </div>
-      <div class="image-row__info">
-        <b>{props.title}</b>
-        <span class="field__hint">
-          {props.hint} {props.user ? tr("chosenByYou") : ""}
-        </span>
-        <div class="image-row__buttons">
-          <button type="button" class="btn" onClick={() => props.onChoose()}>
-            {tr("chooseFile")}
-          </button>
-          <button type="button" class="btn" onClick={() => props.onPick()}>
-            {tr("pickImage")}
-          </button>
-          <button
-            type="button"
-            class="btn btn--ghost"
-            disabled={
-              props.slot === "icon"
-                ? !props.user
-                : props.draft === undefined
-                  ? props.path === null
-                  : props.draft === null
-            }
-            onClick={() => props.onRemove()}
-          >
-            {props.slot === "icon" ? tr("reset") : tr("remove")}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /**
@@ -344,16 +206,6 @@ export function EditGameDialog(props: {
   const [programs, setPrograms] = createSignal(false);
   function proposeName(value: string) {
     if (!nameTouched()) setName(value);
-  }
-  async function chooseExecutable() {
-    const path = await pickExecutable();
-    if (path === null) return;
-    changeSetup({ target: path });
-    proposeName(deriveGameName(path));
-  }
-  async function chooseWorkingDir() {
-    const path = await pickDirectory();
-    if (path !== null) changeSetup({ workingDir: path });
   }
   function useProgram(program: InstalledProgram) {
     setPrograms(false);
@@ -538,15 +390,18 @@ export function EditGameDialog(props: {
   }
 
   const isEdited = (field: MetadataField) => edited().has(field);
-  const label = (text: string, field: MetadataField) => (
-    <FieldLabel
-      label={text}
-      field={field}
-      info={info() as GameEditInfo}
-      edited={isEdited(field)}
-      onReset={() => resetField(field)}
-    />
-  );
+  const metadata: MetadataDraft = {
+    info,
+    values,
+    isEdited,
+    setField,
+    resetField,
+    numbers,
+    typeNumber: (key, text, field) => {
+      setNumbers((n) => ({ ...n, [key]: text }));
+      setEdited((all) => new Set([...all, field]));
+    },
+  };
 
   /** Reads the number fields into the draft; returns an error message for bad input. */
   function readNumbers(): string | null {
@@ -797,30 +652,6 @@ export function EditGameDialog(props: {
     return null;
   };
 
-  const numberInput = (
-    key: string,
-    labelText: JSX.Element,
-    field: MetadataField,
-    hint?: string,
-  ) => (
-    <div class="field">
-      {labelText}
-      <input
-        id={fieldId(field)}
-        class="input"
-        classList={{ "input--edited": isEdited(field) }}
-        inputmode="decimal"
-        value={numbers()[key] ?? ""}
-        placeholder={hint}
-        onInput={(event) => {
-          const text = event.currentTarget.value;
-          setNumbers((n) => ({ ...n, [key]: text }));
-          setEdited((all) => new Set([...all, field]));
-        }}
-      />
-    </div>
-  );
-
   const links = () => {
     const loaded = info();
     if (!loaded) return [];
@@ -870,97 +701,29 @@ export function EditGameDialog(props: {
           <div class="edit-game__pane">
             <Switch>
               <Match when={section() === "setup"}>
-                <div class="edit-section">
-                  <button
-                    type="button"
-                    class="btn add-game__programs"
-                    onClick={() => setPrograms(true)}
-                  >
-                    {trSetup("installedPrograms")}
-                  </button>
-                  <div class="field">
-                    <span class="field__label">{trAdd("executable")}</span>
-                    <span class="field__row">
-                      <input
-                        class="input"
-                        aria-label={trAdd("executablePath")}
-                        placeholder={trAdd("noFile")}
-                        value={setupAction().target}
-                        onInput={(event) => changeSetup({ target: event.currentTarget.value })}
-                      />
-                      <button
-                        type="button"
-                        class="btn"
-                        data-autofocus={isNew ? true : undefined}
-                        onClick={() => void chooseExecutable()}
-                      >
-                        {trAdd("chooseExecutable")}
-                      </button>
-                    </span>
-                  </div>
-                  <div class="edit-grid">
-                    <label class="field field--full">
-                      <span class="field__label">{tr("name")}</span>
-                      <input
-                        class="input"
-                        value={name()}
-                        onInput={(event) => {
-                          setNameTouched(true);
-                          setName(event.currentTarget.value);
-                        }}
-                      />
-                    </label>
-                    <label class="field">
-                      <span class="field__label">{trAdd("arguments")}</span>
-                      <input
-                        class="input"
-                        value={setupAction().args ?? ""}
-                        onInput={(event) =>
-                          changeSetup({ args: event.currentTarget.value.trim() || null })
-                        }
-                      />
-                    </label>
-                    <label class="field">
-                      <span class="field__label">{trAdd("workingDir")}</span>
-                      <span class="field__row">
-                        <input
-                          class="input"
-                          value={setupAction().workingDir ?? ""}
-                          onInput={(event) =>
-                            changeSetup({ workingDir: event.currentTarget.value.trim() || null })
-                          }
-                        />
-                        <button type="button" class="btn" onClick={() => void chooseWorkingDir()}>
-                          {trAdd("browse")}
-                        </button>
-                      </span>
-                    </label>
-                  </div>
-                  <h3 class="edit-section__title">{trSetup("metadataTitle")}</h3>
-                  <p class="field__hint">{trSetup("metadataHint")}</p>
-                  <MetadataLinkPicker
-                    query={name()}
-                    link={currentLink()}
-                    pending={isNew || linkChanged()}
-                    onChange={(next) => {
-                      setMetadataLink(next);
-                      if (next !== null) proposeName(next.name);
-                    }}
-                  />
-                </div>
+                <SetupSection
+                  isNew={isNew}
+                  action={setupAction()}
+                  onChange={changeSetup}
+                  name={name()}
+                  onNameInput={(value) => {
+                    setNameTouched(true);
+                    setName(value);
+                  }}
+                  onProposeName={proposeName}
+                  onShowPrograms={() => setPrograms(true)}
+                  link={currentLink()}
+                  linkPending={isNew || linkChanged()}
+                  onLinkChange={setMetadataLink}
+                />
               </Match>
               <Match when={section() === "metadata"}>
-                <div class="edit-section">
-                  <h3 class="edit-section__title">{trSetup("metadataTitle")}</h3>
-                  <p class="field__hint">{trSetup("metadataStoreHint")}</p>
-                  <MetadataLinkPicker
-                    igdbOnly
-                    query={name()}
-                    link={currentLink()}
-                    pending={linkChanged()}
-                    onChange={setMetadataLink}
-                  />
-                </div>
+                <MetadataSection
+                  name={name()}
+                  link={currentLink()}
+                  pending={linkChanged()}
+                  onChange={setMetadataLink}
+                />
               </Match>
               <Match when={section() === "launch"}>
                 <EditLaunchSection
@@ -974,30 +737,12 @@ export function EditGameDialog(props: {
                 />
               </Match>
               <Match when={section() === "tracking"}>
-                <div class="edit-section">
-                  <label class="check">
-                    <input
-                      type="checkbox"
-                      checked={detectLaunches()}
-                      onChange={(event) => setDetectLaunches(event.currentTarget.checked)}
-                    />
-                    <span>{tr("recordPlaytime")}</span>
-                  </label>
-                  <label class="field">
-                    <span class="field__label">{tr("ignoredPrograms")}</span>
-                    <textarea
-                      class="input input--multiline"
-                      rows={4}
-                      placeholder={"Launcher.exe\n*patcher*"}
-                      value={ignored()}
-                      aria-describedby="ignored-programs-hint"
-                      onInput={(event) => setIgnored(event.currentTarget.value)}
-                    />
-                  </label>
-                  <p class="field__hint" id="ignored-programs-hint">
-                    {tr("ignoredHint")}
-                  </p>
-                </div>
+                <TrackingSection
+                  detectLaunches={detectLaunches()}
+                  onDetectLaunches={setDetectLaunches}
+                  ignored={ignored()}
+                  onIgnored={setIgnored}
+                />
               </Match>
               <Match when={section() === "scripts"}>
                 <ScriptsTab
@@ -1008,467 +753,67 @@ export function EditGameDialog(props: {
                 />
               </Match>
               <Match when={section() === "images"}>
-                <div class="edit-section">
-                  <ImageRow
-                    game={game()}
-                    slot="cover"
-                    title={tr("imgCover")}
-                    hint={tr("imgCoverHint")}
-                    path={game().coverPath}
-                    draft={imageDrafts().get("cover")}
-                    user={userImage("cover")}
-                    onChoose={() => void chooseFile("cover")}
-                    onPick={() => setPicker("cover")}
-                    onRemove={() => setImageDraft("cover", null)}
-                  />
-                  <ImageRow
-                    game={game()}
-                    slot="background"
-                    title={tr("imgBackground")}
-                    hint={tr("imgBackgroundHint")}
-                    path={game().backgroundPath}
-                    draft={imageDrafts().get("background")}
-                    user={userImage("background")}
-                    onChoose={() => void chooseFile("background")}
-                    onPick={() => setPicker("background")}
-                    onRemove={() => setImageDraft("background", null)}
-                  />
-                  <ImageRow
-                    game={game()}
-                    slot="logo"
-                    title={tr("imgLogo")}
-                    hint={tr("imgLogoHint")}
-                    path={game().logoPath}
-                    draft={imageDrafts().get("logo")}
-                    user={userImage("logo")}
-                    onChoose={() => void chooseFile("logo")}
-                    onPick={() => setPicker("logo")}
-                    onRemove={() => setImageDraft("logo", null)}
-                  />
-                  <ImageRow
-                    game={game()}
-                    slot="icon"
-                    title={tr("imgIcon")}
-                    hint={tr("imgIconHint")}
-                    path={game().iconPath}
-                    draft={imageDrafts().get("icon")}
-                    user={
-                      userImage("icon") && (imageDrafts().has("icon") || game().iconPath !== null)
-                    }
-                    onChoose={() => void chooseFile("icon")}
-                    onPick={() => setPicker("icon")}
-                    onRemove={() => setImageDraft("icon", null)}
-                  />
-                  <p class="field__hint">{tr("imagesHint")}</p>
-                </div>
+                <ImagesSection
+                  game={game()}
+                  drafts={imageDrafts()}
+                  userImage={userImage}
+                  onChoose={(slot) => void chooseFile(slot)}
+                  onPick={setPicker}
+                  onRemove={(slot) => setImageDraft(slot, null)}
+                />
               </Match>
               <Match when={!ready()}>
                 <p class="muted">{tr("loading")}</p>
               </Match>
               <Match when={section() === "general"}>
-                <div class="edit-section">
-                  <div class="edit-grid">
-                    <label class="field field--full">
-                      <span class="field__label">{tr("name")}</span>
-                      <input
-                        class="input"
-                        data-autofocus
-                        value={name()}
-                        onInput={(event) => setName(event.currentTarget.value)}
-                      />
-                    </label>
-                    <label class="field">
-                      <span class="field__label edit-field__label">
-                        {tr("sortingName")}
-                        <span class="edit-field__source">
-                          {sortingName() ? tr("yourOwn") : tr("automatic")}
-                        </span>
-                      </span>
-                      <input
-                        class="input"
-                        value={sortingName() ?? ""}
-                        placeholder={info()?.automaticSortingName}
-                        onInput={(event) => setSortingName(event.currentTarget.value || null)}
-                      />
-                    </label>
-                    <label class="field">
-                      <span class="field__label edit-field__label">
-                        {tr("metadataName")}
-                        <span class="edit-field__source">
-                          {metadataName() ? tr("yourOwn") : tr("automatic")}
-                        </span>
-                      </span>
-                      <input
-                        class="input"
-                        value={metadataName() ?? ""}
-                        placeholder={info()?.automaticMetadataName}
-                        onInput={(event) => setMetadataName(event.currentTarget.value || null)}
-                      />
-                      <span class="field__hint">{tr("metadataNameHint")}</span>
-                    </label>
-                    <div class="field">
-                      {label(tr("releaseDate"), "releaseDate")}
-                      <input
-                        id={fieldId("releaseDate")}
-                        class="input"
-                        classList={{ "input--edited": isEdited("releaseDate") }}
-                        value={values()?.releaseDate ?? ""}
-                        placeholder="YYYY-MM-DD"
-                        onInput={(event) => setField("releaseDate", event.currentTarget.value)}
-                      />
-                    </div>
-                    <div class="field">
-                      <span class="field__label" id="edit-kind">
-                        {tr("type")}
-                      </span>
-                      <div class="segmented" role="radiogroup" aria-labelledby="edit-kind">
-                        <For each={KINDS}>
-                          {([value, text]) => (
-                            <button
-                              type="button"
-                              role="radio"
-                              class="segmented__option"
-                              aria-checked={kind() === value}
-                              onClick={() => setKind(value)}
-                            >
-                              {tr(text)}
-                            </button>
-                          )}
-                        </For>
-                      </div>
-                    </div>
-                    <div class="field field--full">
-                      {label(tr("description"), "description")}
-                      <textarea
-                        id={fieldId("description")}
-                        class="input input--multiline"
-                        classList={{ "input--edited": isEdited("description") }}
-                        rows={6}
-                        value={values()?.description ?? ""}
-                        onInput={(event) =>
-                          setField("description", event.currentTarget.value || null)
-                        }
-                      />
-                    </div>
-                  </div>
-                  <h3 class="edit-section__title">{tr("you")}</h3>
-                  <div class="edit-grid">
-                    <Show when={kind() === "game"}>
-                      <div class="field field--full">
-                        <span class="field__label" id="edit-completion">
-                          {tr("completionStatus")}
-                        </span>
-                        <div class="segmented" role="radiogroup" aria-labelledby="edit-completion">
-                          <For each={store.completion().statuses}>
-                            {(status) => (
-                              <button
-                                type="button"
-                                role="radio"
-                                class="segmented__option"
-                                aria-checked={completion() === status.id}
-                                onClick={() =>
-                                  setCompletion(completion() === status.id ? null : status.id)
-                                }
-                              >
-                                {status.name}
-                              </button>
-                            )}
-                          </For>
-                        </div>
-                      </div>
-                    </Show>
-                    <div class="field">
-                      <span class="field__label edit-field__label" id="edit-score">
-                        {tr("yourScore")}
-                        <span class="edit-field__source">
-                          {score() === null
-                            ? tr("noScore")
-                            : tr("scoreValue", { score: score() ?? 0 })}
-                        </span>
-                      </span>
-                      <div class="edit-score">
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          step="1"
-                          aria-labelledby="edit-score"
-                          value={score() ?? 50}
-                          classList={{ "edit-score--empty": score() === null }}
-                          onInput={(event) => setScore(Number(event.currentTarget.value))}
-                        />
-                        <button
-                          type="button"
-                          class="btn btn--sm btn--ghost"
-                          disabled={score() === null}
-                          onClick={() => setScore(null)}
-                        >
-                          {tr("clear")}
-                        </button>
-                      </div>
-                    </div>
-                    <div class="field">
-                      <span class="field__label" id="edit-playtime">
-                        {tr("playtime")}
-                      </span>
-                      <div class="edit-playtime" role="group" aria-labelledby="edit-playtime">
-                        <label class="edit-playtime__part">
-                          <input
-                            class="input"
-                            type="number"
-                            min="0"
-                            step="1"
-                            inputmode="numeric"
-                            aria-label={tr("hours")}
-                            aria-invalid={playtimeSeconds() === null ? "true" : undefined}
-                            value={playHours()}
-                            onInput={(event) => setPlayHours(event.currentTarget.value)}
-                          />
-                          <span class="muted">{tr("hours")}</span>
-                        </label>
-                        <label class="edit-playtime__part">
-                          <input
-                            class="input"
-                            type="number"
-                            min="0"
-                            max="59"
-                            step="1"
-                            inputmode="numeric"
-                            aria-label={tr("minutes")}
-                            aria-invalid={playtimeSeconds() === null ? "true" : undefined}
-                            value={playMinutes()}
-                            onInput={(event) => setPlayMinutes(event.currentTarget.value)}
-                          />
-                          <span class="muted">{tr("minutes")}</span>
-                        </label>
-                      </div>
-                      <span class="field__hint">{tr("playtimeHint")}</span>
-                    </div>
-                    <div class="field">
-                      <span class="field__label">{tr("categories")}</span>
-                      <ChipInput
-                        label={tr("categories")}
-                        values={categoryNames()}
-                        suggestions={store.categories().map((c) => c.name)}
-                        onChange={setCategoryNames}
-                      />
-                    </div>
-                    <label class="field field--full">
-                      <span class="field__label">{tr("notes")}</span>
-                      <textarea
-                        class="input input--multiline"
-                        rows={3}
-                        placeholder={tr("notesPlaceholder")}
-                        value={notes()}
-                        onInput={(event) => setNotes(event.currentTarget.value)}
-                      />
-                    </label>
-                  </div>
-                </div>
+                <GeneralSection
+                  draft={metadata}
+                  name={name()}
+                  onName={setName}
+                  sortingName={sortingName()}
+                  onSortingName={setSortingName}
+                  metadataName={metadataName()}
+                  onMetadataName={setMetadataName}
+                  kind={kind()}
+                  onKind={setKind}
+                  completion={completion()}
+                  onCompletion={setCompletion}
+                  score={score()}
+                  onScore={setScore}
+                  playHours={playHours()}
+                  onPlayHours={setPlayHours}
+                  playMinutes={playMinutes()}
+                  onPlayMinutes={setPlayMinutes}
+                  playtimeValid={playtimeSeconds() !== null}
+                  categoryNames={categoryNames()}
+                  onCategoryNames={setCategoryNames}
+                  notes={notes()}
+                  onNotes={setNotes}
+                />
               </Match>
               <Match when={section() === "details"}>
-                <div class="edit-section">
-                  <p class="field__hint">{tr("detailsHint")}</p>
-                  <div class="edit-grid">
-                    <For each={LIST_FIELDS}>
-                      {(entry) => (
-                        <div class="field" classList={{ "field--full": entry.wide === true }}>
-                          {label(tr(entry.label), entry.field)}
-                          <ChipInput
-                            label={tr(entry.label)}
-                            id={fieldId(entry.field)}
-                            values={values()?.[entry.field] ?? []}
-                            edited={isEdited(entry.field)}
-                            suggestions={(store.valueLists()[entry.values] ?? []).map(
-                              (v) => v.name,
-                            )}
-                            onChange={(list) => setField(entry.field, list)}
-                          />
-                        </div>
-                      )}
-                    </For>
-                    <div class="field">
-                      {label(tr("fieldVersion"), "version")}
-                      <input
-                        id={fieldId("version")}
-                        class="input"
-                        classList={{ "input--edited": isEdited("version") }}
-                        value={values()?.version ?? ""}
-                        placeholder="1.0.0"
-                        onInput={(event) => setField("version", event.currentTarget.value || null)}
-                      />
-                    </div>
-                    <div class="field field--full">
-                      {label(tr("fieldManual"), "manual")}
-                      <span class="field__row">
-                        <input
-                          id={fieldId("manual")}
-                          class="input"
-                          classList={{ "input--edited": isEdited("manual") }}
-                          value={values()?.manual ?? ""}
-                          placeholder={tr("manualPlaceholder")}
-                          onInput={(event) => setField("manual", event.currentTarget.value || null)}
-                        />
-                        <button
-                          type="button"
-                          class="btn"
-                          onClick={() =>
-                            void pickManualFile().then(
-                              (path) => path !== null && setField("manual", path),
-                            )
-                          }
-                        >
-                          {trAdd("browse")}
-                        </button>
-                      </span>
-                    </div>
-                  </div>
-                  <h3 class="edit-section__title">{tr("numbers")}</h3>
-                  <div class="edit-grid">
-                    {numberInput(
-                      "criticScore",
-                      label(tr("criticScore"), "criticScore"),
-                      "criticScore",
-                      "0–100",
-                    )}
-                    {numberInput(
-                      "communityScore",
-                      label(tr("communityScore"), "communityScore"),
-                      "communityScore",
-                      "0–100",
-                    )}
-                    {numberInput("ttbMain", label(tr("ttbMain"), "timeToBeat"), "timeToBeat")}
-                    <div class="field">
-                      <span class="field__label">{tr("ttbOthers")}</span>
-                      <span class="field__row">
-                        <input
-                          class="input"
-                          classList={{ "input--edited": isEdited("timeToBeat") }}
-                          inputmode="decimal"
-                          aria-label={tr("ttbExtraAria")}
-                          value={numbers().ttbExtra ?? ""}
-                          onInput={(event) => {
-                            const text = event.currentTarget.value;
-                            setNumbers((n) => ({ ...n, ttbExtra: text }));
-                            setEdited((all) => new Set([...all, "timeToBeat"]));
-                          }}
-                        />
-                        <input
-                          class="input"
-                          classList={{ "input--edited": isEdited("timeToBeat") }}
-                          inputmode="decimal"
-                          aria-label={tr("ttbCompleteAria")}
-                          value={numbers().ttbComplete ?? ""}
-                          onInput={(event) => {
-                            const text = event.currentTarget.value;
-                            setNumbers((n) => ({ ...n, ttbComplete: text }));
-                            setEdited((all) => new Set([...all, "timeToBeat"]));
-                          }}
-                        />
-                      </span>
-                    </div>
-                    {numberInput(
-                      "installSize",
-                      label(tr("installSize"), "installSize"),
-                      "installSize",
-                    )}
-                  </div>
-                </div>
+                <DetailsSection draft={metadata} />
               </Match>
               <Match when={section() === "links"}>
-                <div class="edit-section">
-                  <p class="field__hint">{tr("linksHint")}</p>
-                  <ul class="edit-links">
-                    <For each={ownLinks()}>
-                      {(link, index) => (
-                        <li class="edit-link">
-                          <div class="edit-link__text">
-                            <span>{link.name || shortUrl(link.url)}</span>
-                            <small class="muted">
-                              {shortUrl(link.url)} · {tr("addedByYou")}
-                            </small>
-                          </div>
-                          <button
-                            type="button"
-                            class="btn btn--sm btn--ghost"
-                            onClick={() => {
-                              setEditingLink(index());
-                              setNewLink({ name: link.name, url: link.url });
-                            }}
-                          >
-                            {tr("edit")}
-                          </button>
-                          <button
-                            type="button"
-                            class="btn btn--sm btn--ghost"
-                            onClick={() =>
-                              setOwnLinks((all) => all.filter((_, i) => i !== index()))
-                            }
-                          >
-                            {tr("remove")}
-                          </button>
-                        </li>
-                      )}
-                    </For>
-                    <For each={links()}>
-                      {(entry) => (
-                        <li
-                          class="edit-link"
-                          classList={{ "edit-link--hidden": isHidden(entry.link.url) }}
-                        >
-                          <div class="edit-link__text">
-                            <span>
-                              {entry.link.name}
-                              <Show when={isHidden(entry.link.url)}>
-                                <small class="muted"> ({tr("hiddenLink")})</small>
-                              </Show>
-                            </span>
-                            <small class="muted">
-                              {shortUrl(entry.link.url)} · {sourceName(entry.source, nameOf)}
-                            </small>
-                          </div>
-                          <button
-                            type="button"
-                            class="btn btn--sm btn--ghost"
-                            onClick={() =>
-                              setHidden((all) =>
-                                isHidden(entry.link.url)
-                                  ? all.filter((u) => u !== entry.link.url)
-                                  : [...all, entry.link.url],
-                              )
-                            }
-                          >
-                            {isHidden(entry.link.url) ? tr("show") : tr("hide")}
-                          </button>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                  <form class="edit-links__add" onSubmit={addLink}>
-                    <input
-                      class="input"
-                      aria-label={tr("linkName")}
-                      placeholder={tr("name")}
-                      value={newLink().name}
-                      onInput={(event) =>
-                        setNewLink((l) => ({ ...l, name: event.currentTarget.value }))
-                      }
-                    />
-                    <input
-                      class="input"
-                      aria-label={tr("linkAddress")}
-                      placeholder="https://…"
-                      type="url"
-                      value={newLink().url}
-                      onInput={(event) =>
-                        setNewLink((l) => ({ ...l, url: event.currentTarget.value }))
-                      }
-                    />
-                    <button type="submit" class="btn">
-                      {editingLink() === null ? tr("addLink") : tr("saveLink")}
-                    </button>
-                  </form>
-                </div>
+                <LinksSection
+                  ownLinks={ownLinks()}
+                  onEditOwn={(index, link) => {
+                    setEditingLink(index);
+                    setNewLink({ name: link.name, url: link.url });
+                  }}
+                  onRemoveOwn={(index) => setOwnLinks((all) => all.filter((_, i) => i !== index))}
+                  links={links()}
+                  isHidden={isHidden}
+                  onToggleHidden={(url) =>
+                    setHidden((all) =>
+                      isHidden(url) ? all.filter((u) => u !== url) : [...all, url],
+                    )
+                  }
+                  newLink={newLink()}
+                  onNewLink={setNewLink}
+                  editing={editingLink()}
+                  onSubmit={addLink}
+                />
               </Match>
             </Switch>
           </div>

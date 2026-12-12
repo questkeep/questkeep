@@ -2,10 +2,7 @@ import AppWindow from "lucide-solid/icons/app-window";
 import ArrowUpToLine from "lucide-solid/icons/arrow-up-to-line";
 import Gamepad from "lucide-solid/icons/gamepad-2";
 import ActivityIcon from "lucide-solid/icons/activity";
-import ChevronDown from "lucide-solid/icons/chevron-down";
 import Combine from "lucide-solid/icons/combine";
-import Copy from "lucide-solid/icons/copy";
-import Ellipsis from "lucide-solid/icons/ellipsis";
 import BookOpen from "lucide-solid/icons/book-open";
 import Hash from "lucide-solid/icons/hash";
 import Link from "lucide-solid/icons/link";
@@ -19,7 +16,6 @@ import Clock from "lucide-solid/icons/clock";
 import ImageDown from "lucide-solid/icons/image-down";
 import PackageMinus from "lucide-solid/icons/package-minus";
 import Pencil from "lucide-solid/icons/pencil";
-import Users from "lucide-solid/icons/users";
 import Play from "lucide-solid/icons/play";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import Star from "lucide-solid/icons/star";
@@ -31,7 +27,6 @@ import {
   createMemo,
   createResource,
   createSignal,
-  For,
   on,
   onCleanup,
   onMount,
@@ -39,7 +34,6 @@ import {
 } from "solid-js";
 import type { Game } from "../bindings/Game";
 import type { GameCopy } from "../bindings/GameCopy";
-import type { ListField } from "../bindings/ListField";
 import {
   installGame,
   launchGame,
@@ -54,19 +48,9 @@ import {
   uninstallGame,
   updateGame,
 } from "../lib/actions";
-import { copiesOf, copyLabel, launcherPageCopies, playCopy } from "../lib/copies";
-import { chipsThatFit, splitCopyLinks } from "../lib/gamePage";
-import { type ActionWidths, planActionRow } from "../lib/actionRow";
-import { cssColorLuminance, haloOn, logoLegibility } from "../lib/logoContrast";
-import { logoFrame as measureLogo } from "../lib/logoFrame";
-import {
-  formatDate,
-  formatPlaytime,
-  formatRelativeDate,
-  formatReleaseDate,
-  formatSize,
-  releaseYear,
-} from "../lib/format";
+import { copiesOf, launcherPageCopies, playCopy } from "../lib/copies";
+import { splitCopyLinks } from "../lib/gamePage";
+import { releaseYear } from "../lib/format";
 import {
   gameAchievements,
   gameActivity,
@@ -76,24 +60,19 @@ import {
   launchProfiles,
 } from "../lib/api";
 import { errorMessage } from "../lib/errors";
-import { intlLocale, translator } from "../i18n";
+import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { hasStoreCopy } from "../lib/removal";
 import { gamePage } from "../i18n/gamePage";
 import { gameSections } from "../i18n/gameSections";
 import { shellMenus } from "../i18n/shellMenus";
 import { store } from "../lib/store";
-import { CategoryEditor } from "./CategoryEditor";
 import { CombinePicker } from "./CombinePicker";
-import { CompletionPicker } from "./CompletionPicker";
 import { PanelHeader, type PanelPin } from "./PanelHeader";
 import { GameLinks } from "./GameLinks";
 import {
   AchievementsCard,
   ActivityCard,
-  Card,
-  FilterChip,
-  FilterValues,
   NewsCard,
   ScoresCard,
   TimeToBeatCard,
@@ -108,12 +87,18 @@ import { EditGameDialog } from "./EditGameDialog";
 import { extensionEntries } from "./ExtensionIcon";
 import { manageEntry, showInEntries } from "./gameMenuParts";
 import { shortcutMenuEntry } from "./shortcutMenu";
-import { GameActionButtons } from "./GameActionButtons";
 import { TrailerCard } from "./TrailerCard";
 import { Menu, type MenuEntry } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 import { openLink } from "./settings/openLink";
-import { SourceIcon, SourceIcons, sourceName, storeNames } from "./SourceIcon";
+import { SourceIcon } from "./SourceIcon";
+import { AboutCard } from "./details/AboutCard";
+import { ActionRow } from "./details/ActionRow";
+import { label } from "./details/copyName";
+import { FactsCard } from "./details/FactsCard";
+import { GameLogo } from "./details/GameLogo";
+import { HeroBackdrop } from "./details/HeroBackdrop";
+import { LibraryCard } from "./details/LibraryCard";
 
 const tr = translator(gamePage);
 const trCommon = translator(shellCommon);
@@ -121,106 +106,6 @@ const trSessions = translator(gameSessions);
 const trSections = translator(gameSections);
 const trMenus = translator(shellMenus);
 const trActivity = translator(activityDict);
-
-/** A copy's store, and what tells it apart from another copy of the same store. */
-const label = (copy: GameCopy) => copyLabel(copy, sourceName);
-
-const DESCRIPTION_CLAMP_CHARS = 300;
-const DESCRIPTION_CLAMP_LINES = 5;
-
-function isLongText(text: string): boolean {
-  return text.length > DESCRIPTION_CLAMP_CHARS || text.split("\n").length > DESCRIPTION_CLAMP_LINES;
-}
-
-/** Rows of chips a chip group shows until it is expanded. */
-const CHIP_ROWS = 2;
-
-/**
- * A labeled group of filter chips: as many as fit in two rows, then a "+N" toggle that shows
- * them all. A hidden copy of every chip gives their widths at the current layout.
- */
-function ChipGroup(props: { label: string; field: ListField; values: string[]; plain?: boolean }) {
-  const [all, setAll] = createSignal(false);
-  const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
-  let list: HTMLUListElement | undefined;
-  let measure: HTMLDivElement | undefined;
-
-  function refit() {
-    if (!list || !measure) return;
-    const widths = [...measure.querySelectorAll<HTMLElement>("[data-chip]")].map(
-      (chip) => chip.offsetWidth,
-    );
-    const more = measure.querySelector<HTMLElement>("[data-more]")?.offsetWidth ?? 0;
-    const gap = Number.parseFloat(getComputedStyle(list).columnGap) || 0;
-    setFit(chipsThatFit(widths, list.clientWidth, more, gap, CHIP_ROWS));
-  }
-
-  onMount(() => {
-    refit();
-    // The list's width, and the copy's: other values or language change what fits.
-    const observer = new ResizeObserver(() => refit());
-    if (list) observer.observe(list);
-    if (measure) observer.observe(measure);
-    onCleanup(() => observer.disconnect());
-  });
-  createEffect(on(() => props.values, refit, { defer: true }));
-
-  const shown = () => (all() ? props.values : props.values.slice(0, fit()));
-  const rest = () => props.values.length - shown().length;
-  return (
-    <Show when={props.values.length > 0}>
-      <div class="chip-group">
-        <h4 class="details-card__subtitle">{props.label}</h4>
-        <div ref={(el) => (measure = el)} class="chips chips--measure" aria-hidden="true">
-          <For each={props.values}>
-            {(value) => (
-              <span data-chip>
-                <FilterChip field={props.field} value={value} plain={props.plain} />
-              </span>
-            )}
-          </For>
-          <span data-more class="chip chip--plain chip--link">
-            +{props.values.length}
-          </span>
-        </div>
-        <ul ref={(el) => (list = el)} class="chips" aria-label={props.label}>
-          <For each={shown()}>
-            {(value) => (
-              <li>
-                <FilterChip field={props.field} value={value} plain={props.plain} />
-              </li>
-            )}
-          </For>
-          <Show when={rest() > 0 || all()}>
-            <li>
-              <button
-                type="button"
-                class="chip chip--plain chip--link"
-                aria-expanded={all()}
-                onClick={() => setAll((open) => !open)}
-              >
-                {all() ? tr("fewer") : `+${rest()}`}
-              </button>
-            </li>
-          </Show>
-        </ul>
-      </div>
-    </Show>
-  );
-}
-
-/** A Details row whose values open Explore; hidden without values. */
-type FactKey = Parameters<typeof tr>[0];
-function Fact(props: { label: FactKey; plural?: FactKey; field: ListField; values: string[] }) {
-  return (
-    <Show when={props.values.length > 0}>
-      <dt>{props.values.length > 1 && props.plural ? tr(props.plural) : tr(props.label)}</dt>
-      <dd>
-        <FilterValues field={props.field} values={props.values} />
-      </dd>
-    </Show>
-  );
-}
 
 interface DetailsPanelProps {
   game: Game;
@@ -258,43 +143,11 @@ const icon = (source: string | null) => () =>
  * library). Favorite, hidden and categories change in place; name, cover and launch options
  * in the Edit dialog; rare actions sit in the "More" menu.
  */
-/**
- * The width the action row may take. Beside the cover the row is only as wide as its content,
- * so its own width would never grow back once the buttons are folded: count from the header.
- */
-function rowSpace(row: HTMLElement): number {
-  const head = row.closest<HTMLElement>(".details__head");
-  const cover = head?.querySelector<HTMLElement>(".details__cover");
-  if (!head || !cover) return exactWidth(row);
-  const style = getComputedStyle(head);
-  if (style.flexDirection !== "row") return exactWidth(row);
-  const gap = Number.parseFloat(style.columnGap) || 0;
-  return exactWidth(head) - exactWidth(cover) - gap;
-}
-
-/**
- * Layout widths are fractional; whole-pixel ones (offsetWidth) add up to less than the browser
- * lays out, which let the row wrap for a frame before the buttons folded.
- */
-function exactWidth(element: Element): number {
-  return element.getBoundingClientRect().width;
-}
-
-/** The column gap of a flex container, in pixels. */
-function gapOf(element: Element): number {
-  return Number.parseFloat(getComputedStyle(element).columnGap) || 0;
-}
-
-/** Spare pixels per item, so the buttons fold just before the browser would wrap them. */
-const FIT_SLACK = 1;
-
 export function DetailsPanel(props: DetailsPanelProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [editing, setEditing] = createSignal<"general" | "launch" | null>(null);
   const [confirming, setConfirming] = createSignal<Confirming>(null);
-  const [descriptionOpen, setDescriptionOpen] = createSignal(false);
   const [heroFailed, setHeroFailed] = createSignal(false);
-  const [logoFailed, setLogoFailed] = createSignal(false);
 
   const [storeMenu, setStoreMenu] = createSignal<PopoverAnchor | null>(null);
   const [moreMenu, setMoreMenu] = createSignal<PopoverAnchor | null>(null);
@@ -307,19 +160,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
   const [editingSessions, setEditingSessions] = createSignal(false);
   /** Favorite, Hide and Edit live in the "…" menu: beside the stats they would wrap alone. */
   const [compactTools, setCompactTools] = createSignal(false);
-  let actionsRow: HTMLDivElement | undefined;
-  let toolsBox: HTMLDivElement | undefined;
-  let metaBox: HTMLDivElement | undefined;
-  let launchBox: HTMLDivElement | undefined;
-  let playSplit: HTMLDivElement | undefined;
-  /** The tool and script buttons' widths, named and as icons (measured by them). */
-  let actionWidths: ActionWidths = { labels: [], icons: [], more: 0 };
-  /** How the action buttons are drawn: named or as icons, and how many before their "…". */
-  const [actionPlan, setActionPlan] = createSignal({ labels: true, shown: 2 });
-  /** The "…" button's width, for the folded block. */
-  let moreWidth = 0;
-  /** The tool buttons' width with all of them shown, measured while they are. */
-  let fullToolsWidth = 0;
   let storeMenuButton: HTMLButtonElement | undefined;
   let moreButton: HTMLButtonElement | undefined;
   let idButton: HTMLButtonElement | undefined;
@@ -376,96 +216,8 @@ export function DetailsPanel(props: DetailsPanelProps) {
   };
   const isPage = () => props.variant === "page";
   const heroUrl = () => (heroFailed() ? null : store.backgroundUrl(props.game));
-  // The logo stands in for the title text; one that does not load leaves the text.
-  const logoUrl = () => (logoFailed() ? null : store.logoUrl(props.game));
-  /** Where the logo's solid artwork sits; it is sized by that and its glow spills around. */
-  const [logoFrame] = createResource(logoUrl, measureLogo);
   let detailsRoot: HTMLElement | undefined;
-  /** Changes when the theme or scheme does (attributes on <html>), and once the panel is in place. */
-  const [themeChange, setThemeChange] = createSignal(0);
-  onMount(() => {
-    setThemeChange((n) => n + 1);
-    const observer = new MutationObserver(() => setThemeChange((n) => n + 1));
-    observer.observe(document.documentElement, { attributes: true });
-    onCleanup(() => observer.disconnect());
-  });
-  /**
-   * A logo that hardly shows on the page gets a halo, or the title as text if nearly invisible.
-   * Judged against the color the hero fades into, read again when the theme changes.
-   */
-  const logoLook = createMemo(() => {
-    themeChange();
-    const measured = logoFrame.state === "ready" ? logoFrame() : null;
-    const surface = measured
-      ? getComputedStyle(detailsRoot ?? document.documentElement).getPropertyValue(
-          "--qk-color-surface",
-        )
-      : "";
-    const background = measured ? cssColorLuminance(surface) : null;
-    if (!measured || background === null)
-      return { legibility: "ok" as const, haloOn: "dark" as const };
-    return {
-      legibility: logoLegibility(measured.brightness, background),
-      haloOn: haloOn(background),
-    };
-  });
 
-  /** Folds the tool buttons into "…" when, with all of them, they would wrap onto a line alone. */
-  /**
-   * Plans the action row: the tool buttons named or as icons (the rest under their "…"), and
-   * Favorite, Hide and Edit folded into the header's "…" when they would wrap.
-   */
-  function fitTools() {
-    if (!actionsRow || !toolsBox || !metaBox || !launchBox || !playSplit) return;
-    if (!compactTools()) {
-      fullToolsWidth = exactWidth(toolsBox);
-      if (moreButton) moreWidth = exactWidth(moreButton);
-    }
-    const available = rowSpace(actionsRow);
-    // Not laid out (hidden, or a test without layout): nothing to fold.
-    if (available <= 0) return;
-    // Play at its smallest (it grows when there is room), with its store arrow.
-    const playParts = [...playSplit.children].map((child) =>
-      child.classList.contains("btn--play")
-        ? Math.max(Number.parseFloat(getComputedStyle(child).minWidth) || 0, exactWidth(child))
-        : exactWidth(child),
-    );
-    const play =
-      playParts.reduce((sum, width) => sum + width, 0) +
-      gapOf(playSplit) * Math.max(0, playParts.length - 1);
-    // The stats wrap by themselves; what counts is their width on one line.
-    const stats = metaBox.querySelector("dl");
-    const statWidths = stats ? [...stats.children].map(exactWidth) : [];
-    const statsWidth =
-      statWidths.reduce((sum, width) => sum + width, 0) +
-      (stats ? gapOf(stats) : 0) * Math.max(0, statWidths.length - 1);
-    const metaGap = gapOf(metaBox);
-    const items = 4 + actionWidths.labels.length;
-    const plan = planActionRow({
-      play,
-      actions: actionWidths,
-      launchGap: gapOf(launchBox),
-      metaFull: statsWidth + metaGap + fullToolsWidth,
-      metaFolded: statsWidth + metaGap + moreWidth,
-      row: available - FIT_SLACK * items,
-      gap: gapOf(actionsRow),
-      narrow: getComputedStyle(launchBox).flexBasis === "100%",
-    });
-    setActionPlan({ labels: plan.labels, shown: plan.shown });
-    setCompactTools(plan.foldMeta);
-  }
-
-  onMount(() => {
-    fitTools();
-    const observer = new ResizeObserver(() => fitTools());
-    if (actionsRow) {
-      const head = actionsRow.closest(".details__head");
-      if (head) observer.observe(head);
-      observer.observe(actionsRow);
-      for (const child of actionsRow.children) observer.observe(child);
-    }
-    onCleanup(() => observer.disconnect());
-  });
   const live = <T,>(load: (id: string) => Promise<T>) =>
     createResource(
       () => props.game.id,
@@ -475,14 +227,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
           .catch(() => null),
     )[0];
   const players = live(gamePlayerCount);
-  // Another game, or the player count arriving, changes what the row holds.
-  createEffect(
-    on(
-      () => [props.game.id, props.game.kind, players()],
-      () => requestAnimationFrame(fitTools),
-      { defer: true },
-    ),
-  );
   const news = live(gameNews);
   const achievements = live(gameAchievements);
   // Reloaded when a session ends (playtime changes).
@@ -508,10 +252,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
   };
   // The default profile's store copy may not be installed: Play offers to install it then.
   const playable = () => props.game.installed && (playProfile()?.installed ?? true);
-  const hasChips = () =>
-    props.game.genres.length + props.game.features.length + props.game.tags.length > 0;
-  const released = () => formatReleaseDate(props.game.releaseDate);
-  const description = () => props.game.description?.trim() ?? "";
   const subtitle = () =>
     [props.game.developers[0], releaseYear(props.game.releaseDate)]
       .filter((part) => part !== undefined && part !== null && part !== "")
@@ -531,9 +271,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
         setCopyMenu(null);
         setCombining(null);
         setEditingSessions(false);
-        setDescriptionOpen(false);
         setHeroFailed(false);
-        setLogoFailed(false);
       },
       { defer: true },
     ),
@@ -851,15 +589,6 @@ export function DetailsPanel(props: DetailsPanelProps) {
     else store.pushToast("info", tr("fetchingArtwork"));
   }
 
-  const copyState = (copy: GameCopy, index: number) =>
-    [
-      copy.installed ? tr("installed") : tr("notInstalled"),
-      combined() && index === 0 ? tr("preferred") : null,
-      combined() && copy.playtimeSeconds > 0 ? formatPlaytime(copy.playtimeSeconds) : null,
-    ]
-      .filter((part) => part !== null)
-      .join(" · ");
-
   return (
     <aside
       ref={(el) => (detailsRoot = el)}
@@ -875,227 +604,43 @@ export function DetailsPanel(props: DetailsPanelProps) {
       </Show>
 
       <div class="details__scroll">
-        {/* Without a background the space stays, so the cover keeps its place between games. */}
-        <div class="details__hero" classList={{ "details__hero--empty": heroUrl() === null }}>
-          <Show when={heroUrl()}>
-            {(src) => (
-              <img src={src()} alt="" draggable={false} onError={() => setHeroFailed(true)} />
-            )}
-          </Show>
-          {/* The stores and the player count sit in the background's top corners. */}
-          <p
-            class="details__badge details__badge--stores"
-            data-tooltip={combined() ? tr("stores") : tr("store")}
-          >
-            <SourceIcons game={props.game} />
-            <span>{storeNames(props.game)}</span>
-          </p>
-          <Show when={players()}>
-            {(count) => (
-              <p
-                class="details__badge details__badge--players"
-                data-tooltip={tr("playingNow")}
-                aria-label={`${tr("playingNow")}: ${count().toLocaleString(intlLocale())}`}
-              >
-                <Users class="icon" aria-hidden="true" />
-                <span class="players-dot" aria-hidden="true" />
-                {count().toLocaleString(intlLocale())}
-              </p>
-            )}
-          </Show>
-        </div>
+        <HeroBackdrop
+          game={props.game}
+          src={heroUrl()}
+          players={players()}
+          onError={() => setHeroFailed(true)}
+        />
 
         <div class="details__head details__head--overlap">
           <div class="details__cover">
             <Cover game={props.game} />
           </div>
           <div class="details__intro">
-            <Show
-              when={logoLook().legibility === "text" ? null : logoUrl()}
-              fallback={<h2 class="details__title">{props.game.name}</h2>}
-            >
-              {(src) => {
-                // Width / height of the loaded image, for logos without a frame (WebP).
-                const [natural, setNatural] = createSignal<number>();
-                const frame = () => (logoFrame.state === "ready" ? logoFrame() : null);
-                const aspect = () => frame()?.aspect ?? natural();
-                return (
-                  <h2 class="details__title details__title--logo">
-                    <span class="visually-hidden">{props.game.name}</span>
-                    <span
-                      class="details__logo"
-                      classList={{
-                        "details__logo--ready": logoFrame.state === "ready",
-                        "details__logo--halo-dark":
-                          logoLook().legibility === "halo" && logoLook().haloOn === "dark",
-                        "details__logo--halo-light":
-                          logoLook().legibility === "halo" && logoLook().haloOn === "light",
-                      }}
-                      style={{
-                        "--qk-logo-aspect": aspect()?.toFixed(4),
-                        "--qk-logo-left": frame()?.left.toFixed(4),
-                        "--qk-logo-top": frame()?.top.toFixed(4),
-                        "--qk-logo-width": frame()?.width.toFixed(4),
-                        "--qk-logo-height": frame()?.height.toFixed(4),
-                      }}
-                    >
-                      <img
-                        src={src()}
-                        alt=""
-                        draggable={false}
-                        onLoad={(event) => {
-                          const { naturalWidth: w, naturalHeight: h } = event.currentTarget;
-                          setNatural(w > 0 && h > 0 ? w / h : undefined);
-                        }}
-                        onError={() => setLogoFailed(true)}
-                      />
-                    </span>
-                  </h2>
-                );
-              }}
-            </Show>
+            <GameLogo game={props.game} root={() => detailsRoot} />
             <Show when={subtitle()}>
               <p class="details__subtitle">{subtitle()}</p>
             </Show>
-            <div class="details__actions" ref={(el) => (actionsRow = el)}>
-              {/* Play with the game's tools and action scripts beside it. */}
-              <div class="details__launch" ref={(el) => (launchBox = el)}>
-                <div class="play-split" ref={(el) => (playSplit = el)}>
-                  <Show
-                    when={playable()}
-                    fallback={
-                      <button
-                        type="button"
-                        class="btn btn--primary btn--play"
-                        onClick={() =>
-                          void install(
-                            props.game.installed ? (playProfile()?.copyId ?? null) : null,
-                          )
-                        }
-                      >
-                        {tr("install")}
-                      </button>
-                    }
-                  >
-                    <button
-                      type="button"
-                      class="btn btn--primary btn--play"
-                      disabled={running()}
-                      onClick={() => void run(() => launchGame(props.game.id))}
-                    >
-                      {running() ? tr("running") : tr(props.game.kind === "app" ? "start" : "play")}
-                    </button>
-                  </Show>
-                  <Show when={combined() || (profiles()?.profiles.length ?? 0) > 1}>
-                    <button
-                      ref={(el) => (storeMenuButton = el)}
-                      type="button"
-                      class="btn btn--primary play-split__more"
-                      aria-label={tr("chooseHowToPlay")}
-                      data-tooltip={tr("playWithOther")}
-                      aria-haspopup="menu"
-                      aria-expanded={storeMenu() !== null}
-                      onClick={() =>
-                        toggleAnchored(storeMenu, setStoreMenu, storeMenuButton, "end")
-                      }
-                    >
-                      <ChevronDown class="icon" aria-hidden="true" />
-                    </button>
-                  </Show>
-                </div>
-                <GameActionButtons
-                  game={props.game}
-                  labels={actionPlan().labels}
-                  shown={actionPlan().shown}
-                  onMeasure={(widths) => {
-                    actionWidths = widths;
-                    fitTools();
-                  }}
-                />
-              </div>
-
-              {/* Stats and buttons wrap as one block, so the buttons never sit on a line alone. */}
-              <div class="details__meta" ref={(el) => (metaBox = el)}>
-                <dl class="details__stats">
-                  <div class="details__stat">
-                    <dt>{tr("lastPlayed")}</dt>
-                    <dd>{formatRelativeDate(props.game.lastPlayed)}</dd>
-                  </div>
-                  <div class="details__stat">
-                    <dt>{tr("playtime")}</dt>
-                    <dd>{formatPlaytime(props.game.playtimeSeconds)}</dd>
-                  </div>
-                  <Show when={props.game.kind === "game"}>
-                    <div class="details__stat">
-                      <dt>{tr("status")}</dt>
-                      <dd>
-                        <CompletionPicker game={props.game} />
-                      </dd>
-                    </div>
-                  </Show>
-                </dl>
-
-                <div class="details__tools" ref={(el) => (toolsBox = el)}>
-                  <Show when={!compactTools()}>
-                    <button
-                      type="button"
-                      class="toggle-btn"
-                      classList={{ "toggle-btn--on": props.game.favorite }}
-                      aria-pressed={props.game.favorite}
-                      aria-label={tr("favorite")}
-                      data-tooltip={props.game.favorite ? tr("removeFavorite") : tr("addFavorite")}
-                      onClick={() =>
-                        void run(() =>
-                          updateGame(props.game.id, { favorite: !props.game.favorite }),
-                        )
-                      }
-                    >
-                      <Star class="icon icon--filled-when-on" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      class="toggle-btn"
-                      classList={{ "toggle-btn--on": props.game.hidden }}
-                      aria-pressed={props.game.hidden}
-                      aria-label={tr("hidden")}
-                      data-tooltip={props.game.hidden ? tr("showInLibrary") : tr("hideFromLibrary")}
-                      onClick={() =>
-                        void run(() => updateGame(props.game.id, { hidden: !props.game.hidden }))
-                      }
-                    >
-                      <Show
-                        when={props.game.hidden}
-                        fallback={<Eye class="icon" aria-hidden="true" />}
-                      >
-                        <EyeOff class="icon" aria-hidden="true" />
-                      </Show>
-                    </button>
-                    <button
-                      type="button"
-                      class="toggle-btn"
-                      aria-haspopup="dialog"
-                      aria-label={tr("edit")}
-                      data-tooltip={tr("editTitle")}
-                      onClick={() => setEditing("general")}
-                    >
-                      <Pencil class="icon" aria-hidden="true" />
-                    </button>
-                  </Show>
-                  <button
-                    ref={(el) => (moreButton = el)}
-                    type="button"
-                    class="toggle-btn"
-                    aria-label={tr("moreActions")}
-                    data-tooltip={tr("moreActions")}
-                    aria-haspopup="menu"
-                    aria-expanded={moreMenu() !== null}
-                    onClick={() => toggleAnchored(moreMenu, setMoreMenu, moreButton, "end")}
-                  >
-                    <Ellipsis class="icon" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <ActionRow
+              game={props.game}
+              players={players()}
+              playable={playable()}
+              running={running()}
+              hasPlayMenu={combined() || (profiles()?.profiles.length ?? 0) > 1}
+              onPlay={() => void run(() => launchGame(props.game.id))}
+              onInstall={() =>
+                void install(props.game.installed ? (playProfile()?.copyId ?? null) : null)
+              }
+              storeMenuOpen={storeMenu() !== null}
+              moreMenuOpen={moreMenu() !== null}
+              onToggleStoreMenu={(button) => toggleAnchored(storeMenu, setStoreMenu, button, "end")}
+              onToggleMoreMenu={(button) => toggleAnchored(moreMenu, setMoreMenu, button, "end")}
+              onStoreMenuButton={(button) => (storeMenuButton = button)}
+              onMoreButton={(button) => (moreButton = button)}
+              compactTools={compactTools()}
+              onCompactTools={setCompactTools}
+              onEdit={() => setEditing("general")}
+              run={run}
+            />
           </div>
         </div>
 
@@ -1109,185 +654,30 @@ export function DetailsPanel(props: DetailsPanelProps) {
 
         <div class="details__cards">
           <div class="details__col details__col--wide">
-            <Show when={description() !== "" || hasChips()}>
-              <Card title={tr("about")} order={1} class="details-card--about">
-                <Show when={description() !== ""}>
-                  <div class="description">
-                    <p
-                      class="description__text"
-                      classList={{
-                        "description__text--clamped":
-                          isLongText(description()) && !descriptionOpen(),
-                      }}
-                    >
-                      {description()}
-                    </p>
-                    <Show when={isLongText(description())}>
-                      <button
-                        type="button"
-                        class="link-btn"
-                        aria-expanded={descriptionOpen()}
-                        onClick={() => setDescriptionOpen((open) => !open)}
-                      >
-                        {descriptionOpen() ? tr("showLess") : tr("showMore")}
-                      </button>
-                    </Show>
-                  </div>
-                </Show>
-                <ChipGroup label={tr("genres")} field="genre" values={props.game.genres} />
-                <ChipGroup label={tr("features")} field="feature" values={props.game.features} />
-                <ChipGroup label={tr("tags")} field="tag" values={props.game.tags} plain />
-              </Card>
-            </Show>
+            <AboutCard game={props.game} />
             <TrailerCard gameId={props.game.id} order={2} poster={heroUrl()} />
             <NewsCard news={news()} />
-            <Card title={tr("details")} order={7}>
-              <dl class="facts">
-                <Show when={released()}>
-                  {(text) => (
-                    <>
-                      <dt>{tr("released")}</dt>
-                      <dd>{text()}</dd>
-                    </>
-                  )}
-                </Show>
-                <Fact
-                  label="developer"
-                  plural="developers"
-                  field="developer"
-                  values={props.game.developers}
-                />
-                <Fact
-                  label="publisher"
-                  plural="publishers"
-                  field="publisher"
-                  values={props.game.publishers}
-                />
-                <Fact label="series" field="series" values={props.game.series} />
-                <Fact
-                  label="platform"
-                  plural="platforms"
-                  field="platform"
-                  values={props.game.platforms}
-                />
-                <Fact
-                  label="gameMode"
-                  plural="gameModes"
-                  field="gameMode"
-                  values={props.game.gameModes}
-                />
-                <Fact
-                  label="perspective"
-                  plural="perspectives"
-                  field="perspective"
-                  values={props.game.perspectives}
-                />
-                <Fact label="region" plural="regions" field="region" values={props.game.regions} />
-                <Fact label="theme" plural="themes" field="theme" values={props.game.themes} />
-                <Fact
-                  label="ageRating"
-                  plural="ageRatings"
-                  field="ageRating"
-                  values={props.game.ageRatings}
-                />
-                <Show when={props.game.version}>
-                  {(version) => (
-                    <>
-                      <dt>{tr("version")}</dt>
-                      <dd>{version()}</dd>
-                    </>
-                  )}
-                </Show>
-                <Show when={props.game.installSize}>
-                  {(size) => (
-                    <>
-                      <dt>{tr("installSize")}</dt>
-                      <dd>{formatSize(size())}</dd>
-                    </>
-                  )}
-                </Show>
-                <dt>{tr("dateAdded")}</dt>
-                <dd>{formatDate(props.game.dateAdded)}</dd>
-                <dt>{tr("playCount")}</dt>
-                <dd>
-                  {props.game.playCount}{" "}
-                  <button type="button" class="link-btn" onClick={() => setEditingSessions(true)}>
-                    {trSessions("edit")}
-                  </button>
-                </dd>
-                <dt>{tr("gameId")}</dt>
-                <dd class="game-id">
-                  <code class="game-id__value" data-tooltip={props.game.id}>
-                    {props.game.id}
-                  </code>
-                  <button
-                    ref={(el) => (idButton = el)}
-                    type="button"
-                    class="icon-btn icon-btn--small"
-                    aria-label={tr("copyGameId")}
-                    data-tooltip={tr("copyGameId")}
-                    aria-haspopup="menu"
-                    aria-expanded={idMenu() !== null}
-                    onClick={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      setIdMenu(idMenu() ? null : { rect, align: "start" });
-                    }}
-                  >
-                    <Copy class="icon" aria-hidden="true" />
-                  </button>
-                </dd>
-              </dl>
-            </Card>
+            <FactsCard
+              game={props.game}
+              idMenuOpen={idMenu() !== null}
+              onToggleIdMenu={(anchor) => setIdMenu(idMenu() ? null : anchor)}
+              onIdButton={(button) => (idButton = button)}
+              onEditSessions={() => setEditingSessions(true)}
+            />
           </div>
           <div class="details__col details__col--side">
             <ScoresCard game={props.game} />
             <TimeToBeatCard game={props.game} />
             <AchievementsCard achievements={achievements()} />
             <ActivityCard activity={activity()} />
-            <Card title={tr("library")} order={8}>
-              <h4 class="details-card__subtitle">{tr("categories")}</h4>
-              <CategoryEditor game={props.game} />
-              <h4 class="details-card__subtitle">{combined() ? tr("stores") : tr("store")}</h4>
-              <ul class="copies" aria-label={tr("stores")}>
-                <For each={copies()}>
-                  {(copy, index) => (
-                    <li class="copies__row">
-                      <SourceIcon source={copy.source} />
-                      <span class="copies__name">{label(copy)}</span>
-                      <span class="copies__state">{copyState(copy, index())}</span>
-                      <Show when={combined()}>
-                        <button
-                          ref={(el) => copyButtons.set(copy.id, el)}
-                          type="button"
-                          class="icon-btn icon-btn--small"
-                          aria-label={tr("actionsOf", { name: label(copy) })}
-                          data-tooltip={tr("storeActions")}
-                          aria-haspopup="menu"
-                          aria-expanded={copyMenu()?.copy.id === copy.id}
-                          onClick={(event) => {
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            setCopyMenu(
-                              copyMenu()?.copy.id === copy.id
-                                ? null
-                                : { copy, anchor: { rect, align: "end" } },
-                            );
-                          }}
-                        >
-                          <Ellipsis class="icon" aria-hidden="true" />
-                        </button>
-                      </Show>
-                    </li>
-                  )}
-                </For>
-              </ul>
-              <Show when={props.game.installDir}>
-                {(dir) => (
-                  <p class="details__path" data-tooltip={dir()}>
-                    {dir()}
-                  </p>
-                )}
-              </Show>
-            </Card>
+            <LibraryCard
+              game={props.game}
+              openCopyId={copyMenu()?.copy.id ?? null}
+              onToggleCopyMenu={(copy, anchor) =>
+                setCopyMenu(copyMenu()?.copy.id === copy.id ? null : { copy, anchor })
+              }
+              onCopyButton={(copyId, button) => copyButtons.set(copyId, button)}
+            />
             <RecentActivityCard game={props.game} />
           </div>
         </div>
