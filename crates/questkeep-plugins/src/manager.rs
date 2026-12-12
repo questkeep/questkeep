@@ -16,9 +16,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::access::{LoginSetup, PluginServices, filesystem_mounts};
+use crate::compiled::{self, CompiledCache};
 use crate::error::{PluginError, Result};
 use crate::install::{self, RegistryState, StateEntry};
 use crate::manifest::{FolderPermission, PluginManifest, expand_path, folder_path};
+use crate::mounts::{Mount, MountPolicy, SkipReason, SkippedMount};
 use crate::registry;
 use crate::wasm::{CallLimits, Runtime, Sandbox, WasmProvider};
 
@@ -75,6 +77,9 @@ pub struct PluginInfo {
     pub permissions: PluginPermissions,
     /// The folders the plugin asks the user for (`permissions.folders`) and what each points to.
     pub folders: Vec<PluginFolder>,
+    /// Folder permissions that were not mounted when the stores loaded, because they lead into
+    /// Questkeep's own data (or are not a full path).
+    pub skipped_mounts: Vec<SkippedMount>,
 }
 
 /// One folder a plugin asks the user for, and what it points to now.
@@ -151,6 +156,8 @@ pub struct PluginPermissions {
     pub launcher: Vec<String>,
     /// The hosts the sign-in windows may visit (`permissions.login.domains`).
     pub login: Vec<String>,
+    /// Link schemes the stores may open (`permissions.launcher.uriSchemes`), e.g. `curseforge`.
+    pub uri_schemes: Vec<String>,
 }
 
 impl PluginPermissions {
@@ -172,6 +179,11 @@ impl PluginPermissions {
                 .login
                 .as_ref()
                 .map(|l| l.domains.clone())
+                .unwrap_or_default(),
+            uri_schemes: permissions
+                .launcher
+                .as_ref()
+                .map(|l| l.uri_schemes.clone())
                 .unwrap_or_default(),
         }
     }
@@ -200,6 +212,26 @@ pub struct PluginPreview {
     pub folders: Vec<PluginFolder>,
     /// The version that is installed now and would be replaced.
     pub installed_version: Option<String>,
+    /// Set when the installed copy came from another source (the plugin registry, and this is a
+    /// file or folder, or the other way round): what is replaced and what has to be approved
+    /// again.
+    pub replaces: Option<ReplacedPlugin>,
+}
+
+/// An installed plugin that an install from another source would replace (same id).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReplacedPlugin {
+    pub name: String,
+    pub version: String,
+    /// The installed copy came from the plugin registry (otherwise from a file or folder).
+    pub from_registry: bool,
+    /// Folders chosen for the installed copy that the new one could change files in. They are
+    /// kept only when the install names them again (approved again in the dialog).
+    pub write_folders: Vec<PluginFolder>,
+    /// What the new copy asks for beyond the installed one.
+    pub changes: registry::PluginChanges,
 }
 
 struct Plugin {
@@ -209,6 +241,8 @@ struct Plugin {
     providers: Vec<Arc<WasmProvider>>,
     loaded: bool,
     error: Option<String>,
+    /// Folder permissions the last load did not mount.
+    skipped_mounts: Vec<SkippedMount>,
     revision: u64,
     /// Dropping it stops the watch.
     watcher: Option<RecommendedWatcher>,
@@ -222,6 +256,7 @@ impl Plugin {
             providers: Vec::new(),
             loaded: false,
             error: None,
+            skipped_mounts: Vec::new(),
             revision: 0,
             watcher: None,
         }
@@ -268,6 +303,7 @@ impl Plugin {
                         .collect()
                 })
                 .unwrap_or_default(),
+            skipped_mounts: self.skipped_mounts.clone(),
         }
     }
 }
@@ -403,6 +439,13 @@ impl PluginManager {
     /// Reads and checks the plugin in `path` (a folder or a zip) the way an install would,
     /// without installing it: what the install dialog shows before the user agrees.
     pub fn preview(&self, path: &Path) -> Result<PluginPreview> {
+        self.preview_for(path, false)
+    }
+
+    /// [`preview`](Self::preview) of an install from the plugin registry (`from_registry`) or
+    /// from a file or folder: an installed copy from the other kind of source is reported in
+    /// `replaces`.
+    pub(crate) fn preview_for(&self, path: &Path, from_registry: bool) -> Result<PluginPreview> {
         let _change = self.inner.change();
         let source = std::path::absolute(path).map_err(|e| PluginError::io(path, e))?;
         // The checked copy is thrown away again when `staged` is dropped.
@@ -424,6 +467,7 @@ impl PluginManager {
             )
         };
         let home = home_dir();
+        let replaces = self.replaced(manifest, from_registry);
         Ok(PluginPreview {
             id: manifest.id.clone(),
             name: manifest.name.clone(),
@@ -452,7 +496,99 @@ impl PluginManager {
                 .map(|f| plugin_folder(f, chosen.get(&f.key), home.as_deref()))
                 .collect(),
             installed_version,
+            replaces,
         })
+    }
+
+    /// The installed copy of `manifest.id` when it came from the other kind of source than this
+    /// install (`from_registry`), with the write folders chosen for it and what the new copy asks
+    /// for beyond it. `None` for a new plugin or an update from the same kind of source.
+    fn replaced(&self, manifest: &PluginManifest, from_registry: bool) -> Option<ReplacedPlugin> {
+        let old = self.installed_shape(&manifest.id)?;
+        let plugins = self.inner.plugins();
+        let installed = plugins.iter().find(|p| p.entry.id == manifest.id)?;
+        if installed.entry.registry.is_some() == from_registry {
+            return None;
+        }
+        let home = home_dir();
+        let new = registry::PluginShape {
+            permissions: PluginPermissions::of(manifest),
+            stores: manifest.providers.len() as u32,
+            has_extension: manifest.extension.is_some(),
+        };
+        Some(ReplacedPlugin {
+            name: installed
+                .manifest
+                .as_ref()
+                .map_or_else(|| installed.entry.id.clone(), |m| m.name.clone()),
+            version: installed
+                .manifest
+                .as_ref()
+                .map(|m| m.version.clone())
+                .unwrap_or_default(),
+            from_registry: installed.entry.registry.is_some(),
+            write_folders: manifest
+                .permissions
+                .folders
+                .iter()
+                .filter(|f| f.write)
+                .filter_map(|f| {
+                    let chosen = installed.entry.folders.get(&f.key)?;
+                    Some(plugin_folder(f, Some(chosen), home.as_deref()))
+                })
+                .collect(),
+            changes: registry::PluginChanges::between(&old, &new),
+        })
+    }
+
+    /// For an install from another kind of source than the installed copy's (see
+    /// [`replaced`](Self::replaced)): the write folders chosen for the installed copy that this
+    /// install does not name again go back to the default, so a new copy never gets write access
+    /// to a folder nobody approved for it.
+    fn drop_unapproved_write_folders(
+        &self,
+        manifest: &PluginManifest,
+        from_registry: bool,
+        folders: &mut BTreeMap<String, Option<String>>,
+    ) {
+        let Some(replaced) = self.replaced(manifest, from_registry) else {
+            return;
+        };
+        for folder in replaced.write_folders {
+            if let std::collections::btree_map::Entry::Vacant(entry) = folders.entry(folder.key) {
+                tracing::info!(
+                    plugin = %manifest.id,
+                    key = %entry.key(),
+                    "a write folder of the replaced copy was not approved again"
+                );
+                entry.insert(None);
+            }
+        }
+    }
+
+    /// Copies the plugin's data before an installed copy is replaced (see
+    /// [`registry::backup_plugin_data`]); nothing to do for a new plugin. On a failure the
+    /// installed copy is loaded again and the error returned: nothing may be replaced then.
+    fn backup_before_replacing(&self, id: &str, old_version: Option<Option<String>>) -> Result<()> {
+        let Some(old_version) = old_version else {
+            return Ok(());
+        };
+        let old_version = old_version.unwrap_or_else(|| "unknown".into());
+        if let Err(err) = registry::backup_plugin_data(&self.inner.paths, id, &old_version) {
+            self.inner.load(id);
+            self.inner.changed();
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    /// Whether `id` is installed, and its version (`None` inside when its manifest is unreadable).
+    fn installed(&self, id: &str) -> Option<Option<String>> {
+        self.inner
+            .plugins()
+            .iter()
+            .find(|p| p.entry.id == id)
+            .map(|p| p.manifest.as_ref().map(|m| m.version.clone()))
     }
 
     /// Installs the plugin in `path` (a folder or a zip), enables and loads it. An installed
@@ -479,11 +615,15 @@ impl PluginManager {
         let staged = install::stage(&source, &self.inner.paths.plugins_dir(), None)?;
         let staged_in = started.elapsed();
         let id = staged.manifest().id.clone();
-        let folders = self.check_install_folders(staged.manifest(), folders)?;
-        let old_version = self.installed_version(&id);
+        let mut folders = self.check_install_folders(staged.manifest(), folders)?;
+        self.drop_unapproved_write_folders(staged.manifest(), false, &mut folders);
+        let installed = self.installed(&id);
+        let old_version = installed.clone().flatten();
         let new_version = staged.manifest().version.clone();
-        // The running copy lets go of its files before they are replaced.
+        // The running copy lets go of its files (and of its data folder) before they are
+        // replaced; its data is copied first, as for registry updates.
         self.inner.unload(&id);
+        self.backup_before_replacing(&id, installed)?;
         if let Err(err) = staged.commit() {
             self.inner.load(&id);
             self.inner.changed();
@@ -542,24 +682,13 @@ impl PluginManager {
         if found.id != id || found.version != version {
             return Err(registry::mismatch(id, version, &found.id, &found.version));
         }
-        let folders = self.check_install_folders(found, folders)?;
-        let old_version = self
-            .inner
-            .plugins()
-            .iter()
-            .find(|p| p.entry.id == id)
-            .map(|p| p.manifest.as_ref().map(|m| m.version.clone()));
+        let mut folders = self.check_install_folders(found, folders)?;
+        self.drop_unapproved_write_folders(found, true, &mut folders);
+        let old_version = self.installed(id);
         let previous = old_version.clone().flatten();
         // The running copy lets go of its files (and of its data folder) before anything moves.
         self.inner.unload(id);
-        if let Some(old_version) = old_version {
-            let old_version = old_version.unwrap_or_else(|| "unknown".into());
-            if let Err(err) = registry::backup_plugin_data(&self.inner.paths, id, &old_version) {
-                self.inner.load(id);
-                self.inner.changed();
-                return Err(err);
-            }
-        }
+        self.backup_before_replacing(id, old_version)?;
         if let Err(err) = staged.commit() {
             self.inner.load(id);
             self.inner.changed();
@@ -581,15 +710,6 @@ impl PluginManager {
         note_install(id, previous.as_deref(), version, "the plugin list");
         saved?;
         self.info(id)
-    }
-
-    /// The version of the installed copy of `id`, if any.
-    fn installed_version(&self, id: &str) -> Option<String> {
-        self.inner
-            .plugins()
-            .iter()
-            .find(|p| p.entry.id == id)
-            .and_then(|p| p.manifest.as_ref().map(|m| m.version.clone()))
     }
 
     /// Notes an install in the list: a new entry, or the existing one pointed at the new source.
@@ -798,10 +918,10 @@ impl PluginManager {
             )));
         }
         let own = |dir: PathBuf| std::fs::canonicalize(&dir).unwrap_or(dir);
-        let data = own(self.inner.paths.root().to_path_buf());
         // Inside Questkeep's data (the library database, settings, other plugins' data) or a
-        // folder that contains all of it: the plugin could read those.
-        if real.starts_with(&data) || data.starts_with(&real) {
+        // folder that contains all of it: the plugin could read those. The same check runs again
+        // when the folder is mounted.
+        if MountPolicy::new(&self.inner.paths).refusal(&real).is_some() {
             return Err(PluginError::Invalid(
                 "That folder is Questkeep's own data folder, or contains it. Choose another \
                  folder."
@@ -836,6 +956,10 @@ impl PluginManager {
         saved?;
         if let Err(err) = install::remove_dir(&self.inner.paths.plugin_compiled_dir().join(id)) {
             tracing::warn!(plugin = id, %err, "could not delete the compiled plugin");
+        }
+        let record = self.inner.paths.plugins_dir().join(compiled::RECORD_FILE);
+        if let Err(err) = compiled::forget(&record, id) {
+            tracing::warn!(plugin = id, %err, "could not update the compiled plugin record");
         }
         if let Err(err) = registry::remove_cache(&self.inner.paths, id) {
             tracing::warn!(plugin = id, %err, "could not delete the cached plugin download");
@@ -1059,14 +1183,31 @@ impl Inner {
                 )))
             }
         });
+        let mut skipped = Vec::new();
         let (manifest, outcome) = match manifest {
             Ok(manifest) if enabled && !self.suspended.load(Ordering::SeqCst) => {
-                let outcome = self.load_providers(&manifest, &dir, &chosen);
+                let outcome = self.load_providers(&manifest, &dir, &chosen, &mut skipped);
                 (Some(manifest), outcome)
             }
             Ok(manifest) => (Some(manifest), Ok(Vec::new())),
             Err(err) => (None, Err(err)),
         };
+        for skip in &skipped {
+            tracing::warn!(
+                target: "activity",
+                source = %format_args!("plugin:{id}"),
+                kind = "pluginFolderSkipped",
+                mount = skip.mount.as_str(),
+                path = skip.path.as_str(),
+                "the folder {} was not given to the plugin: {}",
+                skip.path,
+                match skip.reason {
+                    SkipReason::InsideData => "it is in Questkeep's own data folder",
+                    SkipReason::ContainsData => "it contains Questkeep's own data folder",
+                    SkipReason::NotAbsolute => "it is not a full path",
+                }
+            );
+        }
         // A failed load is worth a line in the activity log; routine loads at every start are
         // not (installs, updates and switching on note themselves).
         if let Err(err) = &outcome {
@@ -1082,6 +1223,7 @@ impl Inner {
             return;
         };
         plugin.manifest = manifest;
+        plugin.skipped_mounts = skipped;
         plugin.revision += 1;
         match outcome {
             Ok(providers) => {
@@ -1100,68 +1242,40 @@ impl Inner {
         }
     }
 
-    /// Starts every store of the plugin, or none.
+    /// Starts every store of the plugin, or none. Folder permissions that may not be mounted
+    /// (see [`MountPolicy`]) are left out and noted in `skipped`.
     fn load_providers(
         &self,
         manifest: &PluginManifest,
         dir: &Path,
         chosen: &BTreeMap<String, String>,
+        skipped: &mut Vec<SkippedMount>,
     ) -> Result<Vec<Arc<WasmProvider>>> {
         if manifest.providers.is_empty() {
             return Ok(Vec::new());
         }
         let runtime = self.runtime()?;
         let home = home_dir();
+        let policy = MountPolicy::new(&self.paths);
+        let mounts = plugin_mounts(manifest, chosen, &policy, home.as_deref(), skipped);
+        let protected = protected_folders(&self.paths, dir, &mounts);
         let sandbox = Sandbox {
             plugin_id: manifest.id.clone(),
             plugin_dir: dir.to_path_buf(),
             data_dir: self.paths.plugin_data_dir().join(&manifest.id),
-            // The chosen folders are checked when they are chosen and again when mounted; a
-            // missing one is simply not mounted.
-            mounts: manifest
-                .permissions
-                .read
-                .iter()
-                .filter_map(|read| {
-                    let path = expand_path(&read.path, |v| std::env::var(v).ok(), home.as_deref())?;
-                    Some((path, read.mount.clone()))
-                })
-                .chain(manifest.permissions.folders.iter().filter_map(|folder| {
-                    let path = folder_path(
-                        folder,
-                        chosen.get(&folder.key).map(String::as_str),
-                        |v| std::env::var(v).ok(),
-                        home.as_deref(),
-                    )?;
-                    Some((path, folder.mount.clone()))
-                }))
-                // The whole file system, read-only, below /host.
-                .chain(
-                    manifest
-                        .permissions
-                        .filesystem
-                        .is_some()
-                        .then(filesystem_mounts)
-                        .into_iter()
-                        .flatten(),
-                )
-                .collect(),
-            writable: manifest
-                .permissions
-                .folders
-                .iter()
-                .filter(|f| f.write)
-                .map(|f| f.mount.clone())
-                .collect(),
+            mounts,
+            policy: Some(policy),
             hosts: manifest.host_rules(),
+            uri_schemes: manifest
+                .permissions
+                .launcher
+                .as_ref()
+                .map(|l| l.uri_schemes.clone())
+                .unwrap_or_default(),
             filesystem: manifest.permissions.filesystem.is_some(),
             registry: manifest.permissions.registry.is_some(),
             home: home.clone(),
-            protected: vec![
-                self.paths.plugins_dir(),
-                self.paths.plugin_data_dir(),
-                dir.to_path_buf(),
-            ],
+            protected,
             launcher_names: manifest
                 .permissions
                 .launcher
@@ -1172,12 +1286,17 @@ impl Inner {
             services: self.services.get().cloned().unwrap_or_default(),
             store_id: Default::default(),
         };
+        let compiled = CompiledCache {
+            dir: self.paths.plugin_compiled_dir().join(&sandbox.plugin_id),
+            record: self.paths.plugins_dir().join(compiled::RECORD_FILE),
+            plugin_id: sandbox.plugin_id.clone(),
+        };
         let mut providers: Vec<Arc<WasmProvider>> = Vec::new();
         for entry in &manifest.providers {
             let provider = WasmProvider::load(
                 runtime.clone(),
                 &dir.join(&entry.wasm),
-                &self.paths.plugin_compiled_dir().join(&sandbox.plugin_id),
+                &compiled,
                 sandbox.clone(),
             )?;
             let id = provider.id();
@@ -1197,6 +1316,69 @@ impl Inner {
         }
         Ok(providers)
     }
+}
+
+/// The folders the plugin's stores see: `permissions.read`, the chosen (or default)
+/// `permissions.folders` and, with `permissions.filesystem`, every drive read-only. Each folder
+/// mount goes through `policy`; what it refuses is left out and added to `skipped`. A path that
+/// cannot be expanded (a variable is not set) or a folder without a choice or default is simply
+/// not mounted.
+fn plugin_mounts(
+    manifest: &PluginManifest,
+    chosen: &BTreeMap<String, String>,
+    policy: &MountPolicy,
+    home: Option<&Path>,
+    skipped: &mut Vec<SkippedMount>,
+) -> Vec<Mount> {
+    let var = |v: &str| std::env::var(v).ok();
+    let reads = manifest.permissions.read.iter().filter_map(|read| {
+        let path = expand_path(&read.path, var, home)?;
+        Some((path, read.mount.as_str(), false))
+    });
+    let folders = manifest.permissions.folders.iter().filter_map(|folder| {
+        let path = folder_path(
+            folder,
+            chosen.get(&folder.key).map(String::as_str),
+            var,
+            home,
+        )?;
+        Some((path, folder.mount.as_str(), folder.write))
+    });
+    let mut mounts: Vec<Mount> = reads
+        .chain(folders)
+        .filter_map(
+            |(path, guest, writable)| match policy.check(path, guest, writable) {
+                Ok(mount) => Some(mount),
+                Err(skip) => {
+                    skipped.push(skip);
+                    None
+                }
+            },
+        )
+        .collect();
+    if manifest.permissions.filesystem.is_some() {
+        // The whole file system, read-only, below /host (the declared exception).
+        mounts.extend(MountPolicy::whole_file_system(filesystem_mounts()));
+    }
+    mounts
+}
+
+/// What a store's play actions, install folders and tracked paths may never lead into: the
+/// installed plugins, every plugin's data and the plugin's writable folders. Plugins write there,
+/// so Questkeep would start a program the plugin dropped.
+fn protected_folders(paths: &DataPaths, dir: &Path, mounts: &[Mount]) -> Vec<PathBuf> {
+    let mut protected = vec![
+        paths.plugins_dir(),
+        paths.plugin_data_dir(),
+        dir.to_path_buf(),
+    ];
+    protected.extend(
+        mounts
+            .iter()
+            .filter(|m| m.writable())
+            .map(|m| m.host().to_path_buf()),
+    );
+    protected
 }
 
 /// A declared folder with what the user chose for it.
@@ -2172,6 +2354,211 @@ mod tests {
             .unwrap();
         assert!(info.folders[0].path.is_some() && info.folders[0].exists);
         assert!(info.registry.is_some());
+    }
+
+    /// A plugin `w` asking for a writable folder `games`, from a zip (`registry`) or a folder.
+    fn write_folder_manifest(version: &str) -> String {
+        serde_json::json!({
+            "id": "writer", "name": "Writer", "version": version, "apiVersion": 1,
+            "permissions": { "folders": [
+                { "key": "games", "label": "Games", "as": "/games", "write": true },
+                { "key": "logs", "label": "Logs", "as": "/logs" }
+            ] }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_local_copy_replacing_a_registry_plugin_must_approve_its_write_folders_again() {
+        let fx = Fixture::new();
+        let manager = fx.manager();
+        let chosen = fx.root.join("chosen");
+        let logs = fx.root.join("logs");
+        std::fs::create_dir_all(&chosen).unwrap();
+        std::fs::create_dir_all(&logs).unwrap();
+        let zip = fx.root.join("zips/writer-1.0.0.zip");
+        std::fs::create_dir_all(zip.parent().unwrap()).unwrap();
+        crate::install::testing::write_zip(
+            &zip,
+            &[("plugin.json", write_folder_manifest("1.0.0").as_bytes())],
+        );
+        let both = BTreeMap::from([
+            ("games".to_string(), chosen.display().to_string()),
+            ("logs".to_string(), logs.display().to_string()),
+        ]);
+        manager
+            .install_registry_with_folders("writer", "1.0.0", &zip, false, &both)
+            .unwrap();
+        let data = fx.paths.plugin_data_dir().join("writer");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("state.txt"), "kept").unwrap();
+
+        // A registry update is no change of source.
+        assert_eq!(
+            manager.preview_for(&zip, true).unwrap().replaces,
+            None,
+            "same source"
+        );
+
+        // The same id from a folder: the dialog learns what it replaces.
+        let source = fx.root.join("src/writer");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("plugin.json"), write_folder_manifest("2.0.0")).unwrap();
+        let preview = manager.preview(&source).unwrap();
+        let replaces = preview.replaces.unwrap();
+        assert_eq!(replaces.name, "Writer");
+        assert_eq!(replaces.version, "1.0.0");
+        assert!(replaces.from_registry);
+        // Only the folder it could write to needs approving again.
+        assert_eq!(replaces.write_folders.len(), 1);
+        assert_eq!(replaces.write_folders[0].key, "games");
+        assert!(replaces.write_folders[0].path.is_some());
+        assert!(!replaces.changes.needs_review);
+
+        // Installed without approving it again: the write folder goes back to its default (none),
+        // the read-only one stays, the data stays and was backed up first.
+        let info = manager.install(&source).unwrap();
+        assert_eq!(info.version, "2.0.0");
+        assert_eq!(info.registry, None);
+        assert_eq!(info.folders[0].path, None);
+        assert!(info.folders[1].path.is_some());
+        assert_eq!(
+            std::fs::read_to_string(data.join("state.txt")).unwrap(),
+            "kept"
+        );
+        let backup = fx
+            .paths
+            .plugin_data_backup_dir()
+            .join("writer/1.0.0/state.txt");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "kept");
+
+        // Back to the registry, the other way round: approved again, the choice is kept.
+        let local_with = BTreeMap::from([("games".to_string(), chosen.display().to_string())]);
+        manager.install_with_folders(&source, &local_with).unwrap();
+        let replaces = manager.preview_for(&zip, true).unwrap().replaces.unwrap();
+        assert!(!replaces.from_registry);
+        assert_eq!(replaces.version, "2.0.0");
+        let info = manager
+            .install_registry_with_folders("writer", "1.0.0", &zip, false, &local_with)
+            .unwrap();
+        assert!(info.folders[0].path.is_some());
+        assert!(info.registry.is_some());
+    }
+
+    #[test]
+    fn folder_installs_back_up_the_data_they_replace() {
+        let fx = Fixture::new();
+        let manager = fx.manager();
+        let source = fx.root.join("src");
+        write_plugin(&source, "pack", "1.0.0");
+        manager.install(&source).unwrap();
+        let data = fx.paths.plugin_data_dir().join("pack");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("a.txt"), "one").unwrap();
+        write_plugin(&source, "pack", "2.0.0");
+        manager.install(&source).unwrap();
+        let backup = fx.paths.plugin_data_backup_dir().join("pack/1.0.0/a.txt");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), "one");
+    }
+
+    /// A plugin with a store (not loadable here) and the given folder permissions.
+    fn mount_manifest(read: &[&Path], default: Option<&Path>, write: bool) -> PluginManifest {
+        let manifest = serde_json::json!({
+            "id": "mounter", "name": "M", "version": "1", "apiVersion": 1,
+            "providers": [{ "wasm": "provider.wasm" }],
+            "permissions": {
+                "read": read.iter().enumerate().map(|(i, path)| serde_json::json!({
+                    "path": path.display().to_string(), "as": format!("/r{i}")
+                })).collect::<Vec<_>>(),
+                "folders": [{
+                    "key": "k", "label": "K", "as": "/k", "write": write,
+                    "default": default.map(|d| d.display().to_string())
+                }]
+            }
+        });
+        let mut json = manifest;
+        if default.is_none() {
+            json["permissions"]["folders"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("default");
+        }
+        PluginManifest::parse(&json.to_string()).unwrap()
+    }
+
+    #[test]
+    fn read_mounts_chosen_folders_and_defaults_all_pass_the_mount_check() {
+        let fx = Fixture::new();
+        let games = fx.root.join("games");
+        std::fs::create_dir_all(&games).unwrap();
+        std::fs::create_dir_all(fx.paths.plugin_compiled_dir()).unwrap();
+        let policy = MountPolicy::new(&fx.paths);
+        let mounts = |manifest: &PluginManifest, chosen: &[(&str, &Path)]| {
+            let chosen: BTreeMap<String, String> = chosen
+                .iter()
+                .map(|(k, p)| (k.to_string(), p.display().to_string()))
+                .collect();
+            let mut skipped = Vec::new();
+            let mounts = plugin_mounts(manifest, &chosen, &policy, None, &mut skipped);
+            (mounts, skipped)
+        };
+
+        // A read mount of the data folder, a default inside plugin-compiled.
+        let manifest = mount_manifest(
+            &[fx.paths.root(), &games],
+            Some(&fx.paths.plugin_compiled_dir().join("mounter")),
+            true,
+        );
+        let (kept, skipped) = mounts(&manifest, &[]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].guest(), "/r1");
+        assert_eq!(skipped.len(), 2);
+        assert_eq!(skipped[0].mount, "/r0");
+        assert_eq!(skipped[0].reason, SkipReason::InsideData);
+        assert_eq!(skipped[1].mount, "/k");
+
+        // A chosen folder that contains the data folder (stored by an older version).
+        let (kept, skipped) = mounts(&manifest, &[("k", &fx.root)]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(skipped[1].reason, SkipReason::ContainsData);
+
+        // Fine folders are mounted, the writable one writable.
+        let (kept, skipped) = mounts(&manifest, &[("k", &games)]);
+        assert_eq!(skipped.len(), 1);
+        let writable: Vec<_> = kept.iter().filter(|m| m.writable()).collect();
+        assert_eq!(writable.len(), 1);
+        assert_eq!(writable[0].guest(), "/k");
+        // A writable folder is protected: nothing in it is ever launched (M14), a read-only one
+        // is not.
+        let dir = fx.paths.plugins_dir().join("mounter");
+        let protected = protected_folders(&fx.paths, &dir, &kept);
+        assert!(crate::access::is_protected(
+            &games.join("evil.exe"),
+            &protected
+        ));
+        let read_only = mounts(&mount_manifest(&[&games], None, false), &[]).0;
+        let protected = protected_folders(&fx.paths, &dir, &read_only);
+        assert!(!crate::access::is_protected(
+            &games.join("game.exe"),
+            &protected
+        ));
+        assert!(crate::access::is_protected(
+            &fx.paths.plugin_data_dir().join("mounter/x.exe"),
+            &protected
+        ));
+
+        // The skipped ones are shown in the plugin's details.
+        let source = fx.root.join("src/mounter");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(
+            source.join("plugin.json"),
+            serde_json::to_string(&manifest).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(source.join("provider.wasm"), "not wasm").unwrap();
+        let info = fx.manager().install(&source).unwrap();
+        assert_eq!(info.skipped_mounts.len(), 2);
+        assert_eq!(info.skipped_mounts[0].reason, SkipReason::InsideData);
     }
 
     #[test]

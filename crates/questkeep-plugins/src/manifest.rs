@@ -89,14 +89,18 @@ pub enum ReadAccess {
     Read,
 }
 
-/// `permissions.launcher`: names of the launcher's processes.
+/// `permissions.launcher`: names of the launcher's processes and the link schemes it opens.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherPermission {
     /// Executable file names (`steam.exe`), matched case-insensitively. Questkeep closes only
     /// processes with these names.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub process_names: Vec<String>,
+    /// URI schemes the store's play, install and launcher actions may open (`curseforge`,
+    /// lowercase, without `:`). Questkeep opens no other scheme for the store except `https`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uri_schemes: Vec<String>,
 }
 
 /// `permissions.login`: how a store signs the user in. The host runs the windows; the plugin
@@ -289,11 +293,21 @@ impl PluginManifest {
             take_mount(&mut mounts, &folder.mount)?;
         }
         for host in &self.permissions.http {
-            if HostRule::parse(host).is_none() {
-                return Err(invalid(format!(
-                    "The web permission \"{host}\" is not valid: use a host name such as \
-                     api.example.com or *.example.com."
-                )));
+            match HostRule::parse_any(host) {
+                Some(rule) if rule.plain_http && !rule.is_local() => {
+                    return Err(invalid(format!(
+                        "The web permission \"{host}\" is not allowed: plain http:// is only \
+                         for this PC and the local network (localhost, 127.0.0.1, ::1 or a \
+                         private address such as 192.168.1.20). Use https for other hosts."
+                    )));
+                }
+                Some(_) => {}
+                None => {
+                    return Err(invalid(format!(
+                        "The web permission \"{host}\" is not valid: use a host name such as \
+                         api.example.com or *.example.com."
+                    )));
+                }
             }
         }
         if let Some(launcher) = &self.permissions.launcher {
@@ -302,6 +316,21 @@ impl PluginManifest {
                     return Err(invalid(format!(
                         "The launcher process name \"{name}\" is not valid: use a file name \
                          such as steam.exe."
+                    )));
+                }
+            }
+            for scheme in &launcher.uri_schemes {
+                if !is_valid_uri_scheme(scheme) {
+                    return Err(invalid(format!(
+                        "The link scheme \"{scheme}\" is not valid: use the lowercase name of \
+                         the launcher's own scheme, such as curseforge (without \"://\")."
+                    )));
+                }
+                if is_refused_uri_scheme(scheme) {
+                    return Err(invalid(format!(
+                        "The link scheme \"{scheme}\" is not allowed: it can open files, run \
+                         scripts or search the PC. Plugins may only declare their launcher's own \
+                         scheme."
                     )));
                 }
             }
@@ -333,6 +362,61 @@ pub fn is_valid_process_name(name: &str) -> bool {
         && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         && !name.chars().any(char::is_control)
         && name == name.trim()
+}
+
+/// A URI scheme as RFC 3986 allows it, written lowercase: `[a-z][a-z0-9+.-]*`, at most 64.
+pub fn is_valid_uri_scheme(scheme: &str) -> bool {
+    let bytes = scheme.as_bytes();
+    (1..=64).contains(&bytes.len())
+        && bytes[0].is_ascii_lowercase()
+        && bytes.iter().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'.' | b'-')
+        })
+}
+
+/// Schemes that open files, run scripts, search the PC or change system settings, or that are
+/// plain web addresses (always allowed, so there is nothing to declare): never a plugin's.
+pub fn is_refused_uri_scheme(scheme: &str) -> bool {
+    const REFUSED: &[&str] = &[
+        "file",
+        "javascript",
+        "vbscript",
+        "data",
+        "blob",
+        "about",
+        "search",
+        "search-ms",
+        "shell",
+        "ms-settings",
+        "ms-msdt",
+        "ms-officecmd",
+        "ms-appinstaller",
+        "ms-cxh",
+        "ms-cxh-full",
+        "ms-word",
+        "ms-excel",
+        "ms-powerpoint",
+        "mk",
+        "its",
+        "res",
+        "hcp",
+        "help",
+        "jar",
+        "smb",
+        "nfs",
+        "ftp",
+        "sftp",
+        "telnet",
+        "ssh",
+        "ldap",
+        "http",
+        "https",
+        "mailto",
+        "tel",
+        "callto",
+    ];
+    // Windows' own handlers (`ms-…`) can install or run things; none is a launcher's.
+    REFUSED.contains(&scheme) || scheme.starts_with("ms-")
 }
 
 /// A host name for `login.domains`: like a web permission without `*.`, scheme or port.
@@ -603,24 +687,50 @@ fn check_mount(mount: &str) -> Result<()> {
 /// One entry of `permissions.http`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostRule {
-    /// Lowercase host name, without the `*.` of a subdomain rule.
+    /// Lowercase host name, without the `*.` of a subdomain rule; an IPv6 address without
+    /// brackets.
     host: String,
     /// `*.host`: any subdomain (not the host itself).
     subdomains: bool,
-    /// Declared as `http://host`: plain http is allowed too.
+    /// Declared as `http://host`: plain http is allowed too. Only for this PC and the local
+    /// network (see [`HostRule::is_local`]).
     plain_http: bool,
+    /// `http://host:port`: only this port (plain http rules only).
+    port: Option<u16>,
 }
 
 impl HostRule {
+    /// A valid entry: `api.example.com`, `*.example.com`, or `http://` with an optional port for
+    /// a host on this PC or the local network (`http://localhost:8080`, `http://192.168.1.20`,
+    /// `http://[::1]`). Plain http to an internet host is refused: without TLS a renamed or
+    /// rebound host name could lead the requests anywhere.
     pub fn parse(entry: &str) -> Option<Self> {
+        Self::parse_any(entry).filter(|rule| !rule.plain_http || rule.is_local())
+    }
+
+    /// [`parse`](Self::parse) without the rule for plain http.
+    fn parse_any(entry: &str) -> Option<Self> {
         let entry = entry.trim().to_ascii_lowercase();
         let (plain_http, rest) = match entry.strip_prefix("http://") {
             Some(rest) => (true, rest),
             None => (false, entry.strip_prefix("https://").unwrap_or(&entry)),
         };
-        let (subdomains, host) = match rest.strip_prefix("*.") {
+        let (host, port) = if plain_http {
+            split_port(rest)?
+        } else {
+            (rest, None)
+        };
+        if let Ok(ip) = host.parse::<std::net::Ipv6Addr>() {
+            return plain_http.then(|| Self {
+                host: ip.to_string(),
+                subdomains: false,
+                plain_http,
+                port,
+            });
+        }
+        let (subdomains, host) = match host.strip_prefix("*.") {
             Some(host) => (true, host),
-            None => (false, rest),
+            None => (false, host),
         };
         let valid = !host.is_empty()
             && host.len() <= 253
@@ -636,27 +746,88 @@ impl HostRule {
             host: host.to_string(),
             subdomains,
             plain_http,
+            port,
         })
+    }
+
+    /// The rule names this PC or the local network: `localhost`, a loopback address or a
+    /// private one (`10.x`, `172.16-31.x`, `192.168.x`, `fc00::/7`). Link-local addresses
+    /// (`169.254.x`, cloud metadata services) are not local in this sense.
+    pub fn is_local(&self) -> bool {
+        if self.subdomains {
+            return false;
+        }
+        if self.host == "localhost" {
+            return true;
+        }
+        match self.host.parse::<std::net::IpAddr>() {
+            Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
+            Ok(std::net::IpAddr::V6(ip)) => {
+                ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Declared with `http://`.
+    pub fn is_plain_http(&self) -> bool {
+        self.plain_http
     }
 
     fn matches_host(&self, host: &str) -> bool {
         if self.subdomains {
             host.strip_suffix(&self.host)
                 .is_some_and(|prefix| prefix.len() > 1 && prefix.ends_with('.'))
+        } else if let (Ok(rule), Ok(asked)) = (
+            self.host.parse::<std::net::IpAddr>(),
+            host.parse::<std::net::IpAddr>(),
+        ) {
+            rule == asked
         } else {
             host == self.host
         }
     }
 }
 
-/// Whether a request with this scheme to this host is covered by the rules.
-pub fn host_allowed(rules: &[HostRule], scheme: &str, host: &str) -> bool {
+/// `host[:port]` or `[v6][:port]` of a plain http rule.
+fn split_port(rest: &str) -> Option<(&str, Option<u16>)> {
+    let port = |text: &str| -> Option<u16> {
+        (!text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| text.parse().ok())
+            .flatten()
+            .filter(|port| *port != 0)
+    };
+    if let Some(bracketed) = rest.strip_prefix('[') {
+        let (ip, after) = bracketed.split_once(']')?;
+        return match after.strip_prefix(':') {
+            Some(digits) => Some((ip, Some(port(digits)?))),
+            None if after.is_empty() => Some((ip, None)),
+            None => None,
+        };
+    }
+    match rest.rsplit_once(':') {
+        // A bare IPv6 address (`::1`) has colons of its own.
+        Some(_) if rest.parse::<std::net::Ipv6Addr>().is_ok() => Some((rest, None)),
+        Some((host, digits)) => Some((host, Some(port(digits)?))),
+        None => Some((rest, None)),
+    }
+}
+
+/// Whether a request with this scheme to this host and port is covered by the rules. `port` is
+/// the one in the address, if any (the scheme's default otherwise).
+pub fn host_allowed(rules: &[HostRule], scheme: &str, host: &str, port: Option<u16>) -> bool {
     let host = host.to_ascii_lowercase();
     let host = host.trim_end_matches('.');
+    let host = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    let https = scheme.eq_ignore_ascii_case("https");
+    let effective = port.unwrap_or(if https { 443 } else { 80 });
     rules.iter().any(|rule| {
         rule.matches_host(host)
-            && (scheme.eq_ignore_ascii_case("https")
-                || (rule.plain_http && scheme.eq_ignore_ascii_case("http")))
+            && (https || (rule.plain_http && scheme.eq_ignore_ascii_case("http")))
+            && rule.port.is_none_or(|p| p == effective)
     })
 }
 
@@ -1070,23 +1241,28 @@ mod tests {
     #[test]
     fn web_permissions_match_hosts() {
         let rules = manifest(|_| {}).unwrap().host_rules();
-        assert!(host_allowed(&rules, "https", "api.example.com"));
-        assert!(host_allowed(&rules, "HTTPS", "API.Example.com."));
-        assert!(!host_allowed(&rules, "http", "api.example.com"));
-        assert!(!host_allowed(&rules, "https", "example.com"));
-        assert!(!host_allowed(&rules, "https", "evil-api.example.com"));
-        assert!(!host_allowed(&rules, "https", "api.example.com.evil.net"));
+        assert!(host_allowed(&rules, "https", "api.example.com", None));
+        assert!(host_allowed(&rules, "HTTPS", "API.Example.com.", None));
+        assert!(!host_allowed(&rules, "http", "api.example.com", None));
+        assert!(!host_allowed(&rules, "https", "example.com", None));
+        assert!(!host_allowed(&rules, "https", "evil-api.example.com", None));
+        assert!(!host_allowed(
+            &rules,
+            "https",
+            "api.example.com.evil.net",
+            None
+        ));
         // *.example.org: subdomains only.
-        assert!(host_allowed(&rules, "https", "cdn.example.org"));
-        assert!(host_allowed(&rules, "https", "a.b.example.org"));
-        assert!(!host_allowed(&rules, "https", "example.org"));
-        assert!(!host_allowed(&rules, "https", "badexample.org"));
-        assert!(!host_allowed(&rules, "http", "cdn.example.org"));
+        assert!(host_allowed(&rules, "https", "cdn.example.org", None));
+        assert!(host_allowed(&rules, "https", "a.b.example.org", None));
+        assert!(!host_allowed(&rules, "https", "example.org", None));
+        assert!(!host_allowed(&rules, "https", "badexample.org", None));
+        assert!(!host_allowed(&rules, "http", "cdn.example.org", None));
         // http://localhost: both schemes.
-        assert!(host_allowed(&rules, "http", "localhost"));
-        assert!(host_allowed(&rules, "https", "localhost"));
-        assert!(!host_allowed(&rules, "ftp", "localhost"));
-        assert!(!host_allowed(&[], "https", "api.example.com"));
+        assert!(host_allowed(&rules, "http", "localhost", None));
+        assert!(host_allowed(&rules, "https", "localhost", None));
+        assert!(!host_allowed(&rules, "ftp", "localhost", None));
+        assert!(!host_allowed(&[], "https", "api.example.com", None));
     }
 
     #[test]
@@ -1103,6 +1279,119 @@ mod tests {
         ] {
             let result = manifest(|j| j["permissions"]["http"] = serde_json::json!([host]));
             assert!(result.is_err(), "{host}");
+        }
+    }
+
+    #[test]
+    fn plain_http_is_only_for_this_pc_and_the_local_network() {
+        for host in [
+            "http://localhost",
+            "http://localhost:8080",
+            "http://127.0.0.1",
+            "http://127.0.0.1:8080",
+            "http://127.1.2.3",
+            "http://10.0.0.5",
+            "http://172.16.0.1",
+            "http://172.31.255.255:9000",
+            "http://192.168.1.20",
+            "http://[::1]",
+            "http://[::1]:8080",
+            "http://::1",
+            "http://[fd12:3456::1]",
+        ] {
+            let rule = HostRule::parse(host).unwrap_or_else(|| panic!("{host}"));
+            assert!(rule.is_local() && rule.is_plain_http(), "{host}");
+            assert!(
+                manifest(|j| j["permissions"]["http"] = serde_json::json!([host])).is_ok(),
+                "{host}"
+            );
+        }
+        for host in [
+            "http://example.com",
+            "http://api.example.com:8080",
+            "http://*.example.com",
+            "http://*.localhost",
+            "http://nas.local",
+            "http://8.8.8.8",
+            "http://172.32.0.1",
+            "http://169.254.169.254",
+            "http://[fe80::1]",
+            "http://[2001:db8::1]",
+        ] {
+            let text = message(manifest(|j| {
+                j["permissions"]["http"] = serde_json::json!([host])
+            }));
+            assert!(text.contains("only for this PC"), "{host}: {text}");
+        }
+        for broken in [
+            "http://localhost:0",
+            "http://localhost:x",
+            "http://localhost:99999",
+            "http://[::1",
+            "http://[::1]x",
+            "https://[::1]",
+            "https://localhost:8080",
+        ] {
+            let result = manifest(|j| j["permissions"]["http"] = serde_json::json!([broken]));
+            assert!(result.is_err(), "{broken}");
+        }
+        // https rules are unchanged.
+        let https = HostRule::parse("api.example.com").unwrap();
+        assert!(!https.is_plain_http() && !https.is_local());
+    }
+
+    #[test]
+    fn launcher_link_schemes_are_declared_lowercase_and_never_dangerous() {
+        let parsed = manifest(|j| {
+            j["permissions"]["launcher"] = serde_json::json!({ "uriSchemes": ["curseforge"] });
+        })
+        .unwrap();
+        let launcher = parsed.permissions.launcher.as_ref().unwrap();
+        assert_eq!(launcher.uri_schemes, ["curseforge"]);
+        // Schemes alone are a valid launcher permission, and they round-trip.
+        assert!(launcher.process_names.is_empty());
+        let again = PluginManifest::parse(&serde_json::to_string(&parsed).unwrap()).unwrap();
+        assert_eq!(again, parsed);
+        let json = serde_json::to_string(&parsed).unwrap();
+        assert!(json.contains("uriSchemes") && !json.contains("processNames"));
+        for good in ["modrinth", "recomplauncher", "x-store", "a+b.c-d", "steam2"] {
+            assert!(is_valid_uri_scheme(good), "{good}");
+        }
+        for bad in [
+            "",
+            "Curseforge",
+            "curseforge://",
+            "curseforge:",
+            "1store",
+            "-store",
+            "a b",
+            "a_b",
+            "ä",
+            &"a".repeat(65),
+        ] {
+            let text = message(manifest(|j| {
+                j["permissions"]["launcher"] = serde_json::json!({ "uriSchemes": [bad] });
+            }));
+            assert!(text.contains("is not valid"), "{bad}: {text}");
+        }
+        for refused in [
+            "file",
+            "javascript",
+            "vbscript",
+            "search-ms",
+            "search",
+            "data",
+            "ms-settings",
+            "ms-msdt",
+            "ms-anything",
+            "shell",
+            "http",
+            "https",
+        ] {
+            let text = message(manifest(|j| {
+                j["permissions"]["launcher"] = serde_json::json!({ "uriSchemes": [refused] });
+            }));
+            assert!(text.contains("is not allowed"), "{refused}: {text}");
         }
     }
 

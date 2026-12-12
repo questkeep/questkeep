@@ -33,4 +33,8 @@ launcher: Array<string>,
 /**
  * The hosts the sign-in windows may visit (`permissions.login.domains`).
  */
-login: Array<string>, };
+login: Array<string>, 
+/**
+ * Link schemes the stores may open (`permissions.launcher.uriSchemes`), e.g. `curseforge`.
+ */
+uriSchemes: Array<string>, };

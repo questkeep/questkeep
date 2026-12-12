@@ -19,7 +19,7 @@ use questkeep_core::providers::ProviderRegistry;
 use questkeep_plugins::wasm::GENERIC_ICON;
 use questkeep_plugins::{CallLimits, PluginManager};
 use questkeep_store_api::model::{ActionKind, AddGameSection, AddGameTarget, ImportedGame};
-use questkeep_store_api::{ImageCandidate, LibraryProvider, ProviderError};
+use questkeep_store_api::{LibraryProvider, ProviderError};
 use serde_json::{Value, json};
 
 const TARGET: &str = "wasm32-wasip2";
@@ -258,12 +258,9 @@ fn example_store_loads_scans_reloads_and_unloads() {
     assert_eq!(metadata.release_date.as_deref(), Some("2024-03-14"));
     assert_eq!(metadata.links[0].url, "https://example.com/store/starfall");
     assert_eq!(store.metadata("unknown").unwrap(), None);
-    assert_eq!(
-        store.cover_candidates("starfall"),
-        [ImageCandidate::Url(
-            "https://example.com/covers/starfall.jpg".into()
-        )]
-    );
+    // Its cover is on example.com, which the example's permissions.http does not list: image
+    // addresses the plugin could not request itself are dropped.
+    assert!(store.cover_candidates("starfall").is_empty());
     assert!(store.cover_candidates("pixel-kart").is_empty());
     assert!(store.background_candidates("starfall").is_empty());
     assert!(store.install_action("starfall").is_none());

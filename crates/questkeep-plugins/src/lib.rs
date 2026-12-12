@@ -8,10 +8,12 @@
 //! UI loads them.
 
 pub mod access;
+mod compiled;
 pub mod error;
 pub mod install;
 pub mod manager;
 pub mod manifest;
+pub mod mounts;
 pub mod registry;
 pub mod update_check;
 pub mod wasm;
@@ -21,8 +23,10 @@ pub use error::PluginError;
 pub use install::RegistryState;
 pub use manager::{
     FolderRequest, PluginFolder, PluginInfo, PluginManager, PluginPermissions, PluginPreview,
+    ReplacedPlugin,
 };
 pub use manifest::PluginManifest;
+pub use mounts::{SkipReason, SkippedMount};
 pub use registry::{
     PluginChanges, PluginUpdate, RegistryConfig, RegistryListing, RegistryPluginPreview,
     RegistryPluginView,

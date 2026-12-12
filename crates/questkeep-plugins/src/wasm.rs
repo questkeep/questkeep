@@ -22,15 +22,17 @@ use questkeep_store_api::traffic::Traffic;
 use questkeep_store_api::{ImageCandidate, LibraryProvider, ProviderError};
 use serde::de::DeserializeOwned;
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{Engine, Store};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::access::{
     LoginSetup, PluginServices, StoreId, check_secret, gate_launcher, is_protected,
     known_folder_path, secret_entry,
 };
+use crate::compiled::{self, CompiledCache};
 use crate::error::{PluginError, Result};
 use crate::manifest::{DATA_MOUNT, HostRule, PLUGIN_MOUNT, host_allowed, is_valid_id};
+use crate::mounts::{Mount, MountPolicy};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -43,8 +45,18 @@ use bindings::questkeep::plugin::host;
 
 /// How often the engine's clock advances; call deadlines are counted in these steps.
 const TICK: Duration = Duration::from_millis(100);
-/// What one instance may allocate.
+/// How many ticks the clock keeps going after the last call ended (calls come in bursts).
+const LINGER_TICKS: u32 = 10;
+/// What one instance may allocate as linear memory, all its memories together.
 const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
+/// How many linear memories, tables and core instances one instance may create, and how large a
+/// table may grow. Generous: the five published store plugins (SDK builds, 2026-12) each start
+/// with 3 core instances, 1 memory, 2 tables of at most 180 elements and about 1 MiB of memory
+/// (`measure_store_plugins`); only a component made to exhaust the host comes near these.
+const MAX_MEMORIES: usize = 16;
+const MAX_TABLES: usize = 32;
+const MAX_TABLE_ELEMENTS: usize = 100_000;
+const MAX_INSTANCES: usize = 64;
 /// The largest answer a plugin may download.
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
@@ -102,8 +114,9 @@ pub(crate) struct Runtime {
     engine: Engine,
     linker: Linker<HostState>,
     limits: CallLimits,
-    /// Loaded stores; the clock only ticks while there are some.
-    live: Arc<AtomicUsize>,
+    /// Plugin calls under way (instantiating counts too); the clock only ticks while there are
+    /// some, and a moment after.
+    busy: Arc<AtomicUsize>,
     ticking: Arc<Mutex<bool>>,
 }
 
@@ -123,29 +136,38 @@ impl Runtime {
             engine,
             linker,
             limits,
-            live: Arc::new(AtomicUsize::new(0)),
+            busy: Arc::new(AtomicUsize::new(0)),
             ticking: Arc::new(Mutex::new(false)),
         })
     }
 
-    /// Counts a loaded store and makes sure the clock runs.
-    fn track(&self) -> LiveGuard {
-        self.live.fetch_add(1, Ordering::SeqCst);
+    /// Counts a call that is under way and makes sure the clock runs while it does. Idle plugins
+    /// cost no wake-ups: the clock stops [`LINGER_TICKS`] after the last call ended.
+    fn busy(&self) -> BusyGuard {
+        self.busy.fetch_add(1, Ordering::SeqCst);
         let mut ticking = self.ticking.lock().unwrap_or_else(PoisonError::into_inner);
         if !*ticking {
             let engine = self.engine.clone();
-            let live = self.live.clone();
+            let busy = self.busy.clone();
             let flag = self.ticking.clone();
             let spawned = std::thread::Builder::new()
                 .name("plugin-clock".into())
                 .spawn(move || {
+                    let mut idle = 0;
                     loop {
                         std::thread::sleep(TICK);
                         {
+                            // Decided under the lock `busy()` takes after counting a call: a call
+                            // either is seen here or finds the clock stopped and starts it.
                             let mut ticking = flag.lock().unwrap_or_else(PoisonError::into_inner);
-                            if live.load(Ordering::SeqCst) == 0 {
-                                *ticking = false;
-                                return;
+                            if busy.load(Ordering::SeqCst) == 0 {
+                                idle += 1;
+                                if idle >= LINGER_TICKS {
+                                    *ticking = false;
+                                    return;
+                                }
+                            } else {
+                                idle = 0;
                             }
                         }
                         engine.increment_epoch();
@@ -156,7 +178,12 @@ impl Runtime {
                 Err(err) => tracing::error!(%err, "could not start the plugin clock"),
             }
         }
-        LiveGuard(self.live.clone())
+        BusyGuard(self.busy.clone())
+    }
+
+    #[cfg(test)]
+    fn is_ticking(&self) -> bool {
+        *self.ticking.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn ticks(deadline: Duration) -> u64 {
@@ -165,11 +192,105 @@ impl Runtime {
     }
 }
 
-struct LiveGuard(Arc<AtomicUsize>);
+/// A plugin call under way (see [`Runtime::busy`]).
+struct BusyGuard(Arc<AtomicUsize>);
 
-impl Drop for LiveGuard {
+impl Drop for BusyGuard {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// How much an instance has used so far (see [`PluginLimiter`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Usage {
+    /// Linear memories created.
+    pub memories: usize,
+    /// Tables created.
+    pub tables: usize,
+    /// The largest table, in elements.
+    pub table_elements: usize,
+    /// Linear memory of all memories together, at its peak, in bytes.
+    pub memory_bytes: usize,
+}
+
+/// Caps what one instance may allocate (see [`MEMORY_LIMIT`] and the `MAX_*` limits) and notes
+/// what it used. wasmtime asks it for every memory and table, also when one is created.
+struct PluginLimiter {
+    usage: Usage,
+    /// Core instances one instance may create ([`MAX_INSTANCES`]; lower in the measurement).
+    max_instances: usize,
+    /// Linear memory of all memories now, in bytes.
+    memory_now: usize,
+    /// The growth approved last, taken back if it fails.
+    pending: usize,
+}
+
+impl PluginLimiter {
+    fn new() -> Self {
+        Self {
+            usage: Usage::default(),
+            max_instances: MAX_INSTANCES,
+            memory_now: 0,
+            pending: 0,
+        }
+    }
+}
+
+impl wasmtime::ResourceLimiter for PluginLimiter {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let grow = desired.saturating_sub(current);
+        let total = self.memory_now.saturating_add(grow);
+        let allowed = total <= MEMORY_LIMIT && maximum.is_none_or(|max| desired <= max);
+        if allowed {
+            // A memory starts as a growth from nothing.
+            if current == 0 {
+                self.usage.memories += 1;
+            }
+            self.memory_now = total;
+            self.pending = grow;
+            self.usage.memory_bytes = self.usage.memory_bytes.max(total);
+        }
+        Ok(allowed)
+    }
+
+    fn memory_grow_failed(&mut self, _error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.memory_now = self.memory_now.saturating_sub(self.pending);
+        self.pending = 0;
+        Ok(())
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if current == 0 {
+            self.usage.tables += 1;
+        }
+        let allowed = desired <= MAX_TABLE_ELEMENTS && maximum.is_none_or(|max| desired <= max);
+        if allowed {
+            self.usage.table_elements = self.usage.table_elements.max(desired);
+        }
+        Ok(allowed)
+    }
+
+    fn instances(&self) -> usize {
+        self.max_instances
+    }
+
+    fn tables(&self) -> usize {
+        MAX_TABLES
+    }
+
+    fn memories(&self) -> usize {
+        MAX_MEMORIES
     }
 }
 
@@ -181,12 +302,15 @@ pub(crate) struct Sandbox {
     pub plugin_dir: PathBuf,
     /// The plugin's own data, mounted read-write at `/data`.
     pub data_dir: PathBuf,
-    /// The folders the user may let the plugin read (`permissions.read` and the chosen or default
-    /// `permissions.folders`): host path (already expanded) and guest path, read-only.
-    pub mounts: Vec<(PathBuf, String)>,
-    /// Guest paths of `mounts` that are mounted read-write (`permissions.folders[].write`).
-    pub writable: Vec<String>,
+    /// The folders the plugin may see besides its own (`permissions.read`, the chosen or default
+    /// `permissions.folders`, the drives of `permissions.filesystem`), each checked by the
+    /// [`MountPolicy`]; writable only for `permissions.folders[].write`.
+    pub mounts: Vec<Mount>,
+    /// Checks the mounts again whenever an instance starts (`None` in tests that mount nothing).
+    pub policy: Option<MountPolicy>,
     pub hosts: Vec<HostRule>,
+    /// `permissions.launcher.uriSchemes`: the URI schemes the store's actions may open.
+    pub uri_schemes: Vec<String>,
     /// `permissions.filesystem`: the whole file system is in `mounts` (below `/host`).
     pub filesystem: bool,
     /// `permissions.registry`.
@@ -232,20 +356,31 @@ impl Sandbox {
             FsPerms::ReadOnly,
         )?;
         mount(&mut builder, &self.data_dir, DATA_MOUNT, FsPerms::ReadWrite)?;
-        for (dir, guest) in &self.mounts {
+        for entry in &self.mounts {
+            let dir = entry.host();
             // A store that is not installed has no folder: the plugin sees no mount.
-            if dir.is_dir()
-                && let Err(err) = mount(
-                    &mut builder,
-                    dir,
-                    guest,
-                    if self.writable.iter().any(|w| w == guest) {
-                        FsPerms::ReadWrite
-                    } else {
-                        FsPerms::ReadOnly
-                    },
-                )
+            if !dir.is_dir() {
+                continue;
+            }
+            // The folder may have turned into a link to Questkeep's data since the plugin loaded.
+            if self
+                .policy
+                .as_ref()
+                .is_some_and(|policy| !policy.still_allowed(entry))
             {
+                tracing::warn!(
+                    plugin = %self.plugin_id,
+                    folder = %dir.display(),
+                    "skipped a folder that leads into Questkeep's data folder"
+                );
+                continue;
+            }
+            let perms = if entry.writable() {
+                FsPerms::ReadWrite
+            } else {
+                FsPerms::ReadOnly
+            };
+            if let Err(err) = mount(&mut builder, dir, entry.guest(), perms) {
                 tracing::warn!(plugin = %self.plugin_id, %err, "skipped a folder permission");
             }
         }
@@ -312,11 +447,7 @@ impl Sandbox {
             roots.push((PLUGIN_MOUNT, &self.plugin_dir));
             roots.push((DATA_MOUNT, &self.data_dir));
         }
-        roots.extend(
-            self.mounts
-                .iter()
-                .map(|(dir, g)| (g.as_str(), dir.as_path())),
-        );
+        roots.extend(self.mounts.iter().map(|m| (m.guest(), m.host())));
         roots
             .into_iter()
             .filter_map(|(root, dir)| {
@@ -336,7 +467,7 @@ impl Sandbox {
 struct HostState {
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: PluginLimiter,
     plugin_id: Arc<str>,
     hosts: Arc<[HostRule]>,
     http: ureq::Agent,
@@ -552,9 +683,9 @@ impl host::Host for HostState {
         &mut self,
         request: host::Request,
     ) -> std::result::Result<host::Response, String> {
-        check_url(&self.hosts, &request.url)?;
-        let host = request
-            .url
+        let url = PluginUrl::check(&self.hosts, &request.url)?;
+        let host = url
+            .as_str()
             .parse::<ureq::http::Uri>()
             .ok()
             .and_then(|uri| uri.host().map(str::to_ascii_lowercase))
@@ -621,6 +752,27 @@ fn counted(answer: &std::result::Result<host::Response, String>) -> Traffic {
     }
 }
 
+/// A web address a plugin handed to the host that its `permissions.http` rules cover: what the
+/// host requests for it (HTTP calls) or fetches and shows (image addresses). Made only by
+/// [`PluginUrl::check`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PluginUrl(String);
+
+impl PluginUrl {
+    pub fn check(rules: &[HostRule], url: &str) -> std::result::Result<Self, String> {
+        check_url(rules, url)?;
+        Ok(Self(url.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
 /// Whether the plugin may request this URL: https (or http where declared) on a declared host.
 fn check_url(rules: &[HostRule], url: &str) -> std::result::Result<(), String> {
     let uri: ureq::http::Uri = url
@@ -634,9 +786,14 @@ fn check_url(rules: &[HostRule], url: &str) -> std::result::Result<(), String> {
             "only https addresses can be requested, not {scheme}"
         ));
     }
-    if host_allowed(rules, scheme, host) {
+    // `user@host` is refused: some clients read it differently.
+    if uri.authority().is_some_and(|a| a.as_str().contains('@')) {
+        return Err(format!("\"{url}\" names a user; that is not allowed"));
+    }
+    let port = uri.port_u16();
+    if host_allowed(rules, scheme, host, port) {
         Ok(())
-    } else if scheme.eq_ignore_ascii_case("http") && host_allowed(rules, "https", host) {
+    } else if scheme.eq_ignore_ascii_case("http") && host_allowed(rules, "https", host, None) {
         Err(format!(
             "{host} may only be requested over https (the plugin does not declare http://{host})"
         ))
@@ -667,14 +824,25 @@ fn http_agent() -> ureq::Agent {
 }
 
 /// The icon as it may be put into the page: plugins hand in markup, so anything that could run
-/// code is replaced by [`GENERIC_ICON`].
+/// code, restyle the app or load something is replaced by [`GENERIC_ICON`]. A first pass: the UI
+/// sanitizes it again (`SafeSvg`) before it goes into the page.
 pub fn sanitize_icon(svg: &str) -> &str {
     let trimmed = svg.trim();
     let lower = trimmed.to_ascii_lowercase();
     let harmless = lower.starts_with("<svg")
-        && !["<script", "onload=", "javascript:", "<foreignobject"]
-            .iter()
-            .any(|bad| lower.contains(bad))
+        && ![
+            "<script",
+            "onload=",
+            "javascript:",
+            "<foreignobject",
+            "<style",
+            "<image",
+            "<iframe",
+            "<object",
+            "<embed",
+        ]
+        .iter()
+        .any(|bad| lower.contains(bad))
         && !has_event_handler(&lower);
     if harmless { trimmed } else { GENERIC_ICON }
 }
@@ -690,66 +858,6 @@ fn has_event_handler(lower: &str) -> bool {
         let name = rest.trim_start_matches(|c: char| c.is_ascii_alphabetic());
         starts_word && name.len() < rest.len() && name.trim_start().starts_with('=')
     })
-}
-
-/// The component for `bytes`. Compiling takes seconds, so the machine code is kept in
-/// `compiled_dir` as `<file>.<sha256 of the wasm>.cwasm` and loaded from there next time; a missing,
-/// stale (another wasmtime version) or unreadable copy is compiled again and replaced.
-fn compile(
-    engine: &Engine,
-    bytes: &[u8],
-    file: &str,
-    compiled_dir: &Path,
-) -> wasmtime::Result<Component> {
-    let name = format!("{file}.{}.cwasm", crate::registry::sha256_hex(bytes));
-    let cached = compiled_dir.join(&name);
-    if let Ok(machine_code) = std::fs::read(&cached) {
-        // SAFETY: the bytes were produced by `Component::serialize` of this app (the file name is
-        // the hash of the wasm it came from) in a folder only Questkeep writes to, and are written
-        // atomically. `deserialize` itself refuses output of another wasmtime version or engine
-        // configuration. Plugins cannot reach this folder: they only see their own folders.
-        #[allow(unsafe_code)]
-        match unsafe { Component::deserialize(engine, &machine_code) } {
-            Ok(component) => return Ok(component),
-            Err(err) => {
-                tracing::debug!(file, %err, "compiled plugin is out of date, compiling again")
-            }
-        }
-    }
-    let started = std::time::Instant::now();
-    let component = Component::new(engine, bytes)?;
-    let compiled_in = started.elapsed();
-    if let Err(err) = store_compiled(&component, compiled_dir, file, &name) {
-        tracing::warn!(file, %err, "could not keep the compiled plugin");
-    }
-    tracing::debug!(
-        file,
-        cranelift_ms = compiled_in.as_millis() as u64,
-        store_ms = (started.elapsed() - compiled_in).as_millis() as u64,
-        "compiled the plugin"
-    );
-    Ok(component)
-}
-
-/// Writes `name` into `dir` (atomically) and removes older compiled copies of `file`.
-fn store_compiled(
-    component: &Component,
-    dir: &Path,
-    file: &str,
-    name: &str,
-) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let temp = dir.join(format!("{name}.tmp"));
-    std::fs::write(&temp, component.serialize().map_err(std::io::Error::other)?)?;
-    std::fs::rename(&temp, dir.join(name))?;
-    let prefix = format!("{file}.");
-    for entry in std::fs::read_dir(dir)?.flatten() {
-        let other = entry.file_name().to_string_lossy().into_owned();
-        if other != name && other.starts_with(&prefix) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-    Ok(())
 }
 
 struct Live {
@@ -779,17 +887,17 @@ pub struct WasmProvider {
     /// The last settings handed to `configure`, replayed into a fresh instance.
     config: Mutex<Option<serde_json::Value>>,
     slot: Mutex<Slot>,
-    _live: LiveGuard,
 }
 
 impl WasmProvider {
     /// Compiles the component, starts it and asks what it is.
     ///
-    /// `compiled_dir` keeps the machine code of this plugin between runs (see [`compile`]).
+    /// `compiled` keeps the machine code of this plugin between runs (see
+    /// [`compiled::compile`]).
     pub(crate) fn load(
         runtime: Arc<Runtime>,
         wasm: &Path,
-        compiled_dir: &Path,
+        compiled: &CompiledCache,
         sandbox: Sandbox,
     ) -> Result<Self> {
         // Each store of a plugin has its own id, and so its own website session.
@@ -804,7 +912,7 @@ impl WasmProvider {
         // Read into memory: the installed file stays free to be replaced or deleted.
         let bytes = std::fs::read(wasm).map_err(|e| PluginError::io(wasm, e))?;
         let started = std::time::Instant::now();
-        let component = compile(&runtime.engine, &bytes, &file, compiled_dir).map_err(|err| {
+        let component = compiled::compile(&runtime.engine, &bytes, &file, compiled).map_err(|err| {
             tracing::warn!(plugin = %sandbox.plugin_id, error = ?err, "invalid store component");
             PluginError::Load(format!(
                 "{file} is not a store plugin for this version of Questkeep (it must be a \
@@ -813,7 +921,7 @@ impl WasmProvider {
             ))
         })?;
         let compiled_in = started.elapsed();
-        let guard = runtime.track();
+        let busy = runtime.busy();
         let mut live = instantiate(&runtime, &component, &sandbox).map_err(|err| {
             tracing::warn!(plugin = %sandbox.plugin_id, error = ?err, "store did not start");
             PluginError::Load(format!(
@@ -858,6 +966,7 @@ impl WasmProvider {
                 described.id
             )));
         }
+        drop(busy);
         Ok(Self {
             id: described.id.clone(),
             name: described.name.trim().to_string(),
@@ -875,7 +984,6 @@ impl WasmProvider {
             runtime,
             component,
             sandbox,
-            _live: guard,
         })
     }
 
@@ -904,6 +1012,8 @@ impl WasmProvider {
         work: impl FnOnce(&mut Live) -> wasmtime::Result<T>,
     ) -> std::result::Result<T, ProviderError> {
         let mut slot = self.slot();
+        // The clock runs while this call does (starting a fresh instance included).
+        let _busy = self.runtime.busy();
         if slot.closed {
             return Err(ProviderError::NotFound(format!(
                 "The {} plugin is not loaded any more.",
@@ -1056,7 +1166,9 @@ impl WasmProvider {
         self.call_or_default::<Vec<wire::ImageCandidate>>(method, &CallArgs::game(source_game_id))
             .into_iter()
             .filter_map(|candidate| match candidate {
-                wire::ImageCandidate::Url(url) => Some(ImageCandidate::Url(url)),
+                wire::ImageCandidate::Url(url) => {
+                    self.image_url(url, method.name()).map(ImageCandidate::Url)
+                }
                 wire::ImageCandidate::File(path) => {
                     let host = self.sandbox.host_path(&path);
                     if host.is_none() {
@@ -1066,6 +1178,19 @@ impl WasmProvider {
                 }
             })
             .collect()
+    }
+
+    /// An image address of the plugin, kept only when its `permissions.http` rules cover it:
+    /// Questkeep fetches and shows these, so an undeclared host would be a way for data to leave
+    /// the PC around the declared ones.
+    fn image_url(&self, url: String, what: &str) -> Option<String> {
+        match PluginUrl::check(&self.sandbox.hosts, &url) {
+            Ok(url) => Some(url.into_string()),
+            Err(err) => {
+                tracing::warn!(provider = %self.id, what, %err, "dropped an image address of a plugin");
+                None
+            }
+        }
     }
 }
 
@@ -1078,10 +1203,19 @@ fn instantiate(
     component: &Component,
     sandbox: &Sandbox,
 ) -> wasmtime::Result<Live> {
+    instantiate_with(runtime, component, sandbox, PluginLimiter::new())
+}
+
+fn instantiate_with(
+    runtime: &Runtime,
+    component: &Component,
+    sandbox: &Sandbox,
+    limits: PluginLimiter,
+) -> wasmtime::Result<Live> {
     let state = HostState {
         wasi: sandbox.wasi().map_err(wasmtime::Error::msg)?,
         table: ResourceTable::new(),
-        limits: StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
+        limits,
         plugin_id: sandbox.plugin_id.as_str().into(),
         hosts: sandbox.hosts.clone().into(),
         http: http_agent(),
@@ -1204,7 +1338,16 @@ impl LibraryProvider for WasmProvider {
     }
 
     fn news(&self, source_game_id: &str) -> std::result::Result<Option<GameNews>, ProviderError> {
-        self.call(Method::News, &CallArgs::game(source_game_id))
+        let news: Option<GameNews> = self.call(Method::News, &CallArgs::game(source_game_id))?;
+        Ok(news.map(|mut news| {
+            for item in &mut news.items {
+                item.image = item
+                    .image
+                    .take()
+                    .and_then(|url| self.image_url(url, "news"));
+            }
+            news
+        }))
     }
 
     fn achievements(
@@ -1216,7 +1359,16 @@ impl LibraryProvider for WasmProvider {
             game_id: source_game_id.to_string(),
             ..CallArgs::config(config)
         };
-        self.call(Method::Achievements, &args)
+        let achievements: Option<Achievements> = self.call(Method::Achievements, &args)?;
+        Ok(achievements.map(|mut achievements| {
+            for achievement in &mut achievements.unlocked {
+                achievement.icon = achievement
+                    .icon
+                    .take()
+                    .and_then(|url| self.image_url(url, "achievements"));
+            }
+            achievements
+        }))
     }
 
     fn configure(&self, config: &serde_json::Value) {
@@ -1257,6 +1409,12 @@ impl LibraryProvider for WasmProvider {
     fn launcher_process(&self) -> Option<LauncherProcess> {
         let process = self.described().launcher_process.clone()?;
         self.sandbox.translate_launcher(process)
+    }
+
+    /// `permissions.launcher.uriSchemes`: what the manifest declares, nothing the plugin says
+    /// at run time.
+    fn uri_schemes(&self) -> Vec<String> {
+        self.sandbox.uri_schemes.clone()
     }
 
     fn account(&self) -> Option<&dyn AccountAuth> {
@@ -1411,6 +1569,9 @@ mod tests {
             "<svg><foreignObject><body/></foreignObject></svg>",
             "<svg><image onerror=\"alert(1)\" href=\"x\"/></svg>",
             "<svg><g onclick = 'x()'/></svg>",
+            "<svg><style>.app{display:none}</style></svg>",
+            "<svg><image href=\"https://evil.example/beacon\"/></svg>",
+            "<svg><iframe srcdoc=\"x\"/></svg>",
         ] {
             assert_eq!(sanitize_icon(bad), GENERIC_ICON, "{bad}");
         }
@@ -1471,14 +1632,185 @@ mod tests {
     }
 
     #[test]
+    fn plain_http_rules_name_this_pc_or_the_local_network_and_may_pin_a_port() {
+        let rules = rules(&[
+            "http://127.0.0.1:8080",
+            "http://192.168.1.20",
+            "http://[::1]:9000",
+        ]);
+        assert_eq!(rules.len(), 3);
+        assert!(check_url(&rules, "http://127.0.0.1:8080/api").is_ok());
+        assert!(
+            check_url(&rules, "http://127.0.0.1/api").is_err(),
+            "other port"
+        );
+        assert!(check_url(&rules, "http://127.0.0.1:8081/api").is_err());
+        assert!(check_url(&rules, "http://192.168.1.20/x").is_ok());
+        assert!(check_url(&rules, "http://192.168.1.20:80/x").is_ok());
+        assert!(check_url(&rules, "http://192.168.1.21/x").is_err());
+        assert!(check_url(&rules, "http://[::1]:9000/x").is_ok());
+        assert!(check_url(&rules, "http://[0:0:0:0:0:0:0:1]:9000/x").is_ok());
+        assert!(check_url(&rules, "http://[::1]:9001/x").is_err());
+        // An internet host is never a plain http rule.
+        assert!(HostRule::parse("http://example.com").is_none());
+        assert!(check_url(&[], "http://user@127.0.0.1:8080/").is_err());
+    }
+
+    #[test]
+    fn image_addresses_of_plugins_must_be_on_declared_hosts() {
+        let rules = rules(&["api.example.com", "*.cdn.example.com"]);
+        let kept = |url: &str| PluginUrl::check(&rules, url).is_ok();
+        assert!(kept("https://img.cdn.example.com/cover.png"));
+        assert!(kept("https://api.example.com/icon.png"));
+        assert!(!kept("https://evil.example/?d=secret"));
+        assert!(!kept("http://img.cdn.example.com/cover.png"));
+        assert!(!kept("http://192.168.1.1/router.png"));
+        assert!(!kept("data:image/png;base64,AAAA"));
+        assert!(!kept("file:///C:/secret.png"));
+    }
+
+    #[test]
+    fn the_limiter_caps_memory_over_all_memories_and_table_size() {
+        use wasmtime::ResourceLimiter;
+        let mut limiter = PluginLimiter::new();
+        let mb = 1024 * 1024;
+        assert!(limiter.memory_growing(0, 200 * mb, None).unwrap());
+        // A second memory counts against the same budget.
+        assert!(!limiter.memory_growing(0, 100 * mb, None).unwrap());
+        assert!(limiter.memory_growing(0, 50 * mb, None).unwrap());
+        // A growth that fails is taken back.
+        limiter
+            .memory_grow_failed(wasmtime::Error::msg("no"))
+            .unwrap();
+        assert!(limiter.memory_growing(0, 56 * mb, None).unwrap());
+        assert!(!limiter.memory_growing(56 * mb, 57 * mb, None).unwrap());
+        assert!(!limiter.memory_growing(0, mb, Some(mb / 2)).unwrap());
+        assert_eq!(limiter.usage.memories, 3);
+        assert_eq!(limiter.usage.memory_bytes, 256 * mb);
+
+        assert!(limiter.table_growing(0, 100, None).unwrap());
+        assert!(
+            limiter
+                .table_growing(100, MAX_TABLE_ELEMENTS, None)
+                .unwrap()
+        );
+        assert!(
+            !limiter
+                .table_growing(100, MAX_TABLE_ELEMENTS + 1, None)
+                .unwrap()
+        );
+        assert_eq!(limiter.usage.tables, 1);
+        assert_eq!(limiter.usage.table_elements, MAX_TABLE_ELEMENTS);
+        assert_eq!(
+            (limiter.memories(), limiter.tables(), limiter.instances()),
+            (MAX_MEMORIES, MAX_TABLES, MAX_INSTANCES)
+        );
+    }
+
+    /// What the published store plugins need (review M11): loads each `provider.wasm` from the
+    /// plugin repositories next to this one, asks it to describe itself and prints the memories,
+    /// tables, largest table, peak memory and the fewest core instances it starts with. Ignored:
+    /// it needs those checkouts (`cargo test -p questkeep-plugins --lib measure_store_plugins
+    /// -- --ignored --nocapture`; `QUESTKEEP_PLUGIN_REPOS` names their folder when it is not the
+    /// one this repository is in). The `MAX_*` limits above stay far above what it prints.
+    #[test]
+    #[ignore = "needs the store plugin repositories next to this one"]
+    #[expect(
+        clippy::print_stdout,
+        reason = "a measurement: its output is the result"
+    )]
+    fn measure_store_plugins() {
+        let root = std::env::var_os("QUESTKEEP_PLUGIN_REPOS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+        let runtime = Runtime::new(CallLimits::default()).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut measured = 0;
+        for name in [
+            "bsmanager",
+            "curseforge",
+            "modrinth",
+            "prism",
+            "recomplauncher",
+        ] {
+            let wasm = root.join(format!("questkeep-plugin-{name}/provider.wasm"));
+            let Ok(bytes) = std::fs::read(&wasm) else {
+                println!("{name}: no {}", wasm.display());
+                continue;
+            };
+            let component = Component::new(&runtime.engine, &bytes).unwrap();
+            let data = tmp.path().join(name);
+            std::fs::create_dir_all(&data).unwrap();
+            let sandbox = Sandbox {
+                plugin_id: name.into(),
+                plugin_dir: wasm.parent().unwrap().to_path_buf(),
+                data_dir: data,
+                ..Sandbox::default()
+            };
+            let _busy = runtime.busy();
+            let instances = (1..=MAX_INSTANCES)
+                .find(|&n| {
+                    let mut limits = PluginLimiter::new();
+                    limits.max_instances = n;
+                    instantiate_with(&runtime, &component, &sandbox, limits).is_ok()
+                })
+                .expect("starts within MAX_INSTANCES");
+            let mut live = instantiate(&runtime, &component, &sandbox).unwrap();
+            describe(&mut live).unwrap();
+            let usage = live.store.data().limits.usage;
+            println!(
+                "{name}: instances {instances}, memories {}, tables {}, largest table {}, \
+                 memory {} KiB",
+                usage.memories,
+                usage.tables,
+                usage.table_elements,
+                usage.memory_bytes / 1024
+            );
+            assert!(usage.memories * 4 <= MAX_MEMORIES, "{name}");
+            assert!(usage.tables * 4 <= MAX_TABLES, "{name}");
+            assert!(usage.table_elements * 4 <= MAX_TABLE_ELEMENTS, "{name}");
+            assert!(instances * 4 <= MAX_INSTANCES, "{name}");
+            measured += 1;
+        }
+        assert!(
+            measured > 0,
+            "no store plugin found next to this repository"
+        );
+    }
+
+    #[test]
+    fn the_clock_runs_only_while_calls_are_under_way() {
+        let runtime = Runtime::new(CallLimits::default()).unwrap();
+        assert!(!runtime.is_ticking());
+        let first = runtime.busy();
+        let second = runtime.busy();
+        assert!(runtime.is_ticking());
+        drop(first);
+        std::thread::sleep(TICK * (LINGER_TICKS + 5));
+        assert!(runtime.is_ticking(), "a call is still under way");
+        drop(second);
+        let deadline = std::time::Instant::now() + TICK * (LINGER_TICKS + 30);
+        while runtime.is_ticking() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the clock did not stop"
+            );
+            std::thread::sleep(TICK);
+        }
+        // A new call starts it again.
+        let _again = runtime.busy();
+        assert!(runtime.is_ticking());
+    }
+
+    #[test]
     fn guest_paths_map_into_the_mounts_only() {
         let sandbox = Sandbox {
             plugin_id: "p".into(),
             plugin_dir: PathBuf::from("/host/plugins/p"),
             data_dir: PathBuf::from("/host/plugin-data/p"),
             mounts: vec![
-                (PathBuf::from("/games/store"), "/store".into()),
-                (PathBuf::from("/games/deep"), "/store/deep".into()),
+                Mount::for_tests("/games/store", "/store", false),
+                Mount::for_tests("/games/deep", "/store/deep", false),
             ],
             hosts: Vec::new(),
             ..Sandbox::default()
@@ -1520,8 +1852,8 @@ mod tests {
             plugin_dir: PathBuf::from("/host/plugins/p"),
             data_dir: PathBuf::from("/host/plugin-data/p"),
             mounts: vec![
-                (PathBuf::from("/games/instances"), "/instances".into()),
-                (PathBuf::from("/games/more"), "/instances/more".into()),
+                Mount::for_tests("/games/instances", "/instances", false),
+                Mount::for_tests("/games/more", "/instances/more", false),
             ],
             hosts: Vec::new(),
             ..Sandbox::default()

@@ -35,6 +35,10 @@ newLauncher: Array<string>,
  */
 newLogin: Array<string>, 
 /**
+ * Link schemes the stores may now open.
+ */
+newUriSchemes: Array<string>, 
+/**
  * The new version runs an extension (JavaScript in the app) the installed one did not.
  */
 addsExtension: boolean, 

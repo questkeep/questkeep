@@ -2,6 +2,7 @@
 import type { PluginFolder } from "./PluginFolder";
 import type { PluginPermissions } from "./PluginPermissions";
 import type { RegistryState } from "./RegistryState";
+import type { SkippedMount } from "./SkippedMount";
 
 /**
  * An installed plugin, as the UI lists it.
@@ -66,4 +67,9 @@ themeDefs: Array<Record<string, unknown>>, permissions: PluginPermissions,
 /**
  * The folders the plugin asks the user for (`permissions.folders`) and what each points to.
  */
-folders: Array<PluginFolder>, };
+folders: Array<PluginFolder>, 
+/**
+ * Folder permissions that were not mounted when the stores loaded, because they lead into
+ * Questkeep's own data (or are not a full path).
+ */
+skippedMounts: Array<SkippedMount>, };

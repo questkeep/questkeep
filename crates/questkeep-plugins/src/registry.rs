@@ -809,6 +809,8 @@ pub struct PluginChanges {
     pub new_launcher: Vec<String>,
     /// Hosts the sign-in windows may now visit.
     pub new_login: Vec<String>,
+    /// Link schemes the stores may now open.
+    pub new_uri_schemes: Vec<String>,
     /// The new version runs an extension (JavaScript in the app) the installed one did not.
     pub adds_extension: bool,
     /// The new version brings more stores than the installed one.
@@ -835,6 +837,11 @@ impl PluginChanges {
         });
         let new_launcher = added(&old.permissions.launcher, &new.permissions.launcher, lower);
         let new_login = added(&old.permissions.login, &new.permissions.login, lower);
+        let new_uri_schemes = added(
+            &old.permissions.uri_schemes,
+            &new.permissions.uri_schemes,
+            lower,
+        );
         let adds_filesystem = new.permissions.filesystem && !old.permissions.filesystem;
         let adds_registry = new.permissions.registry && !old.permissions.registry;
         let adds_extension = new.has_extension && !old.has_extension;
@@ -844,6 +851,7 @@ impl PluginChanges {
             || !new_folders.is_empty()
             || !new_launcher.is_empty()
             || !new_login.is_empty()
+            || !new_uri_schemes.is_empty()
             || adds_filesystem
             || adds_registry
             || adds_extension
@@ -856,6 +864,7 @@ impl PluginChanges {
             adds_registry,
             new_launcher,
             new_login,
+            new_uri_schemes,
             adds_extension,
             adds_store,
             needs_review,
@@ -1292,7 +1301,7 @@ impl PluginManager {
         let _op = self.registry_ops();
         let (entry, pinned) = self.registry_version(config, id, version)?;
         let zip = ensure_cached_zip(self.paths(), id, &entry)?;
-        let preview = self.preview(&zip)?;
+        let preview = self.preview_for(&zip, true)?;
         if preview.id != id || preview.version != entry.version {
             let _ = std::fs::remove_file(&zip);
             return Err(mismatch(id, &entry.version, &preview.id, &preview.version));
