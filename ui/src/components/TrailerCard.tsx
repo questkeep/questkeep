@@ -135,6 +135,9 @@ export function TrailerCard(props: {
                       src={youtubeEmbedUrl(trailer().youtubeId ?? "")}
                       title={trailer().name || tr("trailer")}
                       allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                      // The player runs YouTube's own scripts (on its own origin) and nothing
+                      // more: no popups, forms, downloads or navigating the app.
+                      sandbox="allow-scripts allow-same-origin allow-presentation"
                       referrerPolicy="strict-origin-when-cross-origin"
                       allowfullscreen
                     />

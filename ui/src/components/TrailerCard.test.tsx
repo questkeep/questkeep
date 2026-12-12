@@ -65,6 +65,9 @@ describe("TrailerCard", () => {
     expect(container.querySelector("iframe")?.getAttribute("src")).toBe(
       "https://www.youtube-nocookie.com/embed/abc?autoplay=1&rel=0",
     );
+    const frame = container.querySelector("iframe");
+    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin allow-presentation");
+    expect(frame?.getAttribute("referrerpolicy")).toBe("strict-origin-when-cross-origin");
     expect(screen.getByRole("button", { name: /Watch on YouTube/ })).toBeTruthy();
   });
 });
