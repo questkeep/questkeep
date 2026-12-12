@@ -101,16 +101,107 @@ function quoted(path: string): string {
 }
 
 /**
+ * Splits an argument template into arguments by the Windows rules (as the backend does before it
+ * fills the placeholders): spaces separate outside quotes, `2n` backslashes before a quote are `n`
+ * and the quote toggles quoting, `2n + 1` are `n` and a literal quote, `""` inside quotes is a
+ * quote. `quoted` tells whether any part was in quotes.
+ */
+export function splitArguments(input: string): { text: string; quoted: boolean }[] {
+  const args: { text: string; quoted: boolean }[] = [];
+  let current = "";
+  let inArg = false;
+  let inQuotes = false;
+  let wasQuoted = false;
+  let i = 0;
+  while (i < input.length) {
+    const c = input[i];
+    if (c === "\\") {
+      let run = 0;
+      while (input[i + run] === "\\") run += 1;
+      const after = i + run;
+      inArg = true;
+      if (input[after] === '"') {
+        current += "\\".repeat(Math.floor(run / 2));
+        if (run % 2 === 1) {
+          current += '"';
+          i = after + 1;
+        } else {
+          i = after;
+        }
+      } else {
+        current += "\\".repeat(run);
+        i = after;
+      }
+    } else if (c === '"') {
+      if (inQuotes && input[i + 1] === '"') {
+        current += '"';
+        i += 2;
+      } else {
+        inQuotes = !inQuotes;
+        inArg = true;
+        wasQuoted = true;
+        i += 1;
+      }
+    } else if ((c === " " || c === "\t") && !inQuotes) {
+      if (inArg) args.push({ text: current, quoted: wasQuoted });
+      current = "";
+      inArg = false;
+      wasQuoted = false;
+      i += 1;
+    } else {
+      current += c;
+      inArg = true;
+      i += 1;
+    }
+  }
+  if (inArg) args.push({ text: current, quoted: wasQuoted });
+  return args;
+}
+
+/**
+ * One argument as it appears on a Windows command line: quoted when empty or with spaces, quotes
+ * escaped with a backslash (and the backslashes before them doubled), as Rust passes it.
+ */
+export function quoteArgument(arg: string): string {
+  const needsQuotes = arg === "" || /[ \t]/.test(arg);
+  let out = needsQuotes ? '"' : "";
+  let backslashes = 0;
+  for (const c of arg) {
+    if (c === "\\") {
+      backslashes += 1;
+    } else {
+      if (c === '"') out += "\\".repeat(backslashes + 1);
+      backslashes = 0;
+    }
+    out += c;
+  }
+  if (needsQuotes) out += "\\".repeat(backslashes) + '"';
+  return out;
+}
+
+/**
+ * The arguments a script gets: the template split first, then each argument's placeholders
+ * filled in, so a value stays one argument. An unquoted argument that comes out empty is left
+ * out.
+ */
+export function scriptArguments(template: string, variables: readonly ScriptVariable[]): string[] {
+  return splitArguments(template)
+    .map((arg) => ({ text: expandPlaceholders(arg.text, variables), quoted: arg.quoted }))
+    .filter((arg) => arg.quoted || arg.text !== "")
+    .map((arg) => arg.text);
+}
+
+/**
  * The command line and working folder a script would run with for a game's values: the program
- * (or script file) followed by the expanded arguments, and the expanded working folder (the
- * game's install folder when none is set).
+ * (or script file) followed by the arguments (each placeholder one argument, quoted as passed),
+ * and the expanded working folder (the game's install folder when none is set).
  */
 export function commandPreview(
   spec: { program: string; args: string; workingDir: string | null },
   variables: readonly ScriptVariable[],
 ): { command: string; workingDir: string } {
   const program = quoted(spec.program.trim());
-  const args = expandPlaceholders(spec.args, variables).trim();
+  const args = scriptArguments(spec.args, variables).map(quoteArgument).join(" ");
   const folder = spec.workingDir?.trim();
   const installDir = variables.find((v) => v.placeholder.toLowerCase() === "installdir")?.value;
   return {

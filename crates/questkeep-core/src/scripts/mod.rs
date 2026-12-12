@@ -212,11 +212,16 @@ impl Scripts {
 
     /// Reads a script file to import it (its text goes into the editor).
     pub fn read_file(&self, path: &Path) -> Result<String> {
-        let bytes = std::fs::read(path)?;
-        if bytes.len() > 1024 * 1024 {
-            return Err(CoreError::Invalid(
-                "That file is too large for a script (over 1 MB).".into(),
-            ));
+        const LIMIT: u64 = 1024 * 1024;
+        let too_large =
+            || CoreError::Invalid("That file is too large for a script (over 1 MB).".into());
+        if std::fs::metadata(path)?.len() > LIMIT {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::new();
+        File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(too_large());
         }
         String::from_utf8(bytes)
             .map_err(|_| CoreError::Invalid("That file isn't a text file.".into()))
@@ -597,7 +602,12 @@ impl Scripts {
         let mut child = found.child.lock().unwrap_or_else(PoisonError::into_inner);
         // Programs the script started (a shell running `ping`) would keep going, and keep the
         // output open, if only the script's own process ended.
-        let tree = descendants(child.id(), &SystemProbe::new().snapshot());
+        let snapshot = SystemProbe::new().snapshot();
+        let tree: Vec<(u32, String)> = descendants(child.id(), &snapshot)
+            .into_iter()
+            .filter_map(|pid| snapshot.iter().find(|p| p.pid == pid))
+            .map(|p| (p.pid, p.name.clone()))
+            .collect();
         platform::terminate(&tree);
         let killed = child.kill();
         if let Err(err) = killed {
@@ -632,11 +642,16 @@ impl Scripts {
                 let _ = std::fs::remove_file(&json_path);
                 return (
                     None,
-                    Some(format!("“{}” could not start: {err}", script.name)),
+                    Some(format!(
+                        "“{}” could not start: {}",
+                        script.name,
+                        start_error(&err)
+                    )),
                 );
             }
         };
-        let (done_tx, done_rx) = mpsc::channel::<()>();
+        // One message from each of the two output readers.
+        let (done_tx, done_rx) = mpsc::sync_channel::<()>(2);
         let mut readers = 0;
         if let Some(out) = child.stdout.take() {
             readers += self.forward(run, OutputStream::Stdout, out, done_tx.clone());
@@ -699,7 +714,7 @@ impl Scripts {
         run: Uuid,
         stream: OutputStream,
         output: impl Read + Send + 'static,
-        done: mpsc::Sender<()>,
+        done: mpsc::SyncSender<()>,
     ) -> usize {
         let events = self.inner.events.clone();
         let spawned = std::thread::Builder::new()
@@ -786,7 +801,10 @@ impl Scripts {
         tracing::info!(script = %script.name, phase = phase.as_str(), "running a game script");
         let child = command.spawn().map_err(|e| {
             let _ = std::fs::remove_file(&json_path);
-            failed(format!("“{}” could not start: {e}", script.name), None)
+            failed(
+                format!("“{}” could not start: {}", script.name, start_error(&e)),
+                None,
+            )
         })?;
 
         let wait = script.spec.options.wait;
@@ -939,12 +957,15 @@ impl Scripts {
         file: Option<&Path>,
         vars: &[ScriptVariable],
     ) -> std::result::Result<Command, String> {
-        let args = variables::expand(&script.spec.args, vars);
+        let args = script_args(&script.spec.args, vars);
         let mut command = match script.spec.source {
             ScriptSource::Program => {
                 let program = variables::expand(script.spec.program.trim(), vars);
                 if program.is_empty() {
                     return Err("no program is set.".into());
+                }
+                if is_command_prompt(Path::new(&program)) {
+                    check_for_command_prompt(&script.spec.args, vars)?;
                 }
                 Command::new(program)
             }
@@ -962,13 +983,13 @@ impl Scripts {
                         let info = self.runtime(id).ok_or_else(|| {
                             format!("{} isn't installed on this PC.", runtimes::display_name(id))
                         })?;
-                        runtimes::command(&info, file)
+                        runtimes::command(&info, file)?
                     }
                     None => Command::new(file),
                 }
             }
         };
-        platform::add_raw_args(&mut command, &args);
+        command.args(args);
         Ok(command)
     }
 
@@ -988,6 +1009,63 @@ impl Scripts {
         ));
         File::create(&path).ok().map(|f| (path, f))
     }
+}
+
+/// A script's arguments: the template split into arguments first (Windows rules on Windows),
+/// then the placeholders filled into each, so a value stays one argument whatever spaces or
+/// quotes it has (review finding H6). An unquoted argument that comes out empty (`{Tags}` of a
+/// game without tags) is left out; `""` passes an empty one.
+pub(crate) fn script_args(template: &str, vars: &[ScriptVariable]) -> Vec<String> {
+    platform::split_template(template)
+        .into_iter()
+        .map(|arg| (variables::expand(&arg.text, vars), arg.quoted))
+        .filter(|(text, quoted)| *quoted || !text.is_empty())
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// Why a script did not start, in words: the standard library refuses batch file arguments it
+/// can't quote safely for `cmd`.
+fn start_error(err: &std::io::Error) -> String {
+    if err.kind() == std::io::ErrorKind::InvalidInput && err.to_string().contains("batch file") {
+        "a value in its arguments can't be passed to a batch file safely (the Command Prompt \
+         would treat parts of it as commands). Read it from its QK_ environment variable instead."
+            .into()
+    } else {
+        err.to_string()
+    }
+}
+
+/// Whether `program` is the Command Prompt, which parses its command line itself.
+fn is_command_prompt(program: &Path) -> bool {
+    program
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe") || n.eq_ignore_ascii_case("cmd"))
+}
+
+/// Characters the Command Prompt acts on wherever they are in its command line.
+const CMD_SPECIAL: &[char] = &['&', '|', '<', '>', '^', '%', '"', '!', '\r', '\n'];
+
+/// `cmd.exe` doesn't split its command line by the usual rules, so a placeholder value with `&`,
+/// `|`, quotes and the like could run commands. Such values are refused; the QK_ environment
+/// variables pass them safely.
+fn check_for_command_prompt(
+    template: &str,
+    vars: &[ScriptVariable],
+) -> std::result::Result<(), String> {
+    let lower = template.to_lowercase();
+    for var in vars {
+        let used = lower.contains(&format!("{{{}}}", var.placeholder.to_lowercase()));
+        if used && var.value.contains(CMD_SPECIAL) {
+            return Err(format!(
+                "the value of {{{}}} contains characters the Command Prompt would treat as \
+                 commands (like & or \"), so it is not passed. Read it from %{}% instead.",
+                var.placeholder, var.env
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The processes started by `root`, directly or through others.

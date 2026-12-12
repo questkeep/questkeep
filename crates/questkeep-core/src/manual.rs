@@ -10,8 +10,25 @@ use crate::error::{CoreError, Result};
 pub enum ManualTarget {
     /// An http(s) address, opened in the browser.
     Url(String),
-    /// An existing file, opened with its system handler.
+    /// An existing document (see [`is_document`]), opened with its system handler.
     File(PathBuf),
+    /// An existing file of another type (a program, a link, a script): never opened, only shown
+    /// in the file manager, because its system handler would run it.
+    Reveal(PathBuf),
+}
+
+/// File types a manual opens as: documents and pictures, never programs or scripts.
+const DOCUMENT_EXTENSIONS: &[&str] = &[
+    "pdf", "txt", "md", "markdown", "htm", "html", "rtf", "png", "jpg", "jpeg", "gif", "bmp",
+    "webp", "svg", "tif", "tiff",
+];
+
+/// Whether `path` has a document extension (pdf, txt, html, md, pictures): the only files
+/// "Open manual" opens with their system handler.
+pub fn is_document(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DOCUMENT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Whether `text` is an http or https address.
@@ -47,8 +64,10 @@ pub fn resolve(manual: Option<&str>, install_dir: Option<&str>) -> Result<Manual
             }
         }
     };
-    if full.is_file() {
+    if full.is_file() && is_document(&full) {
         Ok(ManualTarget::File(full))
+    } else if full.is_file() {
+        Ok(ManualTarget::Reveal(full))
     } else {
         Err(CoreError::Invalid(format!(
             "The manual was not found: {}",
@@ -87,6 +106,45 @@ mod tests {
             resolve(Some(&absolute.to_string_lossy()), None).unwrap(),
             ManualTarget::File(absolute)
         );
+    }
+
+    #[test]
+    fn only_documents_open_and_other_files_are_shown() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_string_lossy().to_string();
+        for name in [
+            "Manual.PDF",
+            "readme.txt",
+            "guide.html",
+            "notes.md",
+            "map.png",
+        ] {
+            std::fs::write(tmp.path().join(name), b"x").unwrap();
+            assert_eq!(
+                resolve(Some(name), Some(&dir)).unwrap(),
+                ManualTarget::File(tmp.path().join(name)),
+                "{name}"
+            );
+        }
+        for name in [
+            "setup.exe",
+            "run.bat",
+            "Manual.lnk",
+            "x.cmd",
+            "a.ps1",
+            "noext",
+            "m.url",
+        ] {
+            std::fs::write(tmp.path().join(name), b"x").unwrap();
+            assert_eq!(
+                resolve(Some(name), Some(&dir)).unwrap(),
+                ManualTarget::Reveal(tmp.path().join(name)),
+                "{name}"
+            );
+        }
+        // A folder is no manual.
+        std::fs::create_dir(tmp.path().join("docs.pdf")).unwrap();
+        assert!(resolve(Some("docs.pdf"), Some(&dir)).is_err());
     }
 
     #[test]

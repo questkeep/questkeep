@@ -429,7 +429,7 @@ fn icon_jobs_use_the_store_icon_then_the_cover_and_retry_without_a_cover() {
     let mut providers = ProviderRegistry::new();
     providers.register(Arc::new(IconStore(src)));
     let events = EventBus::new();
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(4096);
     events.subscribe(move |event| {
         let _ = tx.send(event.clone());
     });
@@ -501,7 +501,7 @@ fn icon_jobs_use_the_store_icon_then_the_cover_and_retry_without_a_cover() {
 #[test]
 fn pending_jobs_report_new_work_the_end_and_throttled_progress() {
     let events = EventBus::new();
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(4096);
     events.subscribe(move |event| {
         if let CoreEvent::BackgroundWork { queue, pending } = event {
             let _ = tx.send((*queue, *pending));

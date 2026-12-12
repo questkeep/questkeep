@@ -44,6 +44,7 @@ mod tests;
 mod tools;
 mod views;
 
+pub use installs::AddGameWatches;
 pub use shortcuts::ShortcutResult;
 pub use sync::SyncTrigger;
 
@@ -669,7 +670,7 @@ impl Library {
         let action = provider.launcher().ok_or_else(|| {
             CoreError::Invalid(format!("{} isn't installed on this PC.", provider.name()))
         })?;
-        run_store_action(&action)
+        run_store_action(&action, &crate::platform::UriPolicy::store(&*provider))
             .map_err(|err| CoreError::Launch(format!("Could not open {}: {err}", provider.name())))
     }
 

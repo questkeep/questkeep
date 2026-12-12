@@ -39,29 +39,34 @@ pub fn close_windows(pids: &[u32]) {
     signal(pids, "-TERM");
 }
 
-/// Ends these processes right away.
-pub fn terminate(pids: &[u32]) {
+/// Ends these processes right away. Each comes with the executable file name it had when it was
+/// seen: on Windows it is opened once, its name checked and it is ended through that handle, so
+/// a process that got a reused id is left alone (review finding L8).
+pub fn terminate(processes: &[(u32, String)]) {
     #[cfg(windows)]
-    {
-        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-        use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_TERMINATE, TerminateProcess,
-        };
-        for &pid in pids {
-            // SAFETY: opening a process by id; the handle is checked and closed below.
-            let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
-            if handle.is_null() {
-                tracing::debug!(pid, "could not open a process to end it");
-                continue;
+    for (pid, expected) in processes {
+        match super::ProcessRef::open_to_end(*pid) {
+            Some((name, process)) if name.eq_ignore_ascii_case(expected) => {
+                if !process.terminate() {
+                    tracing::debug!(pid, name, "could not end a process");
+                }
             }
-            // SAFETY: a fresh, valid handle owned from here on; dropping it closes it.
-            let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-            // SAFETY: a valid handle opened with PROCESS_TERMINATE.
-            unsafe { TerminateProcess(handle.as_raw_handle(), 1) };
+            Some((name, _)) => {
+                tracing::info!(
+                    pid,
+                    name,
+                    expected,
+                    "not ending a process: its id was reused"
+                );
+            }
+            None => tracing::debug!(pid, "could not open a process to end it"),
         }
     }
     #[cfg(not(windows))]
-    signal(pids, "-KILL");
+    signal(
+        &processes.iter().map(|(pid, _)| *pid).collect::<Vec<_>>(),
+        "-KILL",
+    );
 }
 
 #[cfg(not(windows))]
@@ -77,5 +82,27 @@ fn signal(pids: &[u32], which: &str) {
         .status();
     if let Err(err) = result {
         tracing::debug!(%err, "could not signal processes");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ends_only_the_process_it_was_told_about() {
+        let mut child = std::process::Command::new("ping.exe")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        // Another name under that id (as if the id was reused): left running.
+        terminate(&[(pid, "steam.exe".into())]);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(child.try_wait().unwrap().is_none(), "still running");
+        terminate(&[(pid, "PING.EXE".into())]);
+        let status = child.wait().unwrap();
+        assert_eq!(status.code(), Some(1));
     }
 }

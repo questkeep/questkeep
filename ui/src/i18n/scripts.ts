@@ -88,7 +88,7 @@ const en = {
   browse: "Browse…",
   arguments: "Arguments",
   argsHint:
-    "Placeholders are inserted as they are; put quotes around values that can contain spaces.",
+    "Each placeholder stays one argument, even with spaces or quotes in its value, so don't add quotes around it. Scripts can also read the values from QK_ environment variables.",
   scriptArgs: "Arguments for the script (optional)",
   preview: "Preview for {game}",
   previewNoGame: "Preview",
@@ -273,7 +273,7 @@ export const scriptsText: Translations<typeof en> = {
     browse: "Durchsuchen…",
     arguments: "Argumente",
     argsHint:
-      "Platzhalter werden unverändert eingesetzt; setze Werte, die Leerzeichen enthalten können, in Anführungszeichen.",
+      "Jeder Platzhalter bleibt ein einzelnes Argument, auch mit Leer- oder Anführungszeichen im Wert, setze ihn also nicht in Anführungszeichen. Skripte können die Werte auch aus den QK_-Umgebungsvariablen lesen.",
     scriptArgs: "Argumente für das Skript (optional)",
     preview: "Vorschau für {game}",
     previewNoGame: "Vorschau",
@@ -452,7 +452,7 @@ export const scriptsText: Translations<typeof en> = {
     browse: "Parcourir…",
     arguments: "Arguments",
     argsHint:
-      "Les marqueurs sont insérés tels quels ; mettez des guillemets autour des valeurs pouvant contenir des espaces.",
+      "Chaque marqueur reste un seul argument, même si sa valeur contient des espaces ou des guillemets : ne l'entourez donc pas de guillemets. Les scripts peuvent aussi lire les valeurs dans les variables d'environnement QK_.",
     scriptArgs: "Arguments du script (facultatif)",
     preview: "Aperçu pour {game}",
     previewNoGame: "Aperçu",
@@ -630,7 +630,7 @@ export const scriptsText: Translations<typeof en> = {
     browse: "Sfoglia…",
     arguments: "Argomenti",
     argsHint:
-      "I segnaposto vengono inseriti così come sono; metti tra virgolette i valori che possono contenere spazi.",
+      "Ogni segnaposto resta un solo argomento, anche se il valore contiene spazi o virgolette, quindi non metterlo tra virgolette. Gli script possono anche leggere i valori dalle variabili d'ambiente QK_.",
     scriptArgs: "Argomenti per lo script (facoltativo)",
     preview: "Anteprima per {game}",
     previewNoGame: "Anteprima",
@@ -808,7 +808,7 @@ export const scriptsText: Translations<typeof en> = {
     browse: "Examinar…",
     arguments: "Argumentos",
     argsHint:
-      "Los marcadores se insertan tal cual; pon comillas alrededor de los valores que puedan contener espacios.",
+      "Cada marcador sigue siendo un solo argumento, aunque su valor tenga espacios o comillas, así que no lo pongas entre comillas. Los scripts también pueden leer los valores de las variables de entorno QK_.",
     scriptArgs: "Argumentos del script (opcional)",
     preview: "Vista previa para {game}",
     previewNoGame: "Vista previa",
@@ -985,7 +985,7 @@ export const scriptsText: Translations<typeof en> = {
     browse: "Procurar…",
     arguments: "Argumentos",
     argsHint:
-      "Os marcadores são inseridos tal como estão; ponha aspas em volta dos valores que possam ter espaços.",
+      "Cada marcador continua sendo um único argumento, mesmo com espaços ou aspas no valor, então não coloque aspas em volta dele. Os scripts também podem ler os valores das variáveis de ambiente QK_.",
     scriptArgs: "Argumentos do script (opcional)",
     preview: "Pré-visualização para {game}",
     previewNoGame: "Pré-visualização",

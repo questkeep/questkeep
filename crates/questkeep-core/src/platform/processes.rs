@@ -28,6 +28,59 @@ impl ProcessRef {
         }
     }
 
+    /// Opens process `pid` to end it, with the file name of its executable (`None` when it
+    /// can't be opened or read). The handle keeps the id: checking the name and ending the
+    /// process through it can't hit another process that got the id in between (review finding
+    /// L8).
+    #[cfg(windows)]
+    pub fn open_to_end(pid: u32) -> Option<(String, Self)> {
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW,
+        };
+        // SAFETY: opening a process by id; the handle is owned by the returned `ProcessRef`,
+        // which closes it.
+        let handle = unsafe {
+            OpenProcess(
+                PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                0,
+                pid,
+            )
+        };
+        if handle.is_null() {
+            return None;
+        }
+        let process = Self {
+            handle: handle as isize,
+        };
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: the buffer is local and its length is passed along; the handle is open.
+        let ok = unsafe {
+            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len)
+        };
+        if ok == 0 {
+            return None;
+        }
+        let path = String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())]);
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())?;
+        Some((name, process))
+    }
+
+    /// Ends the process right away. `false` when there is no handle or Windows refused.
+    #[cfg(windows)]
+    pub fn terminate(&self) -> bool {
+        use windows_sys::Win32::System::Threading::TerminateProcess;
+        if self.handle == 0 {
+            return false;
+        }
+        // SAFETY: the handle is owned by `self`, open until drop, and was opened with
+        // PROCESS_TERMINATE by `open_to_end`.
+        unsafe { TerminateProcess(self.handle as _, 1) != 0 }
+    }
+
     /// Whether the process is known to have exited.
     pub fn has_exited(&self) -> bool {
         #[cfg(windows)]

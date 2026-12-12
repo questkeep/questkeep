@@ -90,6 +90,7 @@ impl LaunchHooks for Automation {
                 p.launcher_process(),
                 inner.probe.as_ref(),
             )
+            .map(|plan| plan.with_uris(crate::platform::UriPolicy::store(&**p)))
         });
         let scripts = inner
             .scripts

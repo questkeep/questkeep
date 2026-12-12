@@ -16,7 +16,7 @@ use crate::launcher::{LaunchOutcome, ProcInfo, ProcessProbe, RunningGames};
 use crate::notifications::{
     NewNotification, NotificationAction, NotificationSource, Notifications,
 };
-use crate::platform;
+use crate::platform::{self, UriPolicy};
 use crate::settings::{LauncherClosePolicy, Settings};
 
 /// How long a launcher asked to close may take before it is ended by force.
@@ -34,6 +34,9 @@ pub(super) struct LauncherPlan {
     pub was_running: bool,
     pub delay: Duration,
     pub min_session: Duration,
+    /// The links its close command may open: the store's (https only until
+    /// [`with_uris`](Self::with_uris)).
+    pub uris: UriPolicy,
 }
 
 impl LauncherPlan {
@@ -63,7 +66,16 @@ impl LauncherPlan {
             was_running,
             delay: Duration::from_secs(u64::from(settings.launcher_close_delay_seconds)),
             min_session: Duration::from_secs(u64::from(settings.launcher_close_min_minutes) * 60),
+            uris: UriPolicy::Store {
+                name: store_name.to_string(),
+                schemes: Vec::new(),
+            },
         })
+    }
+
+    /// The plan with the links its store may open.
+    pub fn with_uris(self, uris: UriPolicy) -> Self {
+        Self { uris, ..self }
     }
 
     /// Whether the launcher is to be closed after this outcome (before the wait and the check
@@ -136,14 +148,17 @@ fn close_now(plan: &LauncherPlan, context: &CloseContext) {
     };
     match &plan.process.close {
         LauncherClose::Command(action) => {
-            if let Err(err) = run_action(action) {
+            if let Err(err) = run_action(action, &plan.uris) {
                 warn(format!(
                     "{} could not be asked to close: {err}",
                     plan.store_name
                 ));
             }
         }
-        LauncherClose::ForceQuit => platform::terminate(&pids),
+        LauncherClose::ForceQuit => platform::terminate(&procs_of(
+            &context.probe.snapshot(),
+            &plan.process.process_names,
+        )),
         LauncherClose::CloseWindows { process_names } => {
             let names = if process_names.is_empty() {
                 &plan.process.process_names
@@ -154,7 +169,7 @@ fn close_now(plan: &LauncherPlan, context: &CloseContext) {
             let asked = Instant::now();
             loop {
                 std::thread::sleep(CLOSE_POLL);
-                let left = pids_of(&context.probe.snapshot(), &plan.process.process_names);
+                let left = procs_of(&context.probe.snapshot(), &plan.process.process_names);
                 if left.is_empty() {
                     return;
                 }
@@ -172,9 +187,12 @@ fn close_now(plan: &LauncherPlan, context: &CloseContext) {
 }
 
 /// Runs a store's close command (an executable with arguments, or a URI).
-fn run_action(action: &questkeep_store_api::model::PlayAction) -> std::io::Result<()> {
+fn run_action(
+    action: &questkeep_store_api::model::PlayAction,
+    uris: &UriPolicy,
+) -> std::io::Result<()> {
     match action.kind {
-        ActionKind::Uri => platform::open_uri(&action.target),
+        ActionKind::Uri => platform::open_uri(&action.target, uris),
         ActionKind::File => {
             let mut command = Command::new(&action.target);
             command
@@ -188,6 +206,16 @@ fn run_action(action: &questkeep_store_api::model::PlayAction) -> std::io::Resul
             command.spawn().map(drop)
         }
     }
+}
+
+/// The processes whose executable file name is one of `names` (case-insensitive), with that
+/// name, for [`platform::terminate`].
+fn procs_of(snapshot: &[ProcInfo], names: &[String]) -> Vec<(u32, String)> {
+    snapshot
+        .iter()
+        .filter(|p| names.iter().any(|n| n.eq_ignore_ascii_case(&p.name)))
+        .map(|p| (p.pid, p.name.clone()))
+        .collect()
 }
 
 /// Ids of the processes whose executable file name is one of `names` (case-insensitive).
@@ -279,6 +307,36 @@ mod tests {
         assert!(!if_started.wants_close(&outcome(600)));
         let if_started = plan(LauncherClosePolicy::IfStartedByGame, &idle).unwrap();
         assert!(if_started.wants_close(&outcome(600)));
+    }
+
+    #[test]
+    fn close_commands_open_only_the_stores_links() {
+        let steam = UriPolicy::Store {
+            name: "Steam".into(),
+            schemes: vec!["steam".into()],
+        };
+        let close =
+            |target: &str| run_action(&questkeep_store_api::model::PlayAction::uri(target), &steam);
+        let err = close("file:///C:/x.exe").unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(close("uplay://exit").is_err());
+        close("steam://exit").unwrap();
+        assert!(
+            platform::opened()
+                .lock()
+                .unwrap()
+                .contains(&"steam://exit".to_string())
+        );
+        let plan = LauncherPlan::new(
+            &settings(LauncherClosePolicy::Always),
+            "steam",
+            "Steam",
+            Some(process()),
+            &Snapshot(Mutex::new(Vec::new())),
+        )
+        .unwrap();
+        assert!(matches!(&plan.uris, UriPolicy::Store { schemes, .. } if schemes.is_empty()));
+        assert_eq!(plan.with_uris(steam.clone()).uris, steam);
     }
 
     #[test]

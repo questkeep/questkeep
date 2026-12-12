@@ -362,7 +362,8 @@ impl Library {
             .ok_or_else(|| CoreError::Invalid("That tool is gone.".into()))?;
         let action = &tool.action;
         match action.kind {
-            ActionKind::Uri => platform::open_uri(&action.target)
+            // Tools are typed by the user in the Edit dialog.
+            ActionKind::Uri => platform::open_uri(&action.target, &platform::UriPolicy::User)
                 .map_err(|e| CoreError::Launch(format!("Could not open '{}': {e}", action.target))),
             ActionKind::File => {
                 let game = self.db.get_game(entry)?;

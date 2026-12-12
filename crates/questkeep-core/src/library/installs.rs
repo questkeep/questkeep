@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::error::{CoreError, Result};
 use crate::events::CoreEvent;
 use crate::model::{ActionKind, PlayAction};
+use crate::platform::UriPolicy;
 use crate::providers::ProviderError;
 use questkeep_store_api::model::{AddGameOption, AddGameSection, AddGameTarget};
 
@@ -60,7 +61,7 @@ impl Library {
             }
         };
         let action = self.install_action(target)?;
-        run_store_action(&action)
+        run_store_action(&action, &self.store_uris(target)?)
             .map_err(|err| CoreError::Launch(format!("Could not start the install: {err}")))?;
         let game = self.db.get_game(target)?;
         if let Some(source_game_id) = &game.source_game_id {
@@ -252,8 +253,20 @@ impl Library {
             None => self.play_target(id, None)?.id,
         };
         let action = self.uninstall_action(target)?;
-        run_store_action(&action)
+        run_store_action(&action, &self.store_uris(target)?)
             .map_err(|err| CoreError::Launch(format!("Could not start the uninstall: {err}")))
+    }
+
+    /// The links the store of game `id` may open (https only for a store that is gone).
+    pub(super) fn store_uris(&self, id: Uuid) -> Result<UriPolicy> {
+        let source = self.db.get_game(id)?.source;
+        Ok(match self.providers.get(&source) {
+            Some(provider) => UriPolicy::store(&*provider),
+            None => UriPolicy::Store {
+                name: source,
+                schemes: Vec::new(),
+            },
+        })
     }
 
     /// The store action that shows a game on its page in the store's launcher.
@@ -277,18 +290,27 @@ impl Library {
     /// `copy` picks the store for a game owned in several; by default the first copy (in play
     /// order) whose store has such a page.
     pub fn open_launcher_page(&self, id: Uuid, copy: Option<Uuid>) -> Result<()> {
-        let action = match copy {
-            Some(copy) => self.launcher_page_action(self.copy_of(id, copy)?)?,
+        let (target, action) = match copy {
+            Some(copy) => {
+                let copy = self.copy_of(id, copy)?;
+                (copy, self.launcher_page_action(copy)?)
+            }
             None => {
                 let entry = self.db.get_entry(id)?;
                 entry
                     .copies
                     .iter()
-                    .find_map(|c| self.launcher_page_action(c.id).ok())
-                    .map_or_else(|| self.launcher_page_action(entry.id), Ok)?
+                    .find_map(|c| self.launcher_page_action(c.id).ok().map(|a| (c.id, a)))
+                    .map_or_else(
+                        || {
+                            self.launcher_page_action(entry.id)
+                                .map(|action| (entry.id, action))
+                        },
+                        Ok,
+                    )?
             }
         };
-        run_store_action(&action)
+        run_store_action(&action, &self.store_uris(target)?)
             .map_err(|err| CoreError::Launch(format!("Could not open the launcher: {err}")))
     }
 
@@ -321,7 +343,7 @@ impl Library {
                 )));
             }
             let before = before();
-            crate::platform::open_uri(url).map_err(|err| {
+            crate::platform::open_uri(url, &UriPolicy::Web).map_err(|err| {
                 CoreError::Launch(format!("Could not open {url} in the browser: {err}"))
             })?;
             return Ok(before);
@@ -335,9 +357,10 @@ impl Library {
         let before = before();
         if let AddGameTarget::Uri { uri } = &option.opens {
             crate::providers::platform::allow_foreground_handoff();
-            run_store_action(&PlayAction::uri(uri.clone())).map_err(|err| {
-                CoreError::Launch(format!("Could not open {}: {err}", provider.name()))
-            })?;
+            run_store_action(&PlayAction::uri(uri.clone()), &UriPolicy::store(&*provider))
+                .map_err(|err| {
+                    CoreError::Launch(format!("Could not open {}: {err}", provider.name()))
+                })?;
             return Ok(before);
         }
         if let AddGameTarget::Launcher { args, keys } = option.opens {
@@ -349,7 +372,7 @@ impl Library {
             );
             // The user just chose this in the menu: the launcher may come to the front.
             crate::providers::platform::allow_foreground_handoff();
-            run_store_action(&action).map_err(|err| {
+            run_store_action(&action, &UriPolicy::store(&*provider)).map_err(|err| {
                 CoreError::Launch(format!("Could not open {}: {err}", provider.name()))
             })?;
             if let Some(keys) = keys {
@@ -387,14 +410,28 @@ impl Library {
         interval: std::time::Duration,
         timeout: std::time::Duration,
     ) -> bool {
-        let deadline = std::time::Instant::now() + timeout;
-        while std::time::Instant::now() < deadline {
+        let watches = AddGameWatches::new();
+        watches.begin(provider_id, std::time::Instant::now() + timeout);
+        self.wait_for_new_games_in(&watches, provider_id, before, interval)
+    }
+
+    /// [`Self::wait_for_new_games`] for the watch of `provider_id` in `watches`, until its
+    /// deadline, which another click may move (see [`AddGameWatches::begin`]). Ends the watch.
+    pub fn wait_for_new_games_in(
+        &self,
+        watches: &AddGameWatches,
+        provider_id: &str,
+        before: &std::collections::HashSet<String>,
+        interval: std::time::Duration,
+    ) -> bool {
+        while !watches.end_if_due(provider_id, std::time::Instant::now()) {
             std::thread::sleep(interval);
             if self
                 .installed_ids(provider_id)
                 .iter()
                 .any(|id| !before.contains(id))
             {
+                watches.end(provider_id);
                 if let Err(err) = self.sync(provider_id, SyncTrigger::AddGame) {
                     tracing::warn!(provider = provider_id, %err, "scan after adding a game failed");
                 }
@@ -402,6 +439,62 @@ impl Library {
             }
         }
         false
+    }
+}
+
+/// The stores whose Add game option is being watched for a new game, with when each watch ends:
+/// one watch per store, however often the option is clicked (review finding L13).
+#[derive(Debug, Default)]
+pub struct AddGameWatches(std::sync::Mutex<std::collections::BTreeMap<String, std::time::Instant>>);
+
+impl AddGameWatches {
+    pub const fn new() -> Self {
+        Self(std::sync::Mutex::new(std::collections::BTreeMap::new()))
+    }
+
+    fn watches(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<String, std::time::Instant>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Watches `store` until `until`. `true`: a new watch, the caller starts its worker;
+    /// `false`: a watch runs already and now lasts until `until` (if that is later).
+    pub fn begin(&self, store: &str, until: std::time::Instant) -> bool {
+        let mut watches = self.watches();
+        match watches.get_mut(store) {
+            Some(deadline) => {
+                *deadline = (*deadline).max(until);
+                false
+            }
+            None => {
+                watches.insert(store.to_string(), until);
+                true
+            }
+        }
+    }
+
+    /// Ends the watch of `store` when its time is up at `now` (in one step with the check, so an
+    /// extension can't get lost); `true` when it ended or isn't there.
+    pub fn end_if_due(&self, store: &str, now: std::time::Instant) -> bool {
+        let mut watches = self.watches();
+        match watches.get(store) {
+            Some(deadline) if *deadline > now => false,
+            _ => {
+                watches.remove(store);
+                true
+            }
+        }
+    }
+
+    pub fn end(&self, store: &str) {
+        self.watches().remove(store);
+    }
+
+    pub fn is_watching(&self, store: &str) -> bool {
+        self.watches().contains_key(store)
     }
 }
 
@@ -458,10 +551,11 @@ pub(super) fn with_extra_args(mut action: PlayAction, extra: &str) -> PlayAction
     action
 }
 
-/// Opens a store URI or starts a program (installer or uninstaller) without tracking it.
-pub(super) fn run_store_action(action: &PlayAction) -> std::io::Result<()> {
+/// Opens a store URI (one `uris` allows) or starts a program (installer or uninstaller) without
+/// tracking it.
+pub(super) fn run_store_action(action: &PlayAction, uris: &UriPolicy) -> std::io::Result<()> {
     match action.kind {
-        ActionKind::Uri => crate::platform::open_uri(&action.target),
+        ActionKind::Uri => crate::platform::open_uri(&action.target, uris),
         ActionKind::File => {
             let mut command = std::process::Command::new(&action.target);
             if let Some(args) = action.args.as_deref().filter(|a| !a.trim().is_empty()) {
@@ -484,5 +578,30 @@ pub(super) fn run_store_action(action: &PlayAction) -> std::io::Result<()> {
                 Err(err) => Err(err),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod watch_tests {
+    use std::time::{Duration, Instant};
+
+    use super::AddGameWatches;
+
+    #[test]
+    fn one_watch_per_store_and_a_click_extends_it() {
+        let watches = AddGameWatches::new();
+        let now = Instant::now();
+        assert!(watches.begin("prism", now + Duration::from_secs(600)));
+        // A second click: no second watch, the time is extended.
+        assert!(!watches.begin("prism", now + Duration::from_secs(900)));
+        assert!(watches.begin("other", now + Duration::from_secs(600)));
+        assert!(!watches.end_if_due("prism", now + Duration::from_secs(700)));
+        assert!(watches.end_if_due("prism", now + Duration::from_secs(900)));
+        assert!(!watches.is_watching("prism"));
+        // An earlier deadline never shortens a watch.
+        assert!(!watches.begin("other", now));
+        assert!(!watches.end_if_due("other", now + Duration::from_secs(1)));
+        watches.end("other");
+        assert!(watches.end_if_due("other", now), "gone counts as ended");
     }
 }

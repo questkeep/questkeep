@@ -84,7 +84,7 @@ pub(super) enum Control {
 
 /// The running watcher thread.
 pub(super) struct WatcherHandle {
-    pub(super) control: mpsc::Sender<Control>,
+    pub(super) control: mpsc::SyncSender<Control>,
     pub(super) thread: JoinHandle<()>,
 }
 

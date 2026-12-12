@@ -161,8 +161,27 @@ pub fn for_extension(file: &Path) -> Option<RuntimeId> {
     }
 }
 
-/// A command that runs `script` with `runtime`; the caller appends the user's arguments.
-pub fn command(runtime: &RuntimeInfo, script: &Path) -> Command {
+/// Whether `file` is a batch file (`.bat` or `.cmd`).
+fn is_batch_file(file: &Path) -> bool {
+    file.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+}
+
+/// A command that runs `script` with `runtime`; the caller appends the arguments, one by one.
+/// Command Prompt scripts are started directly (they must be `.bat` or `.cmd` files): the
+/// standard library then quotes the arguments for `cmd` and refuses those it can't pass safely,
+/// which `cmd /c <file> <arguments>` would not.
+pub fn command(runtime: &RuntimeInfo, script: &Path) -> Result<Command, String> {
+    if runtime.id == RuntimeId::Cmd {
+        if !is_batch_file(script) {
+            return Err(format!(
+                "Command Prompt scripts must be .bat or .cmd files; {} is not.",
+                script.display()
+            ));
+        }
+        return Ok(Command::new(script));
+    }
     let mut command = Command::new(&runtime.path);
     match runtime.id {
         RuntimeId::Pwsh | RuntimeId::WindowsPowershell => {
@@ -176,14 +195,11 @@ pub fn command(runtime: &RuntimeInfo, script: &Path) -> Command {
                 ])
                 .arg(script);
         }
-        RuntimeId::Cmd => {
-            command.args(["/d", "/c"]).arg(script);
-        }
-        RuntimeId::Bash | RuntimeId::Python => {
+        RuntimeId::Bash | RuntimeId::Python | RuntimeId::Cmd => {
             command.arg(script);
         }
     }
-    command
+    Ok(command)
 }
 
 #[cfg(test)]
@@ -222,6 +238,32 @@ mod tests {
             assert_eq!(ids, RuntimeId::ALL);
             assert_eq!(found[4].path, py.display().to_string());
         }
+    }
+
+    #[test]
+    fn command_prompt_scripts_start_as_batch_files() {
+        let cmd = RuntimeInfo {
+            id: RuntimeId::Cmd,
+            name: "Command Prompt".into(),
+            path: "C:/Windows/System32/cmd.exe".into(),
+            extension: "cmd".into(),
+        };
+        let batch = command(&cmd, Path::new("C:/scripts/x.CMD")).unwrap();
+        assert_eq!(batch.get_program(), "C:/scripts/x.CMD");
+        assert_eq!(batch.get_args().count(), 0);
+        assert!(command(&cmd, Path::new("C:/scripts/x.bat")).is_ok());
+        let err = command(&cmd, Path::new("C:/scripts/x.txt")).unwrap_err();
+        assert!(err.contains(".bat or .cmd"), "{err}");
+
+        let python = RuntimeInfo {
+            id: RuntimeId::Python,
+            name: "Python".into(),
+            path: "py.exe".into(),
+            extension: "py".into(),
+        };
+        let py = command(&python, Path::new("a.py")).unwrap();
+        assert_eq!(py.get_program(), "py.exe");
+        assert_eq!(py.get_args().collect::<Vec<_>>(), ["a.py"]);
     }
 
     #[test]

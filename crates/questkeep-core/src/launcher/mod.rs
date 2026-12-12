@@ -34,7 +34,8 @@ use crate::db::Database;
 use crate::error::{CoreError, Result};
 use crate::events::{CoreEvent, EventBus};
 use crate::model::{ActionKind, Game, TrackingMode};
-use crate::platform;
+use crate::platform::{self, UriPolicy};
+use crate::providers::ProviderRegistry;
 
 /// Timing knobs; tests shorten them.
 #[derive(Debug, Clone, Copy)]
@@ -124,7 +125,7 @@ impl LaunchOutcome {
 
 /// A launch from Questkeep: reserved while the game starts, then its tracker thread.
 struct ActiveSession {
-    stop: mpsc::Sender<()>,
+    stop: mpsc::SyncSender<()>,
     /// `None` while the game is being started (the launch is reserved).
     handle: Option<JoinHandle<()>>,
     /// Tells this launch from a later one of the same game.
@@ -178,6 +179,68 @@ pub struct Launcher {
     outside: Arc<Mutex<HashSet<Uuid>>>,
     watcher: Mutex<Option<watcher::WatcherHandle>>,
     hooks: Mutex<Option<Arc<dyn LaunchHooks>>>,
+    uri_rules: Mutex<Option<UriRules>>,
+}
+
+/// Which links a launch may open (review finding M1): a store game's launch opens only its
+/// store's [`uri_schemes`](questkeep_store_api::LibraryProvider::uri_schemes) and https; a
+/// manual game's launch and a link profile the user typed may open any link that isn't
+/// dangerous.
+#[derive(Clone)]
+pub struct UriRules {
+    db: Arc<Database>,
+    providers: ProviderRegistry,
+}
+
+impl UriRules {
+    pub fn new(db: Arc<Database>, providers: ProviderRegistry) -> Self {
+        Self { db, providers }
+    }
+
+    /// The policy for launching `game` (a copy with its launch profile applied).
+    pub fn for_game(&self, game: &Game) -> UriPolicy {
+        if game.source == crate::model::MANUAL_SOURCE || self.is_users_profile(game) {
+            return UriPolicy::User;
+        }
+        match self.providers.get(&game.source) {
+            Some(provider) => UriPolicy::store(&*provider),
+            None => unknown_store(game),
+        }
+    }
+
+    /// Whether the game's link is one of its entry's own launch profiles: typed by the user,
+    /// never written by a store.
+    fn is_users_profile(&self, game: &Game) -> bool {
+        let Some(action) = game.play_action.as_ref() else {
+            return false;
+        };
+        let rows = self
+            .db
+            .entry_of(game.id)
+            .and_then(|entry| self.db.profile_rows(entry));
+        rows.is_ok_and(|rows| {
+            rows.iter().any(|row| {
+                row.entry_id.is_some()
+                    && row
+                        .action
+                        .as_ref()
+                        .is_some_and(|a| a.kind == action.kind && a.target == action.target)
+            })
+        })
+    }
+}
+
+/// The policy without [`UriRules`] (tests), and for a store that is gone (a removed plugin): a
+/// manual game's links are the user's, anything else may open https only.
+fn unknown_store(game: &Game) -> UriPolicy {
+    if game.source == crate::model::MANUAL_SOURCE {
+        UriPolicy::User
+    } else {
+        UriPolicy::Store {
+            name: game.source.clone(),
+            schemes: Vec::new(),
+        }
+    }
 }
 
 impl Launcher {
@@ -206,6 +269,27 @@ impl Launcher {
             outside: Arc::new(Mutex::new(HashSet::new())),
             watcher: Mutex::new(None),
             hooks: Mutex::new(None),
+            uri_rules: Mutex::new(None),
+        }
+    }
+
+    /// Sets which links launches may open (the app sets this once at start).
+    pub fn set_uri_rules(&self, rules: UriRules) {
+        *self
+            .uri_rules
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(rules);
+    }
+
+    fn uri_policy(&self, game: &Game) -> UriPolicy {
+        let rules = self
+            .uri_rules
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match rules {
+            Some(rules) => rules.for_game(game),
+            None => unknown_store(game),
         }
     }
 
@@ -260,7 +344,8 @@ impl Launcher {
                 flag.store(true, Ordering::SeqCst);
             }
         });
-        let (control, receiver) = mpsc::channel();
+        // A few control messages at most; a send waits for the watcher's next look.
+        let (control, receiver) = mpsc::sync_channel(8);
         let shared = watcher::Shared {
             db: self.db.clone(),
             events: self.events.clone(),
@@ -342,6 +427,17 @@ impl Launcher {
         if action.target.trim().is_empty() {
             return Err(CoreError::Launch("The launch target is empty.".into()));
         }
+        let policy = self.uri_policy(game);
+        // A refused link fails before anything runs (pre scripts included).
+        if action.kind == ActionKind::Uri
+            && let Err(reason) = platform::check_uri(&action.target, &policy)
+        {
+            tracing::warn!(game = %game.id, target = action.target, %reason, "refused a launch link");
+            return Err(CoreError::Launch(format!(
+                "Could not open '{}': {reason}.",
+                action.target.trim()
+            )));
+        }
         // Reserved before anything starts, so a second Play (a double click, the tray and `qk`
         // at once) is refused instead of starting the game twice.
         let reservation = self
@@ -355,7 +451,7 @@ impl Launcher {
                     game_id: game.id,
                     name: game.name.clone(),
                     matcher: None,
-                    start: Some(game.clone()),
+                    start: Some((game.clone(), policy)),
                     ignored: IgnoredPrograms::new(&game.ignored_processes),
                     child: None,
                     session,
@@ -365,7 +461,7 @@ impl Launcher {
             return Ok(());
         }
 
-        let (matcher, child) = match start_game(game) {
+        let (matcher, child) = match start_game(game, &policy) {
             Ok(started) => started,
             Err(err) => {
                 if let Some(mut session) = session {
@@ -409,7 +505,8 @@ impl Launcher {
             return None;
         }
         let token = self.next_token.fetch_add(1, Ordering::SeqCst);
-        let (stop, receiver) = mpsc::channel();
+        // One stop is all a tracker hears.
+        let (stop, receiver) = mpsc::sync_channel(1);
         active.insert(
             id,
             ActiveSession {
@@ -531,7 +628,7 @@ impl Launcher {
         }
         let sessions: Vec<(Uuid, ActiveSession)> = self.active().drain().collect();
         for (_, session) in &sessions {
-            let _ = session.stop.send(());
+            let _ = session.stop.try_send(());
         }
         for (id, session) in sessions {
             if let Some(handle) = session.handle
@@ -557,7 +654,7 @@ fn untracked_message(name: &str) -> String {
 
 /// Starts the game's process (or opens its URI) and works out how to follow it. `None` as the
 /// matcher: the game runs but can't be tracked.
-fn start_game(game: &Game) -> Result<(Option<Matcher>, Option<Child>)> {
+fn start_game(game: &Game, policy: &UriPolicy) -> Result<(Option<Matcher>, Option<Child>)> {
     let action = game.play_action.as_ref().ok_or_else(|| {
         CoreError::Launch(format!("{} has no launch action configured.", game.name))
     })?;
@@ -609,7 +706,7 @@ fn start_game(game: &Game) -> Result<(Option<Matcher>, Option<Child>)> {
             Ok((matcher, Some(child)))
         }
         ActionKind::Uri => {
-            platform::open_uri(target)
+            platform::open_uri(target, policy)
                 .map_err(|e| CoreError::Launch(format!("Could not open '{target}': {e}")))?;
             let matcher = match action.tracking {
                 TrackingMode::Name => action.tracking_path.as_deref().map(Matcher::name),
@@ -627,7 +724,7 @@ struct TrackerStart {
     name: String,
     matcher: Option<Matcher>,
     /// The game to start on the tracker thread (after the session's work before the start).
-    start: Option<Game>,
+    start: Option<(Game, UriPolicy)>,
     ignored: IgnoredPrograms,
     child: Option<Child>,
     session: Option<Box<dyn LaunchSession>>,
@@ -637,7 +734,7 @@ struct Tracker {
     game_id: Uuid,
     name: String,
     matcher: Option<Matcher>,
-    start: Option<Game>,
+    start: Option<(Game, UriPolicy)>,
     ignored: IgnoredPrograms,
     child: Option<Child>,
     session: Option<Box<dyn LaunchSession>>,
@@ -698,7 +795,7 @@ impl Tracker {
     }
 
     /// The work before the start, then the start itself. `false`: the launch ended here.
-    fn start(&mut self, game: &Game) -> bool {
+    fn start(&mut self, game: &Game, policy: &UriPolicy) -> bool {
         if let Some(session) = self.session.as_mut()
             && let Err(message) = session.before_start()
         {
@@ -707,7 +804,7 @@ impl Tracker {
             self.end(&LaunchOutcome::not_run());
             return false;
         }
-        match start_game(game) {
+        match start_game(game, policy) {
             Ok((Some(matcher), child)) => {
                 tracing::info!(game = %self.game_id, name = %self.name, ?matcher, "game launched");
                 self.matcher = Some(matcher);
@@ -735,8 +832,8 @@ impl Tracker {
     }
 
     fn track(&mut self) {
-        if let Some(game) = self.start.take()
-            && !self.start(&game)
+        if let Some((game, policy)) = self.start.take()
+            && !self.start(&game, &policy)
         {
             return;
         }
@@ -921,12 +1018,38 @@ mod tests {
         bus.subscribe(move |ev| e.lock().unwrap().push(ev.clone()));
         let probe = Arc::new(FakeProbe::default());
         let launcher = Launcher::with_probe(db.clone(), bus, probe.clone(), fast());
+        let mut providers = ProviderRegistry::new();
+        providers.register(Arc::new(FakeStore));
+        launcher.set_uri_rules(UriRules::new(db.clone(), providers));
         Setup {
             db,
             probe,
             launcher,
             events,
             game,
+        }
+    }
+
+    /// The `test` store: its launches are `fake:` links.
+    struct FakeStore;
+    impl crate::providers::LibraryProvider for FakeStore {
+        fn id(&self) -> &str {
+            "test"
+        }
+        fn name(&self) -> &str {
+            "Test"
+        }
+        fn icon_svg(&self) -> &str {
+            "<svg/>"
+        }
+        fn scan_installed(
+            &self,
+        ) -> std::result::Result<Vec<crate::model::ImportedGame>, crate::providers::ProviderError>
+        {
+            Ok(Vec::new())
+        }
+        fn uri_schemes(&self) -> Vec<String> {
+            vec!["fake".into()]
         }
     }
 
@@ -1261,7 +1384,7 @@ mod tests {
         let s = setup();
         let begun = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let ended = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let (release, receiver) = mpsc::channel();
+        let (release, receiver) = mpsc::sync_channel(4);
         s.launcher.set_hooks(Arc::new(HeldStart {
             begun: begun.clone(),
             ended: ended.clone(),
@@ -1411,5 +1534,80 @@ mod tests {
             .unwrap()
             .display()
             .to_string()
+    }
+
+    #[test]
+    fn launches_open_only_the_links_their_store_lists() {
+        let s = setup();
+        let launch_link = |source: &str, target: &str| {
+            let game =
+                s.db.insert_game(
+                    &NewGameRecord {
+                        name: format!("{source} {target}"),
+                        source: source.into(),
+                        play_action: Some(PlayAction::uri(target)),
+                        ..Default::default()
+                    },
+                    Utc::now(),
+                )
+                .unwrap();
+            s.launcher.launch(&game).map_err(|e| e.to_string())
+        };
+        for refused in [
+            "file:///C:/Windows/System32/calc.exe",
+            "\\\\host\\share\\x.exe",
+            "C:\\x.exe",
+            "search-ms:query=x",
+            "ms-settings:appsfeatures",
+            "shell:startup",
+            "other://1",
+        ] {
+            let err = launch_link("test", refused).unwrap_err();
+            assert!(
+                err.contains(&format!("Could not open '{refused}': ")),
+                "{err}"
+            );
+        }
+        // A store that is gone may open https only.
+        let err = launch_link("removed-plugin", "fake://2").unwrap_err();
+        assert!(err.contains("may only open https: links"), "{err}");
+        // A manual game's link is the user's own: other schemes open, Windows pages don't.
+        launch_link(crate::model::MANUAL_SOURCE, "other://manual").unwrap();
+        assert!(
+            launch_link(crate::model::MANUAL_SOURCE, "ms-settings:x")
+                .unwrap_err()
+                .contains("Windows pages")
+        );
+        launch_link("test", "fake://store-link").unwrap();
+        let opened = platform::opened().lock().unwrap().clone();
+        assert!(opened.contains(&"fake://store-link".to_string()));
+        assert!(opened.contains(&"other://manual".to_string()));
+        assert!(
+            !opened
+                .iter()
+                .any(|u| u.starts_with("file:") || u.contains("x.exe"))
+        );
+        s.launcher.shutdown();
+    }
+
+    #[test]
+    fn a_link_profile_the_user_typed_is_theirs() {
+        let s = setup();
+        let mut game = s.game.clone();
+        game.play_action = Some(PlayAction::uri("other://profile"));
+        let rules = s.launcher.uri_rules.lock().unwrap().clone().unwrap();
+        assert!(matches!(rules.for_game(&game), UriPolicy::Store { .. }));
+        s.db.save_profile(&crate::db::ProfileRow {
+            id: Uuid::new_v4(),
+            entry_id: Some(s.game.id),
+            copy_id: None,
+            name: Some("Mods".into()),
+            args: None,
+            action: Some(PlayAction::uri("other://profile")),
+            position: 0,
+        })
+        .unwrap();
+        assert_eq!(rules.for_game(&game), UriPolicy::User);
+        assert!(matches!(rules.for_game(&s.game), UriPolicy::Store { .. }));
     }
 }

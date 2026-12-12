@@ -114,6 +114,11 @@ impl MetadataFetcher {
             pending: PendingJobs::new(WorkQueue::Details),
             runs: RunBatches::default(),
         });
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a work queue bounded by the library: each game is queued once per run, and \
+                      a full bounded queue would block the scan that fills it"
+        )]
         let (sender, receiver) = mpsc::channel::<Job>();
         let worker_shared = shared.clone();
         let spawned = std::thread::Builder::new()

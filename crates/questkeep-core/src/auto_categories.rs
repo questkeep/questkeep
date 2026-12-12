@@ -3,8 +3,8 @@
 //! [`Database::apply_auto_categories`] for what is left alone.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use uuid::Uuid;
 
@@ -12,30 +12,41 @@ use crate::activity::{Actor, Change, EntryKind, reason};
 use crate::db::Database;
 use crate::events::{CoreEvent, EventBus, WeakEventBus};
 
+/// Games changed since the worker last looked: a set, so a burst of changes stays one entry per
+/// game however slow the worker is.
+type Pending = Arc<Mutex<HashSet<Uuid>>>;
+
 /// Starts the worker; it ends with the event bus.
 pub fn watch(db: Arc<Database>, events: &EventBus) {
-    let (sender, receiver) = mpsc::channel::<Vec<Uuid>>();
+    let pending: Pending = Arc::default();
+    // A signal: one waiting is enough, the ids are in `pending`.
+    let (sender, receiver) = mpsc::sync_channel::<()>(1);
     let bus = events.downgrade();
+    let worker_pending = pending.clone();
     let spawned = std::thread::Builder::new()
         .name("auto-categories".into())
-        .spawn(move || run(&db, &bus, &receiver));
+        .spawn(move || run(&db, &bus, &worker_pending, &receiver));
     if let Err(err) = spawned {
         tracing::warn!(%err, "could not start the auto category worker");
         return;
     }
     events.subscribe(move |event| {
         if let CoreEvent::GamesChanged { ids } = event {
-            let _ = sender.send(ids.clone());
+            pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(ids.iter().copied());
+            let _ = sender.try_send(());
         }
     });
 }
 
-fn run(db: &Database, bus: &WeakEventBus, receiver: &mpsc::Receiver<Vec<Uuid>>) {
-    while let Ok(first) = receiver.recv() {
+fn run(db: &Database, bus: &WeakEventBus, pending: &Pending, receiver: &mpsc::Receiver<()>) {
+    while receiver.recv().is_ok() {
         // Changes arriving together (a sync) are handled at once.
-        let mut ids: HashSet<Uuid> = first.into_iter().collect();
-        while let Ok(more) = receiver.try_recv() {
-            ids.extend(more);
+        let ids = std::mem::take(&mut *pending.lock().unwrap_or_else(PoisonError::into_inner));
+        if ids.is_empty() {
+            continue;
         }
         // Without an auto category there is nothing to give, and no snapshots to take.
         match db.has_auto_categories() {

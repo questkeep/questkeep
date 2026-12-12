@@ -12,9 +12,13 @@ mod exe_icon;
 mod priority;
 mod processes;
 pub mod shortcut;
+mod uri;
 
 pub use close::{close_windows, terminate};
 pub use processes::{ProcessRef, list_processes, open_process};
+#[cfg(test)]
+pub(crate) use uri::opened;
+pub use uri::{UriPolicy, check_uri, open_uri};
 
 #[cfg(windows)]
 pub use priority::BackgroundPriority;
@@ -44,14 +48,6 @@ pub fn executable_icon(path: &Path, size: u32) -> Option<crate::images::IconRgba
     }
 }
 
-/// Opens a URI (e.g. `steam://rungameid/440`) with the system's registered handler.
-pub fn open_uri(uri: &str) -> io::Result<()> {
-    let mut command = uri_command(uri);
-    hide_console(&mut command);
-    // Not waited on: the handler may keep running (it can be the store client itself).
-    command.spawn().map(|_| ())
-}
-
 /// Program and arguments that open a URI on Windows. `shell:` targets (e.g.
 /// `shell:AppsFolder\<PackageFamilyName>!<AppId>` for Store apps) are not URL protocol handlers,
 /// so they go through `explorer.exe`; everything else through the registered protocol handler.
@@ -70,7 +66,9 @@ fn windows_uri_parts(uri: &str) -> (&'static str, Vec<String>) {
     }
 }
 
+/// The command that opens a URI that [`uri::check_uri`] allowed (only [`uri::open_uri`] calls it).
 #[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
 fn uri_command(uri: &str) -> Command {
     let (program, args) = windows_uri_parts(uri);
     let mut c = Command::new(program);
@@ -79,6 +77,7 @@ fn uri_command(uri: &str) -> Command {
 }
 
 #[cfg(target_os = "macos")]
+#[cfg_attr(test, allow(dead_code))]
 fn uri_command(uri: &str) -> Command {
     let mut c = Command::new("open");
     c.arg(uri);
@@ -86,6 +85,7 @@ fn uri_command(uri: &str) -> Command {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
+#[cfg_attr(test, allow(dead_code))]
 fn uri_command(uri: &str) -> Command {
     let mut c = Command::new("xdg-open");
     c.arg(uri);
@@ -162,13 +162,20 @@ pub fn hide_console(command: &mut Command) {
     let _ = command;
 }
 
-/// Appends user-typed arguments to a command. On Windows the string is passed through verbatim so
-/// the user's quoting rules apply as typed; elsewhere it is split like a shell would.
+/// Appends the arguments of a launch action (as the user or the store wrote them) to a command.
+/// On Windows the string is passed through verbatim so the user's quoting rules apply as typed;
+/// elsewhere it is split like a shell would. Values from data never go in here unquoted (see
+/// `docs/CONVENTIONS.md`, rule 1): scripts fill their placeholders per argument instead
+/// ([`split_template`]).
 pub fn add_raw_args(command: &mut Command, args: &str) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         if !args.trim().is_empty() {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the one place for raw launch arguments, typed by the user or the store"
+            )]
             command.raw_arg(args);
         }
     }
@@ -176,12 +183,104 @@ pub fn add_raw_args(command: &mut Command, args: &str) {
     command.args(split_args(args));
 }
 
+/// One argument of a template split by [`split_template`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateArg {
+    pub text: String,
+    /// Whether any part of it was in quotes (`""` is an empty argument, nothing is none).
+    pub quoted: bool,
+}
+
+/// Splits an argument template into its arguments: by the Windows (MSVC) rules on Windows, by a
+/// subset of POSIX shell rules elsewhere. Placeholders are filled into each argument afterwards,
+/// so a value with spaces or quotes stays one argument.
+pub fn split_template(input: &str) -> Vec<TemplateArg> {
+    if cfg!(windows) {
+        split_windows(input)
+    } else {
+        split_posix(input)
+    }
+}
+
+/// Splits like `CommandLineToArgvW` does for the arguments after the program: spaces and tabs
+/// separate outside quotes; `2n` backslashes before a quote are `n` backslashes and the quote
+/// toggles quoting, `2n + 1` are `n` and a literal quote; `""` inside quotes is a literal quote;
+/// other backslashes are literal.
+pub fn split_windows(input: &str) -> Vec<TemplateArg> {
+    let chars: Vec<char> = input.chars().collect();
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let (mut in_arg, mut in_quotes, mut quoted) = (false, false, false);
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            '\\' => {
+                let run = chars[i..].iter().take_while(|&&b| b == '\\').count();
+                let after = i + run;
+                in_arg = true;
+                if chars.get(after) == Some(&'"') {
+                    current.extend(std::iter::repeat_n('\\', run / 2));
+                    if run % 2 == 1 {
+                        current.push('"');
+                        i = after + 1;
+                    } else {
+                        i = after;
+                    }
+                } else {
+                    current.extend(std::iter::repeat_n('\\', run));
+                    i = after;
+                }
+            }
+            '"' => {
+                if in_quotes && chars.get(i + 1) == Some(&'"') {
+                    current.push('"');
+                    i += 2;
+                } else {
+                    in_quotes = !in_quotes;
+                    in_arg = true;
+                    quoted = true;
+                    i += 1;
+                }
+            }
+            ' ' | '\t' if !in_quotes => {
+                if in_arg {
+                    args.push(TemplateArg {
+                        text: std::mem::take(&mut current),
+                        quoted,
+                    });
+                    in_arg = false;
+                    quoted = false;
+                }
+                i += 1;
+            }
+            c => {
+                current.push(c);
+                in_arg = true;
+                i += 1;
+            }
+        }
+    }
+    if in_arg {
+        args.push(TemplateArg {
+            text: current,
+            quoted,
+        });
+    }
+    args
+}
+
 /// Splits an argument string on whitespace, honouring single and double quotes and backslash
 /// escapes (a small subset of POSIX shell rules).
 pub fn split_args(input: &str) -> Vec<String> {
+    split_posix(input).into_iter().map(|a| a.text).collect()
+}
+
+fn split_posix(input: &str) -> Vec<TemplateArg> {
     let mut args = Vec::new();
     let mut current = String::new();
     let mut in_arg = false;
+    let mut quoted = false;
     let mut quote: Option<char> = None;
     let mut chars = input.chars();
     while let Some(c) = chars.next() {
@@ -196,6 +295,7 @@ pub fn split_args(input: &str) -> Vec<String> {
             (None, '"' | '\'') => {
                 quote = Some(c);
                 in_arg = true;
+                quoted = true;
             }
             (None, '\\') => {
                 if let Some(next) = chars.next() {
@@ -205,8 +305,12 @@ pub fn split_args(input: &str) -> Vec<String> {
             }
             (None, c) if c.is_whitespace() => {
                 if in_arg {
-                    args.push(std::mem::take(&mut current));
+                    args.push(TemplateArg {
+                        text: std::mem::take(&mut current),
+                        quoted,
+                    });
                     in_arg = false;
+                    quoted = false;
                 }
             }
             (None, c) => {
@@ -216,7 +320,10 @@ pub fn split_args(input: &str) -> Vec<String> {
         }
     }
     if in_arg {
-        args.push(current);
+        args.push(TemplateArg {
+            text: current,
+            quoted,
+        });
     }
     args
 }
@@ -234,6 +341,34 @@ mod tests {
             vec!["-config", "my file.cfg", "x y", "a b", ""]
         );
         assert_eq!(split_args(r#""say \"hi\"""#), vec![r#"say "hi""#]);
+    }
+
+    #[test]
+    fn splits_templates_by_the_windows_rules() {
+        let texts = |input: &str| -> Vec<String> {
+            split_windows(input).into_iter().map(|a| a.text).collect()
+        };
+        assert_eq!(texts(""), Vec::<String>::new());
+        assert_eq!(texts(" -a \t -b "), vec!["-a", "-b"]);
+        assert_eq!(
+            texts(r#""{InstallDir}\saves" {GameName} --x="a b""#),
+            vec![r"{InstallDir}\saves", "{GameName}", "--x=a b"]
+        );
+        // Backslashes are literal unless they come before a quote.
+        assert_eq!(
+            texts(r"C:\Games\ \\server\x"),
+            vec![r"C:\Games\", r"\\server\x"]
+        );
+        assert_eq!(texts(r#"a\"b"#), vec![r#"a"b"#]);
+        assert_eq!(texts(r#""a\\" b"#), vec![r"a\", "b"]);
+        assert_eq!(texts(r#""a""b" c"#), vec![r#"a"b"#, "c"]);
+        assert_eq!(texts(r#""unclosed arg"#), vec!["unclosed arg"]);
+        let args = split_windows(r#"{Tags} "" "{Tags}""#);
+        assert_eq!(
+            args.iter().map(|a| a.quoted).collect::<Vec<_>>(),
+            [false, true, true]
+        );
+        assert_eq!(args[1].text, "");
     }
 
     #[cfg(windows)]

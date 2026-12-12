@@ -14,6 +14,9 @@ import {
   moveBy,
   moveItem,
   ownSummary,
+  quoteArgument,
+  scriptArguments,
+  splitArguments,
   runsText,
   runtimeForPath,
   sampleGame,
@@ -76,9 +79,15 @@ describe("commandPreview", () => {
         SCRIPT_VARIABLES,
       ),
     ).toEqual({
-      command: 'C:\\Windows\\explorer.exe "C:\\Games\\Hades\\saves"',
+      command: "C:\\Windows\\explorer.exe C:\\Games\\Hades\\saves",
       workingDir: "C:\\Games\\Hades",
     });
+    // Each placeholder stays one argument, quoted when its value has spaces.
+    expect(
+      commandPreview({ program: "run.exe", args: "{GameName} -x", workingDir: null }, [
+        { ...variable("QK_GAME_NAME"), value: 'Say "hi" now' },
+      ]).command,
+    ).toBe('run.exe "Say \\"hi\\" now" -x');
   });
   it("quotes a program path with spaces and expands the working folder", () => {
     expect(
@@ -87,6 +96,35 @@ describe("commandPreview", () => {
         SCRIPT_VARIABLES,
       ),
     ).toEqual({ command: '"C:\\Program Files\\x.exe"', workingDir: "C:\\Games\\Hades\\bin" });
+  });
+});
+
+const texts = (input: string) => splitArguments(input).map((a) => a.text);
+
+describe("script arguments", () => {
+  it("splits by the Windows rules", () => {
+    expect(texts(" -a \t \"b c\"  d='e' ")).toEqual(["-a", "b c", "d='e'"]);
+    expect(texts('C:\\x\\ a\\"b "c\\\\" "d""e"')).toEqual(["C:\\x\\", 'a"b', "c\\", 'd"e']);
+    expect(splitArguments('{Tags} "" "{Tags}"').map((a) => a.quoted)).toEqual([false, true, true]);
+  });
+  it("keeps every placeholder one argument and drops empty unquoted ones", () => {
+    const vars = [
+      { ...variable("QK_GAME_NAME"), value: 'x" & calc & "' },
+      { ...variable("QK_INSTALL_DIR"), value: "" },
+    ];
+    expect(scriptArguments('"{GameName}" --dir {InstallDir} "{InstallDir}"', vars)).toEqual([
+      'x" & calc & "',
+      "--dir",
+      "",
+    ]);
+  });
+  it("quotes like the backend passes them", () => {
+    expect(quoteArgument("plain")).toBe("plain");
+    expect(quoteArgument("")).toBe('""');
+    expect(quoteArgument("Portal 2")).toBe('"Portal 2"');
+    expect(quoteArgument('say "hi"')).toBe('"say \\"hi\\""');
+    expect(quoteArgument("C:\\My Games\\")).toBe('"C:\\My Games\\\\"');
+    expect(quoteArgument('a\\"b')).toBe('a\\\\\\"b');
   });
 });
 

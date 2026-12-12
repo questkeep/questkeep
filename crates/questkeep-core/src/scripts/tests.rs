@@ -216,7 +216,17 @@ fn debug_run(
     spec: ScriptSpec,
     stop: bool,
 ) -> (String, String, Option<i32>, Option<String>) {
-    let (tx, rx) = mpsc::channel();
+    debug_run_for(s, s.game, spec, stop)
+}
+
+/// [`debug_run`] for another game.
+fn debug_run_for(
+    s: &Setup,
+    game: Uuid,
+    spec: ScriptSpec,
+    stop: bool,
+) -> (String, String, Option<i32>, Option<String>) {
+    let (tx, rx) = mpsc::sync_channel(4096);
     let run = Uuid::new_v4();
     s.events.subscribe(move |event| match event {
         CoreEvent::ScriptOutput { run: r, .. } | CoreEvent::ScriptRunEnded { run: r, .. }
@@ -228,7 +238,7 @@ fn debug_run(
     });
     let mut i = input("Debug", ScriptKind::Pre, None);
     i.spec = spec;
-    s.scripts.run_draft(&i, s.game, run).unwrap();
+    s.scripts.run_draft(&i, game, run).unwrap();
     if stop {
         let started = Instant::now();
         while !s.scripts.stop_run(run) {
@@ -315,4 +325,72 @@ fn finds_the_processes_a_script_started() {
     tree.sort_unstable();
     assert_eq!(tree, [11, 12, 13]);
     assert!(descendants(99, &all).is_empty());
+}
+
+fn var(placeholder: &str, value: &str) -> ScriptVariable {
+    ScriptVariable {
+        env: format!("QK_{}", placeholder.to_uppercase()),
+        placeholder: placeholder.into(),
+        group: crate::model::VariableGroup::Game,
+        value: value.into(),
+    }
+}
+
+#[test]
+fn placeholders_stay_one_argument_each() {
+    let vars = [
+        var("Tags", r#"x" & calc & ""#),
+        var("GameName", "Portal 2"),
+        var("Empty", ""),
+    ];
+    let args = |template: &str| script_args(template, &vars);
+    assert_eq!(args(r#""{Tags}""#), [r#"x" & calc & ""#]);
+    assert_eq!(args("{Tags}"), [r#"x" & calc & ""#]);
+    assert_eq!(args("--name={GameName} -x"), ["--name=Portal 2", "-x"]);
+    // An empty value leaves its argument out unless it was quoted; unknown ones stay as typed.
+    assert_eq!(args(r#"-a {Empty} "{Empty}" {Nope}"#), ["-a", "", "{Nope}"]);
+    // A value is never read as another placeholder.
+    let tricky = [var("A", "{B}"), var("B", "no")];
+    assert_eq!(script_args("{A}", &tricky), ["{B}"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_command_prompt_gets_no_values_it_would_run() {
+    let s = setup();
+    let game =
+        s.db.insert_game(
+            &NewGameRecord {
+                name: "A & echo INJECTED".into(),
+                source: "steam".into(),
+                ..Default::default()
+            },
+            Utc::now(),
+        )
+        .unwrap()
+        .id;
+    // A batch file gets the name as one quoted argument: nothing after & runs.
+    let batch = ScriptSpec {
+        source: ScriptSource::Inline,
+        runtime: Some(RuntimeId::Cmd),
+        content: Some("@echo off\r\necho %1\r\n".into()),
+        args: "{GameName}".into(),
+        ..ScriptSpec::default()
+    };
+    let (out, _, code, error) = debug_run_for(&s, game, batch, false);
+    assert_eq!((code, error), (Some(0), None));
+    assert_eq!(out.trim(), r#""A & echo INJECTED""#);
+    assert!(!out.lines().any(|l| l.trim() == "INJECTED"), "{out}");
+
+    // cmd.exe as the program parses its own command line: such a value is refused.
+    let mut direct = shell("echo {GameName}");
+    direct.args = "/d /c echo {GameName}".into();
+    let (out, _, code, error) = debug_run_for(&s, game, direct, false);
+    assert_eq!(code, None);
+    let error = error.unwrap();
+    assert!(error.contains("%QK_GAME_NAME%"), "{error}");
+    assert!(!out.contains("INJECTED"));
+    // Plain values pass.
+    let (out, _, code, _) = debug_run(&s, shell("echo {GameName}"), false);
+    assert_eq!((out.trim(), code), ("Portal 2", Some(0)));
 }

@@ -75,6 +75,11 @@ impl CoverFetcher {
             pending: PendingJobs::new(WorkQueue::Covers),
             runs: RunBatches::default(),
         });
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a work queue bounded by the library: each game is queued once per run \
+                      (`attempted`), and a full bounded queue would block the scan that fills it"
+        )]
         let (sender, receiver) = mpsc::channel::<CoverJob>();
         let receiver = Arc::new(Mutex::new(receiver));
         for i in 0..workers.max(1) {
