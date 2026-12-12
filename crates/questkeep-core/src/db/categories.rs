@@ -189,12 +189,18 @@ fn uuids(ids: HashSet<String>) -> Vec<Uuid> {
 
 impl Database {
     /// The category names of every game of `source` (by store game id, in name order), an empty
-    /// list for a game without categories: what the store's own grouping should say. A combined
-    /// game's categories belong to its entry, so every copy gets them.
+    /// list for a game without categories: what the store's own grouping should say. A category
+    /// mapped to tags of this store gives those tags' names as the store spells them (every one
+    /// when several are mapped to it); any other category gives its own name. A combined game's
+    /// categories belong to its entry, so every copy gets them.
     pub fn store_categories(&self, source: &str) -> Result<HashMap<String, Vec<String>>> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(
-            "SELECT g.source_game_id, c.name FROM games g              LEFT JOIN game_category_links l ON l.game_id = COALESCE(g.merged_into, g.id)              LEFT JOIN categories c ON c.id = l.category_id              WHERE g.source = ?1 AND g.source_game_id IS NOT NULL ORDER BY c.name COLLATE NOCASE",
+            "SELECT g.source_game_id, COALESCE(s.name, c.name) FROM games g \
+             LEFT JOIN game_category_links l ON l.game_id = COALESCE(g.merged_into, g.id) \
+             LEFT JOIN categories c ON c.id = l.category_id \
+             LEFT JOIN category_sources s ON s.category_id = c.id AND s.source = ?1 \
+             WHERE g.source = ?1 AND g.source_game_id IS NOT NULL",
         )?;
         let rows = stmt.query_map([source], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
@@ -203,9 +209,15 @@ impl Database {
         for row in rows {
             let (id, name) = row?;
             let list = out.entry(id).or_default();
-            if let Some(name) = name {
+            // Two categories may give the same name (one mapped to a tag spelled like the other).
+            if let Some(name) = name
+                && !list.iter().any(|n| n.eq_ignore_ascii_case(&name))
+            {
                 list.push(name);
             }
+        }
+        for list in out.values_mut() {
+            list.sort_by_key(|name| name.to_lowercase());
         }
         Ok(out)
     }
@@ -1099,5 +1111,53 @@ mod tests {
         // Combining joins the categories; each copy has those of its entry.
         db.combine_games(other, &[one]).unwrap();
         assert_eq!(db.store_categories("steam").unwrap()["1"], ["Done", "RPG"]);
+    }
+
+    #[test]
+    fn store_categories_use_the_names_of_the_store_tags_a_category_is_mapped_to() {
+        let db = db();
+        store_game(&db, "steam", "1");
+        store_game(&db, "steam", "2");
+        store_game(&db, "gog", "9");
+        let tags = |pairs: &[(&str, &[&str])]| -> HashMap<String, Vec<String>> {
+            pairs
+                .iter()
+                .map(|(id, names)| {
+                    (
+                        (*id).to_string(),
+                        names.iter().map(|n| (*n).to_string()).collect(),
+                    )
+                })
+                .collect()
+        };
+        db.sync_imported_categories("steam", &tags(&[("1", &["Role-Playing", "JRPG"])]))
+            .unwrap();
+        db.sync_imported_categories("gog", &tags(&[("9", &["rpg-gog"])]))
+            .unwrap();
+        let by_name = |name: &str| {
+            db.list_categories()
+                .unwrap()
+                .into_iter()
+                .find(|c| c.name == name)
+                .unwrap()
+        };
+        // One Questkeep category "RPG" mapped to both Steam collections and to GOG's tag.
+        let rpg = db.create_category("RPG").unwrap();
+        for name in ["Role-Playing", "JRPG", "rpg-gog"] {
+            db.merge_categories(&by_name(name).id, &rpg.id).unwrap();
+        }
+        let done = db.create_category("Done").unwrap();
+        let game2 = store_game(&db, "steam", "2");
+        db.set_game_categories(game2, &[rpg.id.clone(), done.id])
+            .unwrap();
+
+        let steam = db.store_categories("steam").unwrap();
+        assert_eq!(steam["1"], ["JRPG", "Role-Playing"]);
+        assert_eq!(
+            steam["2"],
+            ["Done", "JRPG", "Role-Playing"],
+            "a mapped category gives every Steam tag mapped to it, never another store's"
+        );
+        assert_eq!(db.store_categories("gog").unwrap()["9"], ["rpg-gog"]);
     }
 }
