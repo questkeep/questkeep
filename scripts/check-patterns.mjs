@@ -16,6 +16,20 @@ export const rules = [
     files: /\.(rs|ts|tsx|mjs|js)$/,
     pattern: /\.replace(All)?\(\s*["'`]__/,
   },
+  {
+    name: "markup put into the page with innerHTML",
+    rule: "rule 10: outside markup goes through SafeSvg (SVG) or the markdown path (DOMPurify)",
+    files: /^ui\/src\/.*\.(ts|tsx)$/,
+    pattern: /\b(innerHTML|outerHTML|insertAdjacentHTML)\b/,
+    allow: [
+      // Sanitizes plugin SVG (DOMPurify, SVG profile): the one place for outside markup.
+      "ui/src/components/SafeSvg.tsx",
+      // Release notes, sanitized by lib/markdown.ts.
+      "ui/src/components/Markdown.tsx",
+      // Icons of extensions: extension code runs with the app's rights anyway (trusted).
+      "ui/src/components/ExtensionIcon.tsx",
+    ],
+  },
 ];
 
 /** Tracked source files, without generated or vendored ones. */

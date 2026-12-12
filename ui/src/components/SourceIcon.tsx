@@ -4,16 +4,19 @@ import { storesOf } from "../lib/copies";
 import Store from "lucide-solid/icons/store";
 import { sourceInfo } from "../lib/sources";
 import { store } from "../lib/store";
+import { SafeSvg } from "./SafeSvg";
 
 /**
- * The store's logo (decorative; callers provide the name as text or a title). The SVG comes from
- * the provider in the core, compiled into the app, so inserting it as markup is safe.
+ * The store's logo (decorative; callers provide the name as text or a title). Plugin stores hand
+ * in their own SVG, so it is sanitized before it goes into the page (`SafeSvg`).
  */
+const genericIcon = () => <Store class="icon" aria-hidden="true" />;
+
 export function SourceIcon(props: { source: string }) {
   const icon = () => sourceInfo(props.source, store.providers()).icon;
   return (
-    <Show when={icon()} fallback={<Store class="icon" aria-hidden="true" />}>
-      {(svg) => <span class="source-icon" aria-hidden="true" innerHTML={svg()} />}
+    <Show when={icon()} fallback={genericIcon()}>
+      {(svg) => <SafeSvg class="source-icon" svg={svg()} fallback={genericIcon()} />}
     </Show>
   );
 }
