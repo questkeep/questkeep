@@ -85,6 +85,28 @@ ul {
   font-size: var(--qk-font-size-sm);
 }
 
+/* A page or dialog that failed to load (LoadError) */
+.load-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--qk-space-2);
+  max-width: 60ch;
+  padding: var(--qk-space-5) var(--qk-space-4);
+}
+.load-error__title {
+  font-size: var(--qk-font-size-lg);
+}
+.load-error__message {
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.load-error__actions {
+  margin-top: var(--qk-space-2);
+}
+.modal__body .load-error {
+  padding: 0;
+}
+
 /* App shell */
 .app {
   display: grid;

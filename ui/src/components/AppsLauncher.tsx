@@ -7,6 +7,7 @@ import { shellApps } from "../i18n/shellApps";
 import { activateGame } from "../lib/actions";
 import * as api from "../lib/api";
 import { defaultQuery } from "../lib/query";
+import { errorMessage } from "../lib/errors";
 import { store } from "../lib/store";
 import { GameIcon } from "./GameIcon";
 import { Popover, type PopoverAnchor } from "./Popover";
@@ -42,7 +43,8 @@ export function AppsLauncher(props: {
 
   const shown = createMemo(() => {
     const needle = text().trim().toLocaleLowerCase();
-    const list = apps() ?? [];
+    // A failed load shows its message below instead of the icons (reading it would throw).
+    const list = apps.error ? [] : (apps() ?? []);
     const matching =
       needle === "" ? list : list.filter((a) => a.name.toLocaleLowerCase().includes(needle));
     return matching.slice(0, SHOWN);
@@ -86,7 +88,13 @@ export function AppsLauncher(props: {
         when={shown().length > 0}
         fallback={
           <p class="apps__empty">
-            {apps.loading ? tr("loading") : text().trim() !== "" ? tr("noMatch") : tr("noApps")}
+            {apps.error
+              ? errorMessage(apps.error)
+              : apps.loading
+                ? tr("loading")
+                : text().trim() !== ""
+                  ? tr("noMatch")
+                  : tr("noApps")}
           </p>
         }
       >

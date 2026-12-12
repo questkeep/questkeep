@@ -8,7 +8,11 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** @type {Array<{ name: string, rule: string, files: RegExp, pattern: RegExp, allow?: string[] }>} */
+/**
+ * `pattern` is matched per line, or across lines with `multiline` (the break is reported at the
+ * line where the match starts). With `unless`, a file that matches it anywhere has no break.
+ * @type {Array<{ name: string, rule: string, files: RegExp, pattern: RegExp, multiline?: boolean, unless?: RegExp, allow?: string[] }>}
+ */
 export const rules = [
   {
     name: "template placeholder filled by replace",
@@ -30,6 +34,30 @@ export const rules = [
       "ui/src/components/ExtensionIcon.tsx",
     ],
   },
+  {
+    name: "resource keyed by a fresh array or object",
+    rule: "rule 11: sources of createResource are primitives; a fresh array loads again each run",
+    files: /^ui\/src\/.*\.(ts|tsx)$/,
+    pattern: /createResource\(\s*(\([^)]*\))?\s*=>\s*(\[|\(\{)/,
+    multiline: true,
+  },
+  {
+    name: "resource whose errors nothing handles",
+    rule: "rule 11: the fetcher catches, the component reads .error, or an error view is around it",
+    files: /^ui\/src\/(?!.*\.test\.).*\.(ts|tsx)$/,
+    pattern: /createResource\(/,
+    unless: /\.catch\(|\btry \{|\.error\b/,
+    allow: [
+      // Inside the "Statistics couldn't load" view (LoadBoundary in App.tsx).
+      "ui/src/components/StatisticsPage.tsx",
+      // Inside its dialog's error view (DialogBoundary in App.tsx).
+      "ui/src/components/GroupMergeDialog.tsx",
+      // Inside the Settings page's error view (LoadBoundary in App.tsx).
+      "ui/src/components/settings/TraySettings.tsx",
+      // logoFrame never rejects (a picture that can't be measured has no frame).
+      "ui/src/components/details/GameLogo.tsx",
+    ],
+  },
 ];
 
 /** Tracked source files, without generated or vendored ones. */
@@ -48,12 +76,17 @@ export function findBreaks(files, read = (file) => readFileSync(path.join(root, 
   for (const file of files) {
     const matching = rules.filter((r) => r.files.test(file) && !r.allow?.includes(file));
     if (matching.length === 0) continue;
-    const lines = read(file).split("\n");
-    lines.forEach((line, index) => {
-      for (const r of matching) {
-        if (r.pattern.test(line)) breaks.push(`${file}:${index + 1}: ${r.name} (${r.rule})`);
-      }
-    });
+    const text = read(file);
+    const lines = text.split("\n");
+    for (const r of matching) {
+      if (r.unless?.test(text)) continue;
+      const at = r.multiline
+        ? [...text.matchAll(new RegExp(r.pattern.source, "g"))].map(
+            (match) => text.slice(0, match.index).split("\n").length - 1,
+          )
+        : lines.flatMap((line, index) => (r.pattern.test(line) ? [index] : []));
+      for (const index of at) breaks.push(`${file}:${index + 1}: ${r.name} (${r.rule})`);
+    }
   }
   return breaks;
 }

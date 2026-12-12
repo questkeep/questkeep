@@ -408,6 +408,21 @@ describe("App", () => {
     );
   });
 
+  it("shows a page that couldn't load with its error and Retry", async () => {
+    vi.mocked(api.listGames).mockResolvedValue([]);
+    vi.mocked(api.statistics).mockRejectedValueOnce("The database is locked.");
+    vi.mocked(api.playtimeChart).mockResolvedValue(undefined as never);
+    render(() => <App />);
+    store.showStatistics();
+    const view = await screen.findByRole("alert", { name: "Statistics couldn't load" });
+    expect(view).toHaveTextContent("The database is locked.");
+    expect(view).toHaveTextContent("The details are in the notification bell.");
+    expect(api.addNotification).toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(api.statistics).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   describe("start page", () => {
     const hades = makeGame({ id: "1", name: "Hades" });
 

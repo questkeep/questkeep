@@ -1,15 +1,18 @@
 import { translator } from "../i18n";
 import { gameChrome } from "../i18n/gameChrome";
 import { libraryList } from "../i18n/libraryList";
+import { loadErrors } from "../i18n/loadErrors";
 import { createEffect, Show } from "solid-js";
 import { store } from "../lib/store";
 import { DetailsPanel } from "./DetailsPanel";
 import { GameList } from "./GameList";
+import { LoadBoundary } from "./LoadError";
 import { MultiSelectPanel } from "./MultiSelectPanel";
 import { Splitter } from "./Splitter";
 
 const tr = translator(gameChrome);
 const trList = translator(libraryList);
+const trLoad = translator(loadErrors);
 
 /**
  * The "details" library view: a narrow, virtualized list on the left and the selected game's
@@ -64,7 +67,9 @@ export function DetailsView(props: {
               }
             >
               {(game) => (
-                <DetailsPanel game={game()} variant="page" onClose={() => store.closeDetails()} />
+                <LoadBoundary name={trLoad("gamePage")}>
+                  <DetailsPanel game={game()} variant="page" onClose={() => store.closeDetails()} />
+                </LoadBoundary>
               )}
             </Show>
           }

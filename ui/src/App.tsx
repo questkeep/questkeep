@@ -8,12 +8,24 @@ import {
 import LoaderCircle from "lucide-solid/icons/loader-circle";
 import { translator } from "./i18n";
 import { shellCommon } from "./i18n/shellCommon";
+import { activity } from "./i18n/activity";
+import { libraryGroupMerge } from "./i18n/libraryGroupMerge";
+import { librarySidebar } from "./i18n/librarySidebar";
+import { loadErrors } from "./i18n/loadErrors";
+import { pluginUpdates } from "./i18n/pluginUpdates";
+import { randomGame } from "./i18n/randomGame";
+import { settingsPage } from "./i18n/settingsPage";
+import { shellAddGame } from "./i18n/shellAddGame";
+import { shellCombine } from "./i18n/shellCombine";
+import { shellDuplicates } from "./i18n/shellDuplicates";
+import { statistics } from "./i18n/statistics";
 import { clampWidth } from "./lib/viewUi";
 import { extensionStates, syncExtensions } from "./lib/extensions/host";
 import { syncPluginThemes } from "./lib/pluginThemes";
 import { findPage, isPluginPage, pluginOfPage } from "./lib/extensions/registry";
 import { AddGameDialog } from "./components/AddGameDialog";
 import { DuplicatesDialog } from "./components/DuplicatesDialog";
+import { DialogBoundary, LoadBoundary } from "./components/LoadError";
 import { RandomGameDialog } from "./components/RandomGameDialog";
 import { GroupMergeDialog } from "./components/GroupMergeDialog";
 import { GroupMergesDialog } from "./components/GroupMergesDialog";
@@ -54,6 +66,17 @@ import { themeEditor } from "./lib/themeEditor";
 import { PluginUpdatesDialog } from "./components/settings/PluginUpdatesDialog";
 
 const tr = translator(shellCommon);
+const trActivity = translator(activity);
+const trAdd = translator(shellAddGame);
+const trCombine = translator(shellCombine);
+const trDuplicates = translator(shellDuplicates);
+const trLoad = translator(loadErrors);
+const trMerge = translator(libraryGroupMerge);
+const trRandom = translator(randomGame);
+const trSettings = translator(settingsPage);
+const trSidebar = translator(librarySidebar);
+const trStats = translator(statistics);
+const trUpdates = translator(pluginUpdates);
 
 /** Grid and table views have the side panel; the details layout has its page instead. */
 const isPanelView = () => store.viewMode() !== "details";
@@ -240,22 +263,39 @@ export function App() {
                       <Show
                         when={store.page() === "activity"}
                         fallback={
-                          <Show when={isPluginPage(store.page())} fallback={<SettingsPage />}>
+                          <Show
+                            when={isPluginPage(store.page())}
+                            fallback={
+                              <LoadBoundary name={trSettings("settings")}>
+                                <SettingsPage />
+                              </LoadBoundary>
+                            }
+                          >
                             <Show when={pluginPage()} keyed>
-                              {(entry) => <PluginPage entry={entry} />}
+                              {(entry) => (
+                                <LoadBoundary name={entry.page.title || trLoad("pluginPage")}>
+                                  <PluginPage entry={entry} />
+                                </LoadBoundary>
+                              )}
                             </Show>
                           </Show>
                         }
                       >
-                        <ActivityPage />
+                        <LoadBoundary name={trActivity("title")}>
+                          <ActivityPage />
+                        </LoadBoundary>
                       </Show>
                     }
                   >
-                    <StatisticsPage />
+                    <LoadBoundary name={trStats("title")}>
+                      <StatisticsPage />
+                    </LoadBoundary>
                   </Show>
                 }
               >
-                <HomePage />
+                <LoadBoundary name={trSidebar("home")}>
+                  <HomePage />
+                </LoadBoundary>
               </Show>
             </div>
           }
@@ -305,12 +345,14 @@ export function App() {
                 fallback={
                   <Show when={store.selectedGame()} fallback={<EmptyDetails />}>
                     {(game) => (
-                      <DetailsPanel
-                        game={game()}
-                        split
-                        pin="docked"
-                        onClose={() => store.closeDetails()}
-                      />
+                      <LoadBoundary name={trLoad("gamePage")}>
+                        <DetailsPanel
+                          game={game()}
+                          split
+                          pin="docked"
+                          onClose={() => store.closeDetails()}
+                        />
+                      </LoadBoundary>
                     )}
                   </Show>
                 }
@@ -338,14 +380,18 @@ export function App() {
               }
             >
               {(game) => (
-                <DetailsPanel game={game()} pin={pin()} onClose={() => store.closeDetails()} />
+                <LoadBoundary name={trLoad("gamePage")}>
+                  <DetailsPanel game={game()} pin={pin()} onClose={() => store.closeDetails()} />
+                </LoadBoundary>
               )}
             </Show>
           </div>
         </Show>
       </div>
       <Show when={adding()}>
-        <AddGameDialog onClose={() => setAdding(false)} />
+        <DialogBoundary name={trAdd("addGame")} onClose={() => setAdding(false)}>
+          <AddGameDialog onClose={() => setAdding(false)} />
+        </DialogBoundary>
       </Show>
       <Show when={store.updateOpen() && store.update()}>
         {(update) => <UpdateDialog update={update()} onClose={() => store.setUpdateOpen(false)} />}
@@ -354,25 +400,36 @@ export function App() {
         <QuitDuringBackupDialog />
       </Show>
       <Show when={store.randomOpen()}>
-        <RandomGameDialog onClose={() => store.setRandomOpen(false)} />
+        <DialogBoundary name={trRandom("title")} onClose={() => store.setRandomOpen(false)}>
+          <RandomGameDialog onClose={() => store.setRandomOpen(false)} />
+        </DialogBoundary>
       </Show>
       <Show when={store.duplicatesOpen()}>
-        <DuplicatesDialog onClose={() => store.setDuplicatesOpen(false)} />
+        <DialogBoundary name={trDuplicates("title")} onClose={() => store.setDuplicatesOpen(false)}>
+          <DuplicatesDialog onClose={() => store.setDuplicatesOpen(false)} />
+        </DialogBoundary>
       </Show>
       <Show when={store.mergeManager()}>
         {(field) => (
-          <GroupMergesDialog field={field()} onClose={() => store.setMergeManager(null)} />
+          <DialogBoundary
+            name={trMerge("managerTitle")}
+            onClose={() => store.setMergeManager(null)}
+          >
+            <GroupMergesDialog field={field()} onClose={() => store.setMergeManager(null)} />
+          </DialogBoundary>
         )}
       </Show>
       <Show when={store.mergeDialog()}>
         {(open) => (
-          <GroupMergeDialog
-            field={open().field}
-            wholeLibrary={open().wholeLibrary}
-            keys={open().keys}
-            mergeId={open().mergeId}
-            onClose={() => store.setMergeDialog(null)}
-          />
+          <DialogBoundary name={trMerge("title")} onClose={() => store.setMergeDialog(null)}>
+            <GroupMergeDialog
+              field={open().field}
+              wholeLibrary={open().wholeLibrary}
+              keys={open().keys}
+              mergeId={open().mergeId}
+              onClose={() => store.setMergeDialog(null)}
+            />
+          </DialogBoundary>
         )}
       </Show>
       <Show when={store.contextMenu()}>
@@ -396,17 +453,36 @@ export function App() {
         )}
       </Show>
       <Show when={store.combining()}>
-        {(ids) => <CombineDialog ids={[...ids()]} onClose={() => store.closeCombine()} />}
+        {(ids) => (
+          <DialogBoundary
+            name={trCombine("title", { count: ids().length })}
+            onClose={() => store.closeCombine()}
+          >
+            <CombineDialog ids={[...ids()]} onClose={() => store.closeCombine()} />
+          </DialogBoundary>
+        )}
       </Show>
       <Show when={store.setup()?.showSetup}>
         <FirstRunDialog />
       </Show>
-      <Show when={store.scriptEditorId()}>{(id) => <ScriptEditorHost id={id()} />}</Show>
+      <Show when={store.scriptEditorId()}>
+        {(id) => (
+          <DialogBoundary name={trLoad("scriptEditor")} onClose={() => store.closeScriptEditor()}>
+            <ScriptEditorHost id={id()} />
+          </DialogBoundary>
+        )}
+      </Show>
       <Show when={store.pluginUpdatesOpen()}>
-        <PluginUpdatesDialog onClose={() => store.closePluginUpdates()} />
+        <DialogBoundary name={trUpdates("title")} onClose={() => store.closePluginUpdates()}>
+          <PluginUpdatesDialog onClose={() => store.closePluginUpdates()} />
+        </DialogBoundary>
       </Show>
       <Show when={store.activityGame()} keyed>
-        {(game) => <ActivityDrawer game={game} onClose={() => store.closeActivityDrawer()} />}
+        {(game) => (
+          <DialogBoundary name={trActivity("title")} onClose={() => store.closeActivityDrawer()}>
+            <ActivityDrawer game={game} onClose={() => store.closeActivityDrawer()} />
+          </DialogBoundary>
+        )}
       </Show>
       <ExtensionDialogs />
       <Toasts />

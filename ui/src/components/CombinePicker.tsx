@@ -40,12 +40,10 @@ export function CombinePicker(props: {
 
   const [results] = createResource(search, async (term) => {
     // One more than shown: the game itself may be among them.
-    const games = await api.listGames({
-      ...defaultQuery(),
-      search: term.trim(),
-      hidden: "all",
-      limit: MAX_RESULTS + 1,
-    });
+    // A failed search finds nothing, like Find a game.
+    const games = await api
+      .listGames({ ...defaultQuery(), search: term.trim(), hidden: "all", limit: MAX_RESULTS + 1 })
+      .catch(() => []);
     return games.filter((g) => g.id !== props.game.id).slice(0, MAX_RESULTS);
   });
   const options = () => results.latest ?? [];

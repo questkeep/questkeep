@@ -235,7 +235,9 @@ Turning on the checks fails `pnpm check` until the existing breaks are fixed. Or
    - moving the updater signing key out of the build (H3; zizmor does not catch it). **Done:**
      only the `sign` job of `release.yml` gets the key, in one step, from the main-only `release`
      Environment;
-   - the `innerHTML` and `createResource` greps.
+   - the `innerHTML` and `createResource` greps. **Done** (package E): resource sources that
+     are fresh arrays or objects (also across lines), and files whose resources nothing handles
+     (an allow-list for those inside an error view).
 
    Each lands together with the fix for its review findings, so `main` stays green.
 3. **Review-only rules** (5, 6, 7, 8) are summarized in AGENTS.md (one line each, with rule 1–2)

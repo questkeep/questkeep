@@ -34,3 +34,28 @@ test("innerHTML outside the sanctioned components is a break", () => {
   // Rust and other folders have their own rules.
   assert.deepEqual(check("src-tauri/src/websearch.rs", "document.body.innerHTML"), []);
 });
+
+test("a resource keyed by a fresh array or object is a break, also across lines", () => {
+  const key = (source) => check("ui/src/components/X.tsx", source).filter((b) => /fresh/.test(b));
+  assert.equal(key("const [r] = createResource(() => [id(), v()], load).catch(f);").length, 1);
+  const breaks = key("const x = 1;\nconst [r] = createResource(\n  () => ({ id: id() }),\n  load,\n);");
+  assert.equal(breaks.length, 1);
+  assert.match(breaks[0], /^ui\/src\/components\/X\.tsx:2: /);
+  assert.deepEqual(key("createResource(() => `${id()}:${v()}`, load)"), []);
+});
+
+test("a resource whose errors nothing handles is a break unless allowed", () => {
+  const unhandled = "const [r] = createResource(id, load);\nreturn r();";
+  const breaks = check("ui/src/components/X.tsx", unhandled);
+  assert.equal(breaks.length, 1);
+  assert.match(breaks[0], /:1: resource whose errors nothing handles/);
+  for (const handled of [
+    "createResource(id, (i) => load(i).catch(() => null))",
+    "createResource(id, async (i) => { try { return await load(i); } catch { return null; } })",
+    "const [r] = createResource(id, load);\nreturn r.error ? msg : r();",
+  ]) {
+    assert.deepEqual(check("ui/src/components/X.tsx", handled), []);
+  }
+  assert.deepEqual(check("ui/src/components/StatisticsPage.tsx", unhandled), []);
+  assert.deepEqual(check("ui/src/components/X.test.tsx", unhandled), []);
+});
