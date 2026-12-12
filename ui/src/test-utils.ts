@@ -209,9 +209,11 @@ export function makePreview(overrides: Partial<PluginPreview> = {}): PluginPrevi
       registry: false,
       launcher: [],
       login: [],
+      uriSchemes: [],
     },
     folders: [],
     installedVersion: null,
+    replaces: null,
     ...overrides,
   };
 }
@@ -247,8 +249,10 @@ export function makePlugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
       registry: false,
       launcher: [],
       login: [],
+      uriSchemes: [],
     },
     folders: [],
+    skippedMounts: [],
     ...overrides,
   };
 }
@@ -320,6 +324,7 @@ export const NO_CHANGES: PluginChanges = {
   addsRegistry: false,
   newLauncher: [],
   newLogin: [],
+  newUriSchemes: [],
   addsExtension: false,
   addsStore: false,
   needsReview: false,
@@ -358,9 +363,11 @@ export const makeRegistryPreview = (
       registry: false,
       launcher: [],
       login: [],
+      uriSchemes: [],
     },
     folders: [],
     installedVersion: "1.0.0",
+    replaces: null,
     ...preview,
   },
   released: null,

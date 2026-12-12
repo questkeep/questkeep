@@ -3,6 +3,7 @@ import { makePlugin } from "../test-utils";
 import type { PluginFolder } from "../bindings/PluginFolder";
 import {
   applyFolderChoice,
+  approvedFolderChoices,
   folderMissing,
   folderNeedsChoice,
   folderState,
@@ -14,6 +15,7 @@ import {
   pluginKinds,
   pluginStatus,
   sortPlugins,
+  splitHttpRules,
   withFolderChoice,
 } from "./plugins";
 
@@ -81,6 +83,7 @@ describe("plugins", () => {
             registry: false,
             launcher: [],
             login: [],
+            uriSchemes: [],
           },
         }),
       ),
@@ -97,6 +100,7 @@ describe("plugins", () => {
             registry: false,
             launcher: [],
             login: [],
+            uriSchemes: [],
           },
         }),
       ),
@@ -182,5 +186,43 @@ describe("plugins", () => {
   it("turns the choices into the install command's folders", () => {
     expect(installFolderMap({})).toBeUndefined();
     expect(installFolderMap({ games: "E:/G", mods: null })).toEqual({ games: "E:/G", mods: "" });
+  });
+
+  it("splits web hosts from local http rules", () => {
+    expect(
+      splitHttpRules(["api.example.com", "http://127.0.0.1:8080", "*.cdn.example", "HTTP://[::1]"]),
+    ).toEqual({
+      web: ["api.example.com", "*.cdn.example"],
+      local: ["http://127.0.0.1:8080", "HTTP://[::1]"],
+    });
+    expect(splitHttpRules([])).toEqual({ web: [], local: [] });
+  });
+
+  it("counts link schemes as a permission", () => {
+    const base = makePlugin();
+    expect(hasPermissions(base)).toBe(false);
+    expect(
+      hasPermissions(
+        makePlugin({ permissions: { ...base.permissions, uriSchemes: ["curseforge"] } }),
+      ),
+    ).toBe(true);
+  });
+
+  it("names the replaced copy's write folders: kept only when approved again", () => {
+    const old = folder({ key: "mods", path: "D:/Mods", effectivePath: "D:/Mods", exists: true });
+    const other = folder({ key: "saves", path: "D:/Saves", effectivePath: "D:/Saves" });
+    expect(approvedFolderChoices({}, [old, other], new Set())).toEqual({
+      mods: null,
+      saves: null,
+    });
+    expect(approvedFolderChoices({}, [old, other], new Set(["mods"]))).toEqual({
+      mods: "D:/Mods",
+      saves: null,
+    });
+    // A folder picked anew in the dialog stays as picked.
+    expect(approvedFolderChoices({ mods: "E:/New" }, [old], new Set())).toEqual({
+      mods: "E:/New",
+    });
+    expect(installFolderMap(approvedFolderChoices({}, [old], new Set()))).toEqual({ mods: "" });
   });
 });

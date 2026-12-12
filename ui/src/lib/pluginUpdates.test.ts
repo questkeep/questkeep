@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PluginChanges } from "../bindings/PluginChanges";
 import type { PluginUpdate } from "../bindings/PluginUpdate";
 import {
+  askedLines,
   changeKinds,
   changeValues,
   countOutcomes,
@@ -21,6 +22,7 @@ const NONE: PluginChanges = {
   addsRegistry: false,
   newLauncher: [],
   newLogin: [],
+  newUriSchemes: [],
   addsExtension: false,
   addsStore: false,
   needsReview: false,
@@ -59,6 +61,7 @@ describe("changeKinds", () => {
       addsRegistry: true,
       newLauncher: ["steam.exe"],
       newLogin: ["example.com"],
+      newUriSchemes: ["curseforge"],
       addsExtension: true,
       addsStore: true,
       needsReview: true,
@@ -69,11 +72,16 @@ describe("changeKinds", () => {
       "http",
       "login",
       "launcher",
+      "uriSchemes",
       "read",
       "folders",
       "extension",
       "store",
     ]);
+    expect(changeValues(all, "uriSchemes")).toEqual(["curseforge://"]);
+    expect(
+      askedLines({ ...NONE, newUriSchemes: ["curseforge"], newHttp: ["a.com", "b.com"] }),
+    ).toEqual(["web access to a.com, b.com", "opening these kinds of links: curseforge://"]);
     expect(changeValues(all, "login")).toEqual(["example.com"]);
     expect(changeValues(all, "launcher")).toEqual(["steam.exe"]);
     expect(changeValues(all, "http")).toEqual(["api.example.com"]);

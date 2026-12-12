@@ -36,9 +36,11 @@ const makePreview = (overrides: Partial<PluginPreview> = {}): PluginPreview => (
     registry: false,
     launcher: [],
     login: [],
+    uriSchemes: [],
   },
   folders: [],
   installedVersion: null,
+  replaces: null,
   ...overrides,
 });
 
@@ -67,6 +69,7 @@ const withFolders = (...folders: PluginFolder[]) =>
       registry: false,
       launcher: [],
       login: [],
+      uriSchemes: [],
       folders: folders.map(({ key, label, hint, default: d }) => ({
         key,
         label,
@@ -161,6 +164,7 @@ describe("PluginsSection", () => {
           registry: false,
           launcher: [],
           login: [],
+          uriSchemes: [],
         },
       }),
     );
@@ -173,6 +177,32 @@ describe("PluginsSection", () => {
     expect(screen.getByText("example-store")).toBeInTheDocument();
     expect(screen.getByText("%LOCALAPPDATA%/X")).toBeInTheDocument();
     expect(screen.getByText("api.x.com")).toBeInTheDocument();
+  });
+
+  it("lists link schemes, local http rules and the folders the plugin did not get", async () => {
+    const base = makePlugin();
+    await show(
+      makePlugin({
+        permissions: {
+          ...base.permissions,
+          http: ["api.x.com", "http://localhost:8080"],
+          uriSchemes: ["curseforge"],
+        },
+        skippedMounts: [
+          { mount: "/store", path: "C:\\Questkeep\\plugins", reason: "insideData" },
+          { mount: "/all", path: "C:\\", reason: "containsData" },
+        ],
+      }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Details of Example Store" }));
+    expect(screen.getByText("api.x.com")).toBeInTheDocument();
+    expect(screen.getByText("http://localhost:8080")).toBeInTheDocument();
+    expect(screen.getByText("curseforge://")).toBeInTheDocument();
+    expect(screen.getByText("Folders the plugin does not get")).toBeInTheDocument();
+    expect(
+      screen.getByText("/store: C:\\Questkeep\\plugins is inside Questkeep's data folder"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("/all: C:\\ contains Questkeep's data folder")).toBeInTheDocument();
   });
 
   it("says when a plugin needs no extra permissions", async () => {
@@ -257,6 +287,7 @@ describe("PluginsSection", () => {
           registry: false,
           launcher: [],
           login: [],
+          uriSchemes: [],
         },
         installedVersion: "1.0.0",
       }),
@@ -295,6 +326,7 @@ describe("PluginsSection", () => {
           registry: true,
           launcher: ["steam.exe"],
           login: ["new.example"],
+          uriSchemes: [],
         },
       }),
     );
@@ -523,6 +555,7 @@ describe("PluginsSection", () => {
             registry: false,
             launcher: [],
             login: [],
+            uriSchemes: [],
             folders: [
               {
                 key: "instances",

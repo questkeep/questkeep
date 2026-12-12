@@ -55,8 +55,19 @@ export function permissionsAsked(permissions: PluginInfo["permissions"]): boolea
     permissions.filesystem ||
     permissions.registry ||
     permissions.launcher.length > 0 ||
-    permissions.login.length > 0
+    permissions.login.length > 0 ||
+    permissions.uriSchemes.length > 0
   );
+}
+
+/**
+ * A plugin's `permissions.http` split for the install dialog: web hosts, and the plain `http://`
+ * rules, which only reach programs on this PC or the local network (the manifest allows nothing
+ * else for them).
+ */
+export function splitHttpRules(rules: readonly string[]): { web: string[]; local: string[] } {
+  const local = rules.filter((rule) => /^http:\/\//i.test(rule.trim()));
+  return { web: rules.filter((rule) => !local.includes(rule)), local };
 }
 
 /** Where a folder a plugin asks for stands: chosen by the user, the plugin's default, or neither. */
@@ -119,6 +130,25 @@ export function withFolderChoice(
 ): FolderChoices {
   const { [folder.key]: _old, ...rest } = choices;
   return path === folder.path ? rest : { ...rest, [folder.key]: path };
+}
+
+/**
+ * The choices of an install that replaces a plugin from another source (see
+ * `PluginPreview.replaces`): each folder the old copy could change files in is named, with its
+ * old path when the user approved it again (`approved`), otherwise with the default (null).
+ * Folders the user picked anew stay as picked. Unnamed, the install would drop them anyway.
+ */
+export function approvedFolderChoices(
+  choices: FolderChoices,
+  writeFolders: readonly PluginFolder[],
+  approved: ReadonlySet<string>,
+): FolderChoices {
+  const result = { ...choices };
+  for (const folder of writeFolders) {
+    if (folder.key in result) continue;
+    result[folder.key] = approved.has(folder.key) ? folder.path : null;
+  }
+  return result;
 }
 
 /** The `folders` argument of the install commands: key to path, a blank path for the default. */

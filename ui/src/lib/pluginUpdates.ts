@@ -11,6 +11,7 @@ export type ChangeKind =
   | "http"
   | "login"
   | "launcher"
+  | "uriSchemes"
   | "read"
   | "folders"
   | "extension"
@@ -24,6 +25,7 @@ export function changeKinds(changes: PluginChanges): ChangeKind[] {
   if (changes.newHttp.length > 0) kinds.push("http");
   if (changes.newLogin.length > 0) kinds.push("login");
   if (changes.newLauncher.length > 0) kinds.push("launcher");
+  if (changes.newUriSchemes.length > 0) kinds.push("uriSchemes");
   if (changes.newRead.length > 0) kinds.push("read");
   if (changes.newFolders.length > 0) kinds.push("folders");
   if (changes.addsExtension) kinds.push("extension");
@@ -40,6 +42,8 @@ export function changeValues(changes: PluginChanges, kind: ChangeKind): string[]
       return changes.newLogin;
     case "launcher":
       return changes.newLauncher;
+    case "uriSchemes":
+      return changes.newUriSchemes.map(linkScheme);
     case "read":
       return changes.newRead;
     case "folders":
@@ -56,6 +60,7 @@ const ASK_LABEL = {
   registry: "askRegistry",
   login: "askLogin",
   launcher: "askLauncher",
+  uriSchemes: "askUriSchemes",
   http: "askHttp",
   read: "askRead",
   folders: "askFolders",
@@ -63,11 +68,19 @@ const ASK_LABEL = {
   store: "askStore",
 } as const satisfies Record<ChangeKind, string>;
 
+/** `curseforge` as the user knows such links: `curseforge://`. */
+export const linkScheme = (scheme: string) => `${scheme}://`;
+
+/** Each thing `changes` asks for as a phrase ("web access to a.com, b.com"), in display order. */
+export function askedLines(changes: PluginChanges): string[] {
+  return changeKinds(changes).map((kind) =>
+    tr(ASK_LABEL[kind], { values: changeValues(changes, kind).join(", ") }),
+  );
+}
+
 /** "web access to a.com, b.com, a folder you choose: Instances": what an update asks for. */
 export function askedFor(changes: PluginChanges): string {
-  return changeKinds(changes)
-    .map((kind) => tr(ASK_LABEL[kind], { values: changeValues(changes, kind).join(", ") }))
-    .join(", ");
+  return askedLines(changes).join(", ");
 }
 
 /** "0.1.0 → 0.2.0". */

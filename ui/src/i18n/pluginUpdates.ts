@@ -24,6 +24,7 @@ const en = {
   askFilesystem: "read access to every file on this PC",
   askRegistry: "read access to the Windows registry",
   askLauncher: "closing these programs after a game: {values}",
+  askUriSchemes: "opening these kinds of links: {values}",
   askLogin: "sign-in windows on {values}",
   confirmTitle: (p: { count: number }) =>
     p.count === 1 ? "Update 1 plugin" : `Update ${p.count} plugins`,
@@ -82,6 +83,7 @@ export const pluginUpdates: Translations<typeof en> = {
     askFilesystem: "Lesezugriff auf jede Datei dieses PCs",
     askRegistry: "Lesezugriff auf die Windows-Registry",
     askLauncher: "das Schließen dieser Programme nach einem Spiel: {values}",
+    askUriSchemes: "das Öffnen dieser Arten von Links: {values}",
     askLogin: "Anmeldefenster auf {values}",
     confirmTitle: (p) =>
       p.count === 1 ? "1 Plugin aktualisieren" : `${p.count} Plugins aktualisieren`,
@@ -136,6 +138,7 @@ export const pluginUpdates: Translations<typeof en> = {
     askFilesystem: "un accès en lecture à tous les fichiers de ce PC",
     askRegistry: "un accès en lecture au registre Windows",
     askLauncher: "la fermeture de ces programmes après une partie : {values}",
+    askUriSchemes: "l'ouverture de ces types de liens : {values}",
     askLogin: "des fenêtres de connexion sur {values}",
     confirmTitle: (p) =>
       p.count === 1 ? "Mettre à jour 1 plugin" : `Mettre à jour ${p.count} plugins`,
@@ -191,6 +194,7 @@ export const pluginUpdates: Translations<typeof en> = {
     askFilesystem: "accesso in lettura a tutti i file di questo PC",
     askRegistry: "accesso in lettura al registro di Windows",
     askLauncher: "la chiusura di questi programmi dopo una partita: {values}",
+    askUriSchemes: "l'apertura di questi tipi di link: {values}",
     askLogin: "finestre di accesso su {values}",
     confirmTitle: (p) => (p.count === 1 ? "Aggiorna 1 plugin" : `Aggiorna ${p.count} plugin`),
     confirmIntro:
@@ -245,6 +249,7 @@ export const pluginUpdates: Translations<typeof en> = {
     askFilesystem: "acceso de lectura a todos los archivos de este equipo",
     askRegistry: "acceso de lectura al registro de Windows",
     askLauncher: "cerrar estos programas después de una partida: {values}",
+    askUriSchemes: "abrir estos tipos de enlaces: {values}",
     askLogin: "ventanas de inicio de sesión en {values}",
     confirmTitle: (p) => (p.count === 1 ? "Actualizar 1 plugin" : `Actualizar ${p.count} plugins`),
     confirmIntro:
@@ -300,6 +305,7 @@ export const pluginUpdates: Translations<typeof en> = {
     askFilesystem: "acesso de leitura a todos os arquivos deste PC",
     askRegistry: "acesso de leitura ao registro do Windows",
     askLauncher: "fechar estes programas depois de um jogo: {values}",
+    askUriSchemes: "abrir estes tipos de links: {values}",
     askLogin: "janelas de login em {values}",
     confirmTitle: (p) => (p.count === 1 ? "Atualizar 1 plugin" : `Atualizar ${p.count} plugins`),
     confirmIntro:

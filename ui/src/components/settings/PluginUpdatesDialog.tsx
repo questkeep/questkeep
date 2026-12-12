@@ -19,6 +19,7 @@ import {
 } from "../../lib/pluginUpdates";
 import { store } from "../../lib/store";
 import { Modal } from "../Modal";
+import { TrustedSurface } from "../TrustedSurface";
 import { createRegistryInstall } from "../RegistryInstall";
 import { PluginIcon } from "./PluginIcon";
 import { scanAfterInstall } from "./scanPluginStores";
@@ -186,200 +187,204 @@ export function PluginUpdatesDialog(props: { onClose: () => void }) {
       .join(", ");
 
   return (
-    <Modal title={tr("title")} wide onClose={close}>
-      <div class="plugin-updates" data-plugin-updates ref={(el) => (root = el)}>
-        <Show when={phase() === "list" || phase() === "preparing"}>
-          <p class="muted">{tr("intro")}</p>
-          <div class="plugin-updates__head">
-            <Show when={phase() === "preparing"}>
-              <p class="plugin-updates__progress" role="status">
-                {tr("downloading", { done: progress().done, total: progress().total })}
+    <TrustedSurface>
+      <Modal title={tr("title")} wide onClose={close}>
+        <div class="plugin-updates" data-plugin-updates ref={(el) => (root = el)}>
+          <Show when={phase() === "list" || phase() === "preparing"}>
+            <p class="muted">{tr("intro")}</p>
+            <div class="plugin-updates__head">
+              <Show when={phase() === "preparing"}>
+                <p class="plugin-updates__progress" role="status">
+                  {tr("downloading", { done: progress().done, total: progress().total })}
+                </p>
+              </Show>
+              <button
+                type="button"
+                class="btn btn--primary plugin-updates__all"
+                data-autofocus
+                disabled={busy() || updates().length === 0}
+                data-tooltip={tr("updateAllHint")}
+                onClick={() => void updateAll()}
+              >
+                {tr("updateAll")}
+              </button>
+            </div>
+            <Show when={updates().length > 0} fallback={<p class="muted">{tr("none")}</p>}>
+              <ul class="plugin-updates__list" aria-label={tr("list")}>
+                <For each={updates()}>
+                  {(update) => {
+                    const changes = () => flagged()[update.id];
+                    const preparing = () =>
+                      registryInstall.preparing() === `${update.id}@${update.latestVersion}`;
+                    return (
+                      <li class="plugin-update" data-plugin-update-row={update.id}>
+                        <PluginIcon src={iconUrl(update.id)} />
+                        <div class="plugin-update__text">
+                          <span class="account__name">
+                            {update.name}{" "}
+                            <span class="muted plugin__version">{versionChange(update)}</span>
+                          </span>
+                          <Show when={update.notes}>
+                            {(notes) => (
+                              <>
+                                <span class="plugin__perm-title">{tr("notes")}</span>
+                                <p class="plugin-update__notes plugin-prose">{notes()}</p>
+                              </>
+                            )}
+                          </Show>
+                          <Show when={changes()}>
+                            {(found) => (
+                              <p class="plugin-preview__replaces" data-plugin-needs-review>
+                                {tr("reviewNeeded", { what: askedFor(found()) })}{" "}
+                                <span data-plugin-review-hint>{tr("reviewHintList")}</span>
+                              </p>
+                            )}
+                          </Show>
+                        </div>
+                        <button
+                          type="button"
+                          class="btn"
+                          data-plugin-update={update.id}
+                          disabled={busy()}
+                          aria-busy={preparing()}
+                          aria-label={tr("updateLabel", {
+                            name: update.name,
+                            version: update.latestVersion,
+                          })}
+                          onClick={() =>
+                            void registryInstall.begin(update.id, update.latestVersion)
+                          }
+                        >
+                          {tr("update")}
+                        </button>
+                      </li>
+                    );
+                  }}
+                </For>
+              </ul>
+            </Show>
+            <div class="form__actions">
+              <button type="button" class="btn" onClick={close}>
+                {tr("close")}
+              </button>
+            </div>
+          </Show>
+
+          <Show when={phase() === "confirm"}>
+            <h3 class="plugin-updates__heading">{tr("confirmTitle", { count: ready().length })}</h3>
+            <p class="muted">{tr("confirmIntro")}</p>
+            <ul class="plugin-updates__list" aria-label={tr("list")}>
+              <For each={ready()}>
+                {(item) => (
+                  <li class="plugin-update" data-plugin-confirm-row={item.update.id}>
+                    <PluginIcon src={iconUrl(item.update.id)} />
+                    <div class="plugin-update__text">
+                      <span class="account__name">
+                        {item.update.name}{" "}
+                        <span class="muted plugin__version">{versionChange(item.update)}</span>
+                      </span>
+                      <Show when={item.update.notes}>
+                        {(notes) => <p class="plugin-update__notes plugin-prose">{notes()}</p>}
+                      </Show>
+                    </div>
+                  </li>
+                )}
+              </For>
+            </ul>
+            <Show when={hasExtension(ready())}>
+              <p class="muted plugin-preview__trust" data-plugin-extension-warning>
+                {tr("confirmExtension", { names: confirmNames() })}
               </p>
             </Show>
-            <button
-              type="button"
-              class="btn btn--primary plugin-updates__all"
-              data-autofocus
-              disabled={busy() || updates().length === 0}
-              data-tooltip={tr("updateAllHint")}
-              onClick={() => void updateAll()}
-            >
-              {tr("updateAll")}
-            </button>
-          </div>
-          <Show when={updates().length > 0} fallback={<p class="muted">{tr("none")}</p>}>
-            <ul class="plugin-updates__list" aria-label={tr("list")}>
-              <For each={updates()}>
-                {(update) => {
-                  const changes = () => flagged()[update.id];
-                  const preparing = () =>
-                    registryInstall.preparing() === `${update.id}@${update.latestVersion}`;
-                  return (
-                    <li class="plugin-update" data-plugin-update-row={update.id}>
-                      <PluginIcon src={iconUrl(update.id)} />
-                      <div class="plugin-update__text">
-                        <span class="account__name">
-                          {update.name}{" "}
-                          <span class="muted plugin__version">{versionChange(update)}</span>
+            <div class="form__actions">
+              <button
+                type="button"
+                class="btn"
+                data-autofocus
+                onClick={() => {
+                  // Back to the list: what was found stays flagged.
+                  setReady([]);
+                  setPhase("list");
+                }}
+              >
+                {tr("back")}
+              </button>
+              <button type="button" class="btn btn--primary" onClick={() => void installReady()}>
+                {tr("confirmTitle", { count: ready().length })}
+              </button>
+            </div>
+          </Show>
+
+          <Show when={phase() === "installing"}>
+            <p class="plugin-updates__progress" role="status">
+              {tr("installing", { done: progress().done, total: progress().total })}
+            </p>
+          </Show>
+
+          <Show when={phase() === "done"}>
+            <h3 class="plugin-updates__heading">{tr("results")}</h3>
+            <p class="muted" role="status">
+              {tr("summary", {
+                updated: countOutcomes(results()).updated,
+                failed: countOutcomes(results()).failed,
+                review: countOutcomes(results()).review,
+              })}
+            </p>
+            <ul class="plugin-updates__list" aria-label={tr("results")}>
+              <For each={results()}>
+                {(item) => (
+                  <li class="plugin-update" data-plugin-result={item.id}>
+                    <PluginIcon src={iconUrl(item.id)} />
+                    <div class="plugin-update__text">
+                      <span class="account__name">
+                        {item.name} <span class="muted plugin__version">{item.versions}</span>
+                      </span>
+                      <span
+                        class="plugin-update__result selectable"
+                        classList={{
+                          "plugin-update__result--failed": item.status === "failed",
+                          "plugin-update__result--review": item.status === "review",
+                        }}
+                      >
+                        {resultText(item)}
+                      </span>
+                      <Show when={item.status === "review"}>
+                        <span class="muted" data-plugin-review-hint>
+                          {tr("reviewHintResult")}
                         </span>
-                        <Show when={update.notes}>
-                          {(notes) => (
-                            <>
-                              <span class="plugin__perm-title">{tr("notes")}</span>
-                              <p class="plugin-update__notes plugin-prose">{notes()}</p>
-                            </>
-                          )}
-                        </Show>
-                        <Show when={changes()}>
-                          {(found) => (
-                            <p class="plugin-preview__replaces" data-plugin-needs-review>
-                              {tr("reviewNeeded", { what: askedFor(found()) })}{" "}
-                              <span data-plugin-review-hint>{tr("reviewHintList")}</span>
-                            </p>
-                          )}
-                        </Show>
-                      </div>
+                      </Show>
+                    </div>
+                    <Show when={item.status === "review"}>
                       <button
                         type="button"
                         class="btn"
-                        data-plugin-update={update.id}
+                        data-plugin-update={item.id}
                         disabled={busy()}
-                        aria-busy={preparing()}
-                        aria-label={tr("updateLabel", {
-                          name: update.name,
-                          version: update.latestVersion,
-                        })}
-                        onClick={() => void registryInstall.begin(update.id, update.latestVersion)}
+                        aria-busy={registryInstall.preparing() === `${item.id}@${item.version}`}
+                        aria-label={tr("updateLabel", { name: item.name, version: item.version })}
+                        onClick={() => void registryInstall.begin(item.id, item.version)}
                       >
                         {tr("update")}
                       </button>
-                    </li>
-                  );
-                }}
+                    </Show>
+                  </li>
+                )}
               </For>
             </ul>
-          </Show>
-          <div class="form__actions">
-            <button type="button" class="btn" onClick={close}>
-              {tr("close")}
-            </button>
-          </div>
-        </Show>
-
-        <Show when={phase() === "confirm"}>
-          <h3 class="plugin-updates__heading">{tr("confirmTitle", { count: ready().length })}</h3>
-          <p class="muted">{tr("confirmIntro")}</p>
-          <ul class="plugin-updates__list" aria-label={tr("list")}>
-            <For each={ready()}>
-              {(item) => (
-                <li class="plugin-update" data-plugin-confirm-row={item.update.id}>
-                  <PluginIcon src={iconUrl(item.update.id)} />
-                  <div class="plugin-update__text">
-                    <span class="account__name">
-                      {item.update.name}{" "}
-                      <span class="muted plugin__version">{versionChange(item.update)}</span>
-                    </span>
-                    <Show when={item.update.notes}>
-                      {(notes) => <p class="plugin-update__notes plugin-prose">{notes()}</p>}
-                    </Show>
-                  </div>
-                </li>
-              )}
-            </For>
-          </ul>
-          <Show when={hasExtension(ready())}>
-            <p class="muted plugin-preview__trust" data-plugin-extension-warning>
-              {tr("confirmExtension", { names: confirmNames() })}
-            </p>
-          </Show>
-          <div class="form__actions">
-            <button
-              type="button"
-              class="btn"
-              data-autofocus
-              onClick={() => {
-                // Back to the list: what was found stays flagged.
-                setReady([]);
-                setPhase("list");
-              }}
-            >
-              {tr("back")}
-            </button>
-            <button type="button" class="btn btn--primary" onClick={() => void installReady()}>
-              {tr("confirmTitle", { count: ready().length })}
-            </button>
-          </div>
-        </Show>
-
-        <Show when={phase() === "installing"}>
-          <p class="plugin-updates__progress" role="status">
-            {tr("installing", { done: progress().done, total: progress().total })}
-          </p>
-        </Show>
-
-        <Show when={phase() === "done"}>
-          <h3 class="plugin-updates__heading">{tr("results")}</h3>
-          <p class="muted" role="status">
-            {tr("summary", {
-              updated: countOutcomes(results()).updated,
-              failed: countOutcomes(results()).failed,
-              review: countOutcomes(results()).review,
-            })}
-          </p>
-          <ul class="plugin-updates__list" aria-label={tr("results")}>
-            <For each={results()}>
-              {(item) => (
-                <li class="plugin-update" data-plugin-result={item.id}>
-                  <PluginIcon src={iconUrl(item.id)} />
-                  <div class="plugin-update__text">
-                    <span class="account__name">
-                      {item.name} <span class="muted plugin__version">{item.versions}</span>
-                    </span>
-                    <span
-                      class="plugin-update__result selectable"
-                      classList={{
-                        "plugin-update__result--failed": item.status === "failed",
-                        "plugin-update__result--review": item.status === "review",
-                      }}
-                    >
-                      {resultText(item)}
-                    </span>
-                    <Show when={item.status === "review"}>
-                      <span class="muted" data-plugin-review-hint>
-                        {tr("reviewHintResult")}
-                      </span>
-                    </Show>
-                  </div>
-                  <Show when={item.status === "review"}>
-                    <button
-                      type="button"
-                      class="btn"
-                      data-plugin-update={item.id}
-                      disabled={busy()}
-                      aria-busy={registryInstall.preparing() === `${item.id}@${item.version}`}
-                      aria-label={tr("updateLabel", { name: item.name, version: item.version })}
-                      onClick={() => void registryInstall.begin(item.id, item.version)}
-                    >
-                      {tr("update")}
-                    </button>
-                  </Show>
-                </li>
-              )}
-            </For>
-          </ul>
-          <div class="form__actions">
-            <Show when={updates().length > 0}>
-              <button type="button" class="btn" onClick={() => setPhase("list")}>
-                {tr("back")}
+            <div class="form__actions">
+              <Show when={updates().length > 0}>
+                <button type="button" class="btn" onClick={() => setPhase("list")}>
+                  {tr("back")}
+                </button>
+              </Show>
+              <button type="button" class="btn btn--primary" data-autofocus onClick={close}>
+                {tr("close")}
               </button>
-            </Show>
-            <button type="button" class="btn btn--primary" data-autofocus onClick={close}>
-              {tr("close")}
-            </button>
-          </div>
-        </Show>
-      </div>
-      {registryInstall.dialog()}
-    </Modal>
+            </div>
+          </Show>
+        </div>
+        {registryInstall.dialog()}
+      </Modal>
+    </TrustedSurface>
   );
 }

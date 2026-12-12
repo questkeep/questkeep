@@ -52,6 +52,7 @@ const storePreview = (...folders: ReturnType<typeof makeFolder>[]) =>
       registry: false,
       launcher: [],
       login: [],
+      uriSchemes: [],
       folders: folders.map(({ key, label, hint, default: d }) => ({
         key,
         label,

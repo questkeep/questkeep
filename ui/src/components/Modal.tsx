@@ -79,7 +79,9 @@ export function Modal(props: ParentProps<ModalProps>) {
       event.preventDefault();
       return;
     }
-    const active = document.activeElement;
+    // Inside a shadow root (TrustedSurface) the document only sees the host as focused.
+    const root = dialog()?.getRootNode();
+    const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     if (event.shiftKey && (active === first || active === dialog())) {
       event.preventDefault();
       last.focus();

@@ -4,6 +4,7 @@ import { createEffect, createSignal, For, type JSX, Show } from "solid-js";
 import type { PluginFolder } from "../../bindings/PluginFolder";
 import type { PluginInfo } from "../../bindings/PluginInfo";
 import type { PluginPreview } from "../../bindings/PluginPreview";
+import type { SkippedMount } from "../../bindings/SkippedMount";
 import { translator } from "../../i18n";
 import { activity } from "../../i18n/activity";
 import { extensions } from "../../i18n/extensions";
@@ -19,7 +20,9 @@ import {
   pluginKinds,
   pluginStatus,
   sortPlugins,
+  splitHttpRules,
 } from "../../lib/plugins";
+import { linkScheme } from "../../lib/pluginUpdates";
 import { store } from "../../lib/store";
 import { pluginsWithSettings } from "./PluginSettings";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -35,6 +38,15 @@ const tr = translator(settingsPlugins);
 const trActivity = translator(activity);
 const trExtensions = translator(extensions);
 const trRegistry = translator(pluginBrowser);
+
+const SKIP_TEXT = {
+  insideData: "skippedInsideData",
+  containsData: "skippedContainsData",
+  notAbsolute: "skippedNotAbsolute",
+} as const;
+/** "/store: C:\Questkeep\plugins is inside Questkeep's data folder". */
+const skippedMountText = (skipped: SkippedMount) =>
+  tr(SKIP_TEXT[skipped.reason], { mount: skipped.mount, path: skipped.path });
 
 const KIND_LABEL = {
   store: "kindStore",
@@ -425,11 +437,19 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
                               </For>
                             </ul>
                           </Show>
-                          <Show when={plugin.permissions.http.length > 0}>
+                          <Show when={splitHttpRules(plugin.permissions.http).web.length > 0}>
                             <span class="plugin__perm-title">{tr("httpHosts")}</span>
                             <ul class="plugin__perms selectable">
-                              <For each={plugin.permissions.http}>{(host) => <li>{host}</li>}</For>
+                              <For each={splitHttpRules(plugin.permissions.http).web}>
+                                {(host) => <li>{host}</li>}
+                              </For>
                             </ul>
+                          </Show>
+                          <Show when={splitHttpRules(plugin.permissions.http).local.length > 0}>
+                            <span class="plugin__perm-title">{tr("httpLocal")}</span>
+                            <p class="plugin__perms selectable">
+                              {splitHttpRules(plugin.permissions.http).local.join(" · ")}
+                            </p>
                           </Show>
                           <Show when={plugin.permissions.login.length > 0}>
                             <span class="plugin__perm-title">{tr("permLogin")}</span>
@@ -447,8 +467,24 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
                               </For>
                             </ul>
                           </Show>
+                          <Show when={plugin.permissions.uriSchemes.length > 0}>
+                            <span class="plugin__perm-title">{tr("permUriSchemes")}</span>
+                            <p class="plugin__perms selectable">
+                              {plugin.permissions.uriSchemes.map(linkScheme).join(" · ")}
+                            </p>
+                          </Show>
                         </Show>
                       </dd>
+                      <Show when={plugin.skippedMounts.length > 0}>
+                        <dt>{tr("skippedMounts")}</dt>
+                        <dd>
+                          <ul class="plugin__perms selectable" data-plugin-skipped-mounts>
+                            <For each={plugin.skippedMounts}>
+                              {(skipped) => <li>{skippedMountText(skipped)}</li>}
+                            </For>
+                          </ul>
+                        </dd>
+                      </Show>
                     </dl>
                   </Show>
                   <div class="plugin__actions">
