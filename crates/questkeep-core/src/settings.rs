@@ -541,8 +541,14 @@ fn strip_secrets(settings: &Settings, secrets: &[Secret]) -> Settings {
 }
 
 /// Loads and saves [`Settings`]; secrets go to the keyring.
+///
+/// The file is read once; after that the settings come from memory, and every change goes
+/// through this store (and so through one lock). A hand edit of `settings.json` while the app
+/// runs has no effect, and is overwritten by the next change.
 #[derive(Clone)]
 pub struct SettingsStore {
+    /// The settings as last read or saved (secrets filled in). Its lock also orders the changes.
+    current: Arc<Mutex<Option<Settings>>>,
     path: PathBuf,
     secrets: Arc<dyn TokenStore>,
     /// What is kept in `secrets` instead of the file.
@@ -575,6 +581,7 @@ impl SettingsStore {
             )
             .collect();
         Self {
+            current: Arc::new(Mutex::new(None)),
             path: path.into(),
             secrets,
             fields,
@@ -582,9 +589,36 @@ impl SettingsStore {
         }
     }
 
+    /// The current settings. The first call reads the file (see [`Self::read`]).
+    pub fn load(&self) -> Settings {
+        let mut current = self.current();
+        current.get_or_insert_with(|| self.read()).clone()
+    }
+
+    /// Saves `settings` as they are (all of them, e.g. from the Settings page).
+    pub fn save(&self, settings: &Settings) -> Result<()> {
+        let mut current = self.current();
+        *current = Some(self.write(settings)?);
+        Ok(())
+    }
+
+    /// Changes the settings with `change` and saves them, under one lock: two changes at once
+    /// never lose one of them. Nothing changes when saving fails.
+    pub fn update<T>(&self, change: impl FnOnce(&mut Settings) -> T) -> Result<T> {
+        let mut current = self.current();
+        let mut settings = current.get_or_insert_with(|| self.read()).clone();
+        let value = change(&mut settings);
+        *current = Some(self.write(&settings)?);
+        Ok(value)
+    }
+
+    fn current(&self) -> std::sync::MutexGuard<'_, Option<Settings>> {
+        self.current.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Reads the file, moves any plain-text secrets left by older versions into the keyring, and
     /// fills the secrets in from the keyring.
-    pub fn load(&self) -> Settings {
+    fn read(&self) -> Settings {
         let mut settings = self.read_file();
         let plain: Vec<Option<String>> = self
             .fields
@@ -606,7 +640,8 @@ impl SettingsStore {
 
     /// Writes the secrets to the keyring and the rest to the file (atomically: temp file +
     /// rename). Fails instead of writing a secret to the file when the keyring is unavailable.
-    pub fn save(&self, settings: &Settings) -> Result<()> {
+    /// Returns the settings as reading them back gives them (blank secrets are none).
+    fn write(&self, settings: &Settings) -> Result<Settings> {
         let values: Vec<Option<String>> = self
             .fields
             .iter()
@@ -624,8 +659,13 @@ impl SettingsStore {
                 ))
             })?;
         }
+        self.write_file(&strip_secrets(settings, &self.fields))?;
+        let mut written = settings.clone();
+        for (field, value) in self.fields.iter().zip(&values) {
+            field.set(&mut written, value.clone());
+        }
         *self.cache.lock().unwrap_or_else(PoisonError::into_inner) = Some(values);
-        self.write_file(&strip_secrets(settings, &self.fields))
+        Ok(written)
     }
 
     fn read_file(&self) -> Settings {
@@ -727,7 +767,7 @@ mod tests {
         assert_eq!(store.load(), Settings::default());
 
         std::fs::write(&path, "{not json").unwrap();
-        assert_eq!(store.load(), Settings::default());
+        assert_eq!(store_at(path.clone()).0.load(), Settings::default());
 
         let custom = Settings {
             scan_on_startup: false,
@@ -892,6 +932,7 @@ mod tests {
             r##"{"appearance":{"theme":"plugin.gone","scheme":"dark","params":{"plugin.gone":{"accent":"#123456","wide":true,"size":1.5}}}}"##,
         )
         .unwrap();
+        let store = store_at(path.clone()).0;
         let loaded = store.load();
         assert_eq!(loaded.appearance.theme, "plugin.gone");
         assert_eq!(loaded.appearance.scheme, ColorScheme::Dark);
@@ -1000,7 +1041,46 @@ mod tests {
         assert!(!path.exists() || !std::fs::read_to_string(&path).unwrap().contains("SECRET"));
         // Loading still works, and an old plain-text file is left untouched.
         std::fs::write(&path, r#"{"steamGridDbApiKey":"LEGACY"}"#).unwrap();
+        let store = SettingsStore::new(path.clone(), Arc::new(NoKeyring), steam_key());
         assert_eq!(store.load().steamgriddb_api_key.as_deref(), Some("LEGACY"));
         assert!(std::fs::read_to_string(&path).unwrap().contains("LEGACY"));
+    }
+
+    #[test]
+    fn settings_are_read_once_and_changed_through_the_store() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("settings.json");
+        let (store, _) = store_at(path.clone());
+        assert_eq!(
+            store.load().auto_sync_minutes,
+            Settings::default().auto_sync_minutes
+        );
+        // A hand edit while the app runs has no effect, and the next change overwrites it.
+        std::fs::write(&path, r#"{"autoSyncMinutes": 7}"#).unwrap();
+        assert_ne!(store.load().auto_sync_minutes, 7);
+        store.update(|s| s.scan_on_startup = false).unwrap();
+        let reopened = store_at(path).0.load();
+        assert!(!reopened.scan_on_startup);
+        assert_ne!(reopened.auto_sync_minutes, 7);
+    }
+
+    #[test]
+    fn changes_at_the_same_time_are_all_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("settings.json");
+        let (store, _) = store_at(path.clone());
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let store = store.clone();
+                scope.spawn(move || {
+                    store
+                        .update(|s| s.moved_store_notices.push(format!("store-{n}")))
+                        .unwrap();
+                });
+            }
+        });
+        let mut notices = store_at(path).0.load().moved_store_notices;
+        notices.sort();
+        assert_eq!(notices.len(), 8, "{notices:?}");
     }
 }

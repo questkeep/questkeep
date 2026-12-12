@@ -319,8 +319,8 @@ impl Library {
     /// registered. Call after the plugins are loaded.
     pub fn notice_moved_stores(&self) {
         use crate::notifications::{NewNotification, NotificationAction, NotificationSource};
-        let mut settings = self.settings.load();
-        let mut posted = false;
+        let settings = self.settings.load();
+        let mut posted = Vec::new();
         for &(store, plugin, name) in MOVED_TO_PLUGINS {
             if settings.moved_store_notices.iter().any(|s| s == store)
                 || self.providers.get(store).is_some()
@@ -346,10 +346,19 @@ impl Library {
                 )
                 .action(NotificationAction::InstallPlugin { id: plugin.into() }),
             );
-            settings.moved_store_notices.push(store.into());
-            posted = true;
+            posted.push(store);
         }
-        if posted && let Err(err) = self.settings.save(&settings) {
+        if posted.is_empty() {
+            return;
+        }
+        let remembered = self.settings.update(|settings| {
+            for store in posted {
+                if !settings.moved_store_notices.iter().any(|s| s == store) {
+                    settings.moved_store_notices.push(store.into());
+                }
+            }
+        });
+        if let Err(err) = remembered {
             tracing::warn!(%err, "could not remember the moved-store notices");
         }
     }
@@ -382,8 +391,9 @@ impl Library {
     }
 
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
-        let before = self.settings.load().activity;
-        self.settings.save(settings)?;
+        let before = self
+            .settings
+            .update(|current| std::mem::replace(current, settings.clone()).activity)?;
         self.activity.set_settings(settings.activity);
         if before != settings.activity {
             // Lower limits apply now.
@@ -449,14 +459,14 @@ impl Library {
                 })
             })
             .collect();
-        let mut settings = self.settings.load();
-        if cleaned.is_empty() {
-            settings.group_merges.remove(&key);
-        } else {
-            settings.group_merges.insert(key, cleaned);
-        }
-        self.settings.save(&settings)?;
-        Ok(settings.group_merges)
+        self.settings.update(|settings| {
+            if cleaned.is_empty() {
+                settings.group_merges.remove(&key);
+            } else {
+                settings.group_merges.insert(key, cleaned);
+            }
+            settings.group_merges.clone()
+        })
     }
 
     /// Computes shown metadata from its sources; handed to the metadata fetcher.
