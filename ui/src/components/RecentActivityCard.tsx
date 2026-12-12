@@ -1,6 +1,6 @@
 import { createResource, For, Show } from "solid-js";
 import type { ActivityItem } from "../bindings/ActivityItem";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { activity as dict } from "../i18n/activity";
 import { batchAction, changeCountText, entryAction, itemAt, sessionText } from "../lib/activity";
@@ -28,7 +28,7 @@ function line(item: ActivityItem): { text: string; count: string } {
 }
 
 /** The game page's last few log lines and the way into the drawer with all of them. */
-export function RecentActivityCard(props: { game: Game }) {
+export function RecentActivityCard(props: { game: GameListItem }) {
   // Reloads when this game (or the whole library) changes.
   let relevant = 0;
   const [items] = createResource(
@@ -37,12 +37,19 @@ export function RecentActivityCard(props: { game: Game }) {
       if (change.gameIds.length === 0 || change.gameIds.includes(props.game.id)) {
         relevant = change.seq;
       }
-      return [props.game.id, relevant] as const;
+      // A string: only another game or a change of this one loads again.
+      return `${props.game.id}:${relevant}`;
     },
-    ([gameId]) =>
+    () =>
       Promise.resolve()
         .then(() =>
-          api.activityPage({ gameId, actors: [], kinds: [], includeSessions: true, limit: RECENT }),
+          api.activityPage({
+            gameId: props.game.id,
+            actors: [],
+            kinds: [],
+            includeSessions: true,
+            limit: RECENT,
+          }),
         )
         .then((page) => page?.items ?? [])
         .catch(() => [] as ActivityItem[]),

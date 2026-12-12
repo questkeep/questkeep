@@ -230,20 +230,21 @@ export function DetailsPanel(props: DetailsPanelProps) {
   const news = live(gameNews);
   const achievements = live(gameAchievements);
   // Reloaded when a session ends (playtime changes).
+  // The key is a string: a fresh game object with the same values loads nothing again.
   const [activity] = createResource(
-    () => [props.game.id, props.game.playtimeSeconds] as const,
-    ([id]) =>
+    () => `${props.game.id}:${props.game.playtimeSeconds}`,
+    () =>
       Promise.resolve()
-        .then(() => gameActivity(id))
+        .then(() => gameActivity(props.game.id))
         .catch(() => null),
   );
   // Launch profiles for the Play menu; loaded again after the Edit dialog closes.
   const [profilesVersion, setProfilesVersion] = createSignal(0);
   const [profiles] = createResource(
-    () => [props.game.id, profilesVersion()] as const,
-    ([id]) =>
+    () => `${props.game.id}:${profilesVersion()}`,
+    () =>
       Promise.resolve()
-        .then(() => launchProfiles(id))
+        .then(() => launchProfiles(props.game.id))
         .catch(() => null),
   );
   const playProfile = () => {

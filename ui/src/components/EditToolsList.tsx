@@ -106,10 +106,13 @@ function ToolForm(props: {
       { defer: true },
     ),
   );
+  // A string key: the lookup is a fresh object each time, the same values load nothing again.
   const [automatic] = createResource(
-    () => ({ ...lookup(), version: store.siteIconsVersion() }),
-    (asked) =>
-      asked.target === ""
+    () => JSON.stringify([lookup().kind, lookup().target, store.siteIconsVersion()]),
+    (key) => {
+      const [kind, target, version] = JSON.parse(key) as [ActionKind, string, number];
+      const asked = { kind, target, version };
+      return asked.target === ""
         ? Promise.resolve(undefined)
         : Promise.resolve()
             .then(() =>
@@ -128,7 +131,8 @@ function ToolForm(props: {
               }),
             )
             .then((path) => (path ? `${convertFileSrc(path)}?v=${asked.version}` : undefined))
-            .catch(() => undefined),
+            .catch(() => undefined);
+    },
   );
   // The picked picture, the tool's own, or its automatic one (program icon, favicon); the saved
   // picture stands in until the lookup answers.

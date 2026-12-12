@@ -9,9 +9,11 @@ import { store } from "./store";
  */
 export function createLinkIcons(urls: Accessor<string[]>): Accessor<Map<string, string>> {
   const [icons] = createResource(
-    () => ({ urls: urls(), version: store.siteIconsVersion() }),
-    ({ urls: wanted, version }) =>
-      wanted.length === 0
+    // A string key: the same links in a fresh array load nothing again.
+    () => JSON.stringify([store.siteIconsVersion(), ...urls()]),
+    (key) => {
+      const [version, ...wanted] = JSON.parse(key) as [number, ...string[]];
+      return wanted.length === 0
         ? Promise.resolve(new Map<string, string>())
         : Promise.resolve()
             .then(() => linkIcons(wanted))
@@ -24,7 +26,8 @@ export function createLinkIcons(urls: Accessor<string[]>): Accessor<Map<string, 
                   ]),
                 ),
             )
-            .catch(() => new Map<string, string>()),
+            .catch(() => new Map<string, string>());
+    },
   );
   return () => icons.latest ?? new Map<string, string>();
 }

@@ -13,13 +13,16 @@ export function createGameActions(gameId: () => string | null): () => Script[] {
   const [loaded] = createResource(
     () => {
       const id = gameId();
-      return id === null ? false : ([id, store.scriptsRevision()] as const);
+      // A string key: a fresh copy of the selected game loads nothing again.
+      return id === null ? false : `${store.scriptsRevision()}:${id}`;
     },
-    ([id]) =>
-      Promise.resolve()
+    (key) => {
+      const id = key.slice(key.indexOf(":") + 1);
+      return Promise.resolve()
         .then(() => api.gameScripts(id))
         .then((scripts) => ({ id, applied: scripts?.applied ?? [] }))
-        .catch(() => ({ id, applied: [] as Script[] })),
+        .catch(() => ({ id, applied: [] as Script[] }));
+    },
   );
   return () => {
     const data = loaded();

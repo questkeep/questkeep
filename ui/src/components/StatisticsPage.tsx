@@ -141,8 +141,8 @@ function PlaytimeCard(props: { history: string | null }) {
   const [range, setRange] = createSignal<ChartRange>("month");
   const [split, setSplit] = createSignal<ChartSplit>("total");
   const [chart] = createResource(
-    () => [range(), split()] as const,
-    ([r, s]) => api.playtimeChart(r, s),
+    () => `${range()}:${split()}`,
+    () => api.playtimeChart(range(), split()),
   );
   const totals = createMemo(() => {
     const data = chart();

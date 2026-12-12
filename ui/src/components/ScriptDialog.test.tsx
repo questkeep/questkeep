@@ -68,6 +68,7 @@ beforeEach(async () => {
   vi.mocked(api.listProviders).mockResolvedValue([]);
   vi.mocked(api.runningGames).mockResolvedValue([]);
   vi.mocked(api.listGames).mockResolvedValue([hades]);
+  vi.mocked(api.countGames).mockResolvedValue([1]);
   vi.mocked(api.appInfo).mockResolvedValue({
     version: "1",
     dataDir: "",
@@ -290,6 +291,8 @@ describe("ScriptDialog", () => {
     await fireEvent.click(within(filter).getByRole("button", { name: "Only installed" }));
     await fireEvent.click(within(filter).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.getByText(/Installed · 1 game matches/)).toBeInTheDocument());
+    // Counted, not listed.
+    expect(api.countGames).toHaveBeenCalledWith([{ ...defaultQuery(), installed: "yes" }]);
     await fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(api.saveScript).toHaveBeenCalled());
     expect(saved().filter).toEqual({ ...defaultQuery(), installed: "yes" });

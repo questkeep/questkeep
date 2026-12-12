@@ -206,12 +206,14 @@ export function ScriptDialog(props: {
     }
   });
   const installed = () => runtimes() ?? [];
+  // String keys: typing in the editor changes the draft, not what these load.
   const [variables] = createResource(
     () => {
       const game = valuesGame();
-      return game ? ([game.id, draft().kind] as const) : null;
+      return game ? JSON.stringify([game.id, draft().kind]) : null;
     },
-    async ([id, kind]): Promise<ScriptVariable[]> => {
+    async (key): Promise<ScriptVariable[]> => {
+      const [id, kind] = JSON.parse(key) as [string, Script["kind"]];
       try {
         return await api.scriptVariables(id, kind);
       } catch {
@@ -224,11 +226,13 @@ export function ScriptDialog(props: {
   const [matchCount] = createResource(
     () => {
       const query = draft().filter;
-      return query !== null && activeFilterCount(query) > 0 ? query : null;
+      return query !== null && activeFilterCount(query) > 0 ? JSON.stringify(query) : null;
     },
-    async (query) => {
+    async (key) => {
+      const query = JSON.parse(key) as GameQuery;
       try {
-        return (await api.listGames({ ...query, search: null })).length;
+        const [count] = await api.countGames([{ ...query, search: null }]);
+        return count ?? null;
       } catch {
         return null;
       }

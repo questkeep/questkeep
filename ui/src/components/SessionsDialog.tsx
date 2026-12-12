@@ -5,7 +5,7 @@ import Pencil from "lucide-solid/icons/pencil";
 import Trash from "lucide-solid/icons/trash";
 import X from "lucide-solid/icons/x";
 import { createMemo, createResource, createSignal, For, Show } from "solid-js";
-import type { Game } from "../bindings/Game";
+import type { GameListItem } from "../bindings/GameListItem";
 import type { GameSession } from "../bindings/GameSession";
 import { intlLocale, translator } from "../i18n";
 import { gameSessions } from "../i18n/gameSessions";
@@ -35,11 +35,11 @@ const sessionTime = (iso: string) =>
  * Adds, corrects and removes the play sessions of a game; playtime follows. The list is paged and
  * rows are plain text until one is edited, so a game with thousands of sessions stays light.
  */
-export function SessionsDialog(props: { game: Game; onClose: () => void }) {
+export function SessionsDialog(props: { game: GameListItem; onClose: () => void }) {
   const [version, setVersion] = createSignal(0);
   const [sessions] = createResource(
-    () => [props.game.id, version()] as const,
-    ([id]) => api.gameSessions(id).catch(() => []),
+    () => `${props.game.id}:${version()}`,
+    () => api.gameSessions(props.game.id).catch(() => []),
   );
   const [page, setPage] = createSignal(0);
   const [editing, setEditing] = createSignal<number | null>(null);
