@@ -7,6 +7,7 @@
  * `{ id, name, description?, css: "<file in the plugin folder>", params?, preview? }`.
  */
 import { createSignal } from "solid-js";
+import { isInlineReference, mapCssUrls } from "./cssUrls";
 import type { PluginInfo } from "../bindings/PluginInfo";
 import { translator } from "../i18n";
 import { settingsPlugins } from "../i18n/settingsPlugins";
@@ -236,26 +237,16 @@ const safeDecode = (value: string) => {
   }
 };
 
-/** `url(...)` with an unquoted, single- or double-quoted reference. */
-const CSS_URL = /url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^'")\s][^)\s]*))\s*\)/gi;
-/** References that are left as they are: any scheme, protocol-relative, absolute, a fragment. */
-const NOT_RELATIVE = /^([a-z][a-z0-9+.-]*:|\/|#)/i;
-
-/** Whether the `url()` at `offset` belongs to an `@import` (those are not supported). */
-function inImport(css: string, offset: number): boolean {
-  const start = Math.max(
-    css.lastIndexOf(";", offset - 1),
-    css.lastIndexOf("{", offset - 1),
-    css.lastIndexOf("}", offset - 1),
-  );
-  return /^\s*(\/\*[\s\S]*?\*\/\s*)*@import\b/i.test(css.slice(start + 1, offset));
-}
+/** References with a scheme, protocol-relative or absolute ones: none of them is a plugin file. */
+const NOT_RELATIVE = /^([a-z][a-z0-9+.-]*:|\/|\\)/i;
 
 /**
- * Theme CSS with its relative `url(...)` references pointing at the plugin's files, so a theme can
- * ship fonts and images. `cssPath` is the CSS file (references are relative to its folder) and
- * `fileUrl` gives the URL of a file in the plugin folder. `data:`, `http(s):` and other absolute
- * references, fragments, paths that leave the plugin folder and `@import` stay untouched.
+ * Theme CSS that loads only the plugin's own files: relative references (in `url(...)` and
+ * `image-set()`) point at the plugin's files, so a theme can ship fonts and images; `data:` and
+ * local `#id` references stay. Everything else is dropped (see `mapCssUrls`): `https:` and other
+ * schemes, other plugins' files, paths that leave the plugin folder, `@import`. `cssPath` is
+ * the CSS file (references are relative to its folder) and `fileUrl` gives the URL of a file in
+ * the plugin folder.
  */
 export function rewriteCssUrls(
   css: string,
@@ -263,20 +254,15 @@ export function rewriteCssUrls(
   fileUrl: (path: string) => string,
 ): string {
   const folder = cssPath.includes("/") ? cssPath.slice(0, cssPath.lastIndexOf("/") + 1) : "";
-  return css.replace(
-    CSS_URL,
-    (match, double?: string, single?: string, bare?: string, offset?: number) => {
-      const reference = (double ?? single ?? bare ?? "").trim();
-      if (reference === "" || NOT_RELATIVE.test(reference)) return match;
-      if (inImport(css, offset ?? 0)) return match;
-      const cut = reference.search(/[?#]/);
-      const file = cut < 0 ? reference : reference.slice(0, cut);
-      const suffix = cut < 0 ? "" : reference.slice(cut);
-      const path = normalizePath(folder + safeDecode(file));
-      if (path === null) return match;
-      return `url("${fileUrl(path)}${suffix.replace(/["\\\n]/g, "")}")`;
-    },
-  );
+  return mapCssUrls(css, (reference) => {
+    if (isInlineReference(reference)) return reference;
+    if (reference === "" || NOT_RELATIVE.test(reference)) return null;
+    const cut = reference.search(/[?#]/);
+    const file = cut < 0 ? reference : reference.slice(0, cut);
+    const suffix = cut < 0 ? "" : reference.slice(cut);
+    const path = normalizePath(folder + safeDecode(file));
+    return path === null ? null : `${fileUrl(path)}${suffix}`;
+  });
 }
 
 /** What a theme definition needs from its plugin. */
@@ -477,14 +463,21 @@ export function syncPluginThemes(plugins: readonly PluginInfo[] | null | undefin
   const started = generation;
   const runs: Promise<void>[] = [];
   for (const id of ids) {
-    const run = (queues.get(id) ?? Promise.resolve())
+    const run: Promise<void> = (queues.get(id) ?? Promise.resolve())
       .then(() => reconcile(id, started))
-      .catch((error: unknown) => console.error(`[plugin ${id}] loading its themes failed`, error));
+      .catch((error: unknown) => console.error(`[plugin ${id}] loading its themes failed`, error))
+      .finally(() => {
+        // The last run of a plugin takes its queue along: removed plugins leave nothing behind.
+        if (queues.get(id) === run) queues.delete(id);
+      });
     queues.set(id, run);
     runs.push(run);
   }
   return Promise.all(runs).then(() => undefined);
 }
+
+/** How many plugins have theme work queued (tests). */
+export const queuedThemePlugins = () => queues.size;
 
 /** Takes every plugin theme out of the registry and forgets the plugins (tests). */
 export function resetPluginThemes() {

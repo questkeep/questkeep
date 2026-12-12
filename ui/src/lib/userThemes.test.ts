@@ -191,10 +191,34 @@ describe("generated CSS", () => {
     expect(hasBalancedBraces("} body { display: none; }")).toBe(false);
     expect(hasBalancedBraces(".a { } }")).toBe(false);
     expect(hasBalancedBraces('.a::after { content: "}"; } /* } */')).toBe(true);
+    // An escaped brace is part of a name: it opens nothing, so the `}` after it ends the wrapper.
+    expect(hasBalancedBraces(".a\\{ } body { display: none; }")).toBe(false);
+    expect(hasBalancedBraces(".a\\} { color: red; }")).toBe(true);
+    // One pass: a comment start inside a string is text, a quote inside a comment is too.
+    expect(hasBalancedBraces('.a::after { content: "/*"; } } body { } "*/"')).toBe(false);
+    expect(hasBalancedBraces("/* ' */ } body { }")).toBe(false);
+    expect(hasBalancedBraces(".a { color: red; } /* } unclosed")).toBe(true);
+    // An unclosed string ends at the line.
+    expect(hasBalancedBraces('.a { content: "x\n} }')).toBe(false);
     expect(scopedCss("user-neon", "} body { display: none; }")).toBe("");
     expect(userThemeDef(theme({ css: "} * { display: none }" }), fjord).css).not.toContain(
       "display",
     );
+  });
+
+  it("loads nothing from outside: only data: and #id references stay", () => {
+    expect(scopedCss("user-neon", ".a { background: url(https://e.example/x.png) }")).toBe(
+      ':root[data-theme="user-neon"] {\n.a { background: none }\n}\n',
+    );
+    expect(scopedCss("user-neon", ".a { mask: url(data:image/svg+xml,A) }")).toContain(
+      'url("data:image/svg+xml,A")',
+    );
+    const overrides = {
+      ...emptyOverrides(),
+      both: { "--qk-bg-image": "url(https://e.example/x.png)" },
+    };
+    expect(overridesCss("user-neon", overrides)).not.toContain("e.example");
+    expect(userThemeDef(theme({ overrides }), fjord).css).not.toContain("e.example");
   });
 
   it("lets an accent override beat the accent parameter", () => {

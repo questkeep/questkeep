@@ -14,6 +14,7 @@ import {
   pluginThemeDef,
   pluginThemeProblems,
   resetPluginThemes,
+  queuedThemePlugins,
   rewriteCssUrls,
   setThemeFetcher,
   syncPluginThemes,
@@ -309,34 +310,53 @@ describe("rewriteCssUrls", () => {
     expect(rewrite("a { b: url(bg%20one.png) }", "styles/theme.css")).toBe(
       'a { b: url("qk://neon/@3/styles/bg one.png") }',
     );
-    // Out of the plugin folder: left alone (it will not load).
-    expect(rewrite("a { b: url(../../secret.png) }", "styles/theme.css")).toBe(
-      "a { b: url(../../secret.png) }",
-    );
+    // Out of the plugin folder: dropped.
+    expect(rewrite("a { b: url(../../secret.png) }", "styles/theme.css")).toBe("a { b: none }");
   });
 
-  it("leaves absolute references, fragments and @import alone", () => {
-    const untouched = [
+  it("keeps data: URLs and fragments, drops everything else that loads from outside", () => {
+    expect(rewrite("a { b: url(data:image/png;base64,AAAA) }")).toBe(
       'a { b: url("data:image/png;base64,AAAA") }',
-      "a { b: url(https://example.com/a.png) }",
-      "a { b: url(HTTP://example.com/a.png) }",
-      "a { b: url(qkplugin://localhost/other/a.png) }",
-      "a { b: url(//example.com/a.png) }",
-      "a { b: url(/a.png) }",
-      "a { filter: url(#blur) }",
-      "a { b: url() }",
-      '@import url("more.css");',
-      "a { color: red; }\n@import url(more.css) screen;",
+    );
+    expect(rewrite("a { filter: url(#blur) }")).toBe('a { filter: url("#blur") }');
+    const dropped = [
+      "https://example.com/a.png",
+      "HTTP://example.com/a.png",
+      "qkplugin://localhost/other/a.png",
+      "http://qkplugin.localhost/other/a.png",
+      "//example.com/a.png",
+      "/a.png",
+      "\\\\server\\a.png",
+      "",
     ];
-    expect(untouched.map((source) => rewrite(source))).toEqual(untouched);
-    // A url() after an @import statement is rewritten as usual.
+    for (const reference of dropped) {
+      expect(rewrite(`a { b: url("${reference}") }`)).toBe("a { b: none }");
+    }
+    // Relative strings in image-set() are plugin files too; others are dropped.
+    expect(rewrite('a { b: image-set("a.png" 1x, "https://example.com/b.png" 2x) }')).toBe(
+      'a { b: image-set("qk://neon/@3/a.png" 1x, none 2x) }',
+    );
+    // @import never stays; a url() after it is rewritten as usual.
     expect(rewrite('@import "x.css"; a { b: url(y.png) }')).toBe(
-      '@import "x.css"; a { b: url("qk://neon/@3/y.png") }',
+      '@x-dropped-import "x.css"; a { b: url("qk://neon/@3/y.png") }',
+    );
+    expect(rewrite("a { color: red; }\n@import url(more.css) screen;")).toBe(
+      'a { color: red; }\n@x-dropped-import url("qk://neon/@3/more.css") screen;',
     );
   });
 });
 
 describe("syncPluginThemes", () => {
+  it("keeps no queue for plugins that are gone", async () => {
+    setThemeFetcher(filesOf({ "theme.css": css("neon") }));
+    await syncPluginThemes([plugin({ themeDefs: [entry()] })]);
+    expect(getTheme("neon")).toBeDefined();
+    expect(queuedThemePlugins()).toBe(0);
+    await syncPluginThemes([]);
+    expect(getTheme("neon")).toBeUndefined();
+    expect(queuedThemePlugins()).toBe(0);
+  });
+
   it("registers the themes of enabled plugins with their CSS, author and plugin", async () => {
     const fetcher = filesOf({ "theme.css": `${css("neon")} .tile { mask: url(img/m.svg); }` });
     setThemeFetcher(fetcher);

@@ -14,6 +14,7 @@ import type { ThemeOverrides } from "../bindings/ThemeOverrides";
 import type { UserTheme } from "../bindings/UserTheme";
 import baseCss from "../theme.css?raw";
 import { toHex } from "./color";
+import { inlineOnly, mapCssUrls } from "./cssUrls";
 import { resolveColor, rootVars } from "./cssVars";
 import {
   paramProperties,
@@ -179,36 +180,60 @@ function block(selector: string, values: Record<string, string>): string {
   return lines.length === 0 ? "" : `${selector} {\n${lines.join("\n")}\n}\n`;
 }
 
-/** The override rules of a theme: both schemes, then light, then dark. */
+/**
+ * The override rules of a theme: both schemes, then light, then dark. Values load nothing from
+ * outside (only `data:` and `#id` references stay, see `mapCssUrls`).
+ */
 export function overridesCss(id: string, overrides: ThemeOverrides): string {
   const root = `:root[data-theme="${id}"]${BOOST}`;
-  return (
+  return mapCssUrls(
     block(root, overrides.both) +
-    block(`${root}[data-scheme="light"]`, overrides.light) +
-    block(`${root}[data-scheme="dark"]`, overrides.dark)
+      block(`${root}[data-scheme="light"]`, overrides.light) +
+      block(`${root}[data-scheme="dark"]`, overrides.dark),
+    inlineOnly,
   );
 }
 
 /**
  * Whether free CSS keeps its braces in order: a `}` too many would end the wrapper it is nested
- * in and let the rest apply to every theme. (Braces in comments and strings are not counted.)
+ * in and let the rest apply to every theme. Reads the CSS the way the browser tokenizes it, in
+ * one pass: braces in comments and strings, and escaped ones (`\{`), are not counted; a quote
+ * inside a comment or a comment start inside a string does not start anything.
  */
 export function hasBalancedBraces(css: string): boolean {
-  const code = css
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, "");
   let depth = 0;
-  for (const c of code) {
-    if (c === "{") depth++;
-    else if (c === "}" && --depth < 0) return false;
+  let i = 0;
+  while (i < css.length) {
+    const c = css[i];
+    if (c === "\\") {
+      // An escape: the next character is part of a name, never a brace.
+      i += 2;
+    } else if (c === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      // An open comment runs to the end of the CSS.
+      if (end < 0) return true;
+      i = end + 2;
+    } else if (c === '"' || c === "'") {
+      // A string ends at its quote, or (unclosed) at the end of the line.
+      i++;
+      while (i < css.length && css[i] !== c && css[i] !== "\n") i += css[i] === "\\" ? 2 : 1;
+      i++;
+    } else {
+      if (c === "{") depth++;
+      else if (c === "}" && --depth < 0) return false;
+      i++;
+    }
   }
   return true;
 }
 
-/** Free CSS nested in the theme's selector; nothing for blank CSS or CSS with a stray `}`. */
+/**
+ * Free CSS nested in the theme's selector; nothing for blank CSS or CSS with a stray `}`. It
+ * loads nothing from outside: only `data:` and `#id` references stay (see `mapCssUrls`).
+ */
 export function scopedCss(id: string, css: string): string {
   if (css.trim() === "" || !hasBalancedBraces(css)) return "";
-  return `:root[data-theme="${id}"] {\n${css.trim()}\n}\n`;
+  return `:root[data-theme="${id}"] {\n${mapCssUrls(css.trim(), inlineOnly)}\n}\n`;
 }
 
 /** The generated CSS without the free CSS: what decides the theme's variables. */
