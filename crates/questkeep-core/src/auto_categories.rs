@@ -37,6 +37,15 @@ fn run(db: &Database, bus: &WeakEventBus, receiver: &mpsc::Receiver<Vec<Uuid>>) 
         while let Ok(more) = receiver.try_recv() {
             ids.extend(more);
         }
+        // Without an auto category there is nothing to give, and no snapshots to take.
+        match db.has_auto_categories() {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(err) => {
+                tracing::warn!(%err, "could not read the auto categories");
+                continue;
+            }
+        }
         let ids: Vec<Uuid> = ids.into_iter().collect();
         let change = Change::new(Actor::app(), reason::AUTO_CATEGORIES).kind(EntryKind::Categories);
         let applied = db.record_group(&change, &ids, || db.apply_auto_categories(Some(&ids)));

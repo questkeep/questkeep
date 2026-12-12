@@ -334,6 +334,19 @@ impl Database {
         Ok(())
     }
 
+    /// Whether any category has a filter (is an auto category).
+    pub fn has_auto_categories(&self) -> Result<bool> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM categories WHERE auto_filter IS NOT NULL LIMIT 1",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
     /// Gives every auto category to the games matching its filter, among `only` (all games
     /// when `None`). Games that have it already, or that the user took it off, are left alone.
     /// Unless the category keeps its games (`auto_keep`), the ones it gave that no longer match
@@ -351,9 +364,12 @@ impl Database {
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let only_json = only.map(|ids| {
-            serde_json::Value::from(ids.iter().map(Uuid::to_string).collect::<Vec<_>>()).to_string()
-        });
+        if autos.is_empty() {
+            return Ok(Vec::new());
+        }
+        let only_json = only.map(|ids| super::id_list(ids.iter().copied()));
+        let only_set: Option<HashSet<String>> =
+            only.map(|ids| ids.iter().map(Uuid::to_string).collect());
         let mut changed: HashSet<String> = HashSet::new();
         for (category, json, keep) in autos {
             let Some(query) = parse_filter(json) else {
@@ -389,8 +405,7 @@ impl Database {
                     .query_map([&category], |r| r.get(0))?
                     .collect::<rusqlite::Result<_>>()?;
                 for game in given {
-                    let in_scope =
-                        only.is_none_or(|ids| ids.iter().any(|id| id.to_string() == game));
+                    let in_scope = only_set.as_ref().is_none_or(|ids| ids.contains(&game));
                     if in_scope && !matching.contains(&game) {
                         tx.execute(
                             "DELETE FROM game_categories WHERE game_id = ?1 AND category_id = ?2",

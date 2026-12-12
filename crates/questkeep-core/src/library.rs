@@ -20,9 +20,9 @@ use crate::live::LiveData;
 use crate::metadata::MetadataResolver;
 use crate::model::{
     Achievements, BulkChange, Game, GameNews, GameQuery, GameUpdate, GroupBy, GroupMerge,
-    GroupMergeMember, HLTB_SOURCE, HiddenFilter, IGDB_SOURCE, ImportExclusion, KindFilter,
-    ListField, MANUAL_SOURCE, NewManualGame, PlayAction, SetupState, StartPage, TriState,
-    ValueCount, display_name_from_path, set_ignored_prefixes,
+    GroupMergeMember, HLTB_SOURCE, IGDB_SOURCE, ImportExclusion, KindFilter, ListField,
+    MANUAL_SOURCE, NewManualGame, PlayAction, SetupState, StartPage, TriState, ValueCount,
+    display_name_from_path, set_ignored_prefixes,
 };
 use crate::paths::DataPaths;
 use crate::providers::{ProviderInfo, ProviderRegistry};
@@ -500,23 +500,7 @@ impl Library {
     /// The library entry holding this store game (its own row or a combined copy), hidden ones
     /// included.
     pub fn find_store_game(&self, source: &str, source_game_id: &str) -> Result<Option<Uuid>> {
-        let query = GameQuery {
-            sources: vec![source.to_string()],
-            hidden: HiddenFilter::All,
-            ..GameQuery::default()
-        };
-        let is_it = |s: &str, id: Option<&str>| s == source && id == Some(source_game_id);
-        Ok(self
-            .db
-            .list_games(&query)?
-            .into_iter()
-            .find(|g| {
-                is_it(&g.source, g.source_game_id.as_deref())
-                    || g.copies
-                        .iter()
-                        .any(|c| is_it(&c.source, c.source_game_id.as_deref()))
-            })
-            .map(|g| g.id))
+        self.db.find_store_entry(source, source_game_id)
     }
 
     /// The start page: both shelves, playtime of the last 7 local days and installs per store.

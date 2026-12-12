@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::Library;
 use crate::activity::{Change, EntryKind, reason};
 use crate::db::ProfileRow;
+use crate::db::tx as db;
 use crate::error::{CoreError, Result};
 use crate::events::CoreEvent;
 use crate::images::{
@@ -134,31 +135,34 @@ impl Library {
         }
         let change = Change::by_caller(reason::EDIT).kind(EntryKind::Edit);
         self.db.record(&change, &[entry], || {
-            self.db.set_user_edits(entry, &user)?;
-            self.resolver.resolve(entry)?;
-            self.db
-                .set_user_sorting_name(entry, edits.sorting_name.as_deref())?;
-            self.db
-                .set_user_score_and_notes(entry, edits.user_score, edits.notes.as_deref())?;
-            let game = self.db.get_entry(entry)?;
-            if let Some(seconds) = edits.playtime_seconds
-                && seconds != game.playtime_seconds
-            {
-                self.db.set_user_playtime(entry, seconds)?;
-            }
-            let metadata_name = trimmed(edits.metadata_name.as_deref());
-            if metadata_name != game.metadata_name() {
-                self.db.set_extra_value(
-                    entry,
-                    crate::model::METADATA_NAME_KEY,
-                    metadata_name.map(serde_json::Value::String),
-                )?;
-                // Searches by the old name that found nothing are tried again with the new one.
-                for key in crate::images::lookup_markers() {
-                    self.db.set_extra_value(entry, key, None)?;
+            // All of it or nothing.
+            self.db.transaction(|tx| {
+                db::set_user_edits(tx, entry, &user)?;
+                self.resolver.resolve_in(tx, entry)?;
+                db::set_user_sorting_name(tx, entry, edits.sorting_name.as_deref())?;
+                db::set_user_score_and_notes(tx, entry, edits.user_score, edits.notes.as_deref())?;
+                let game = db::get_entry(tx, entry)?;
+                if let Some(seconds) = edits.playtime_seconds
+                    && seconds != game.playtime_seconds
+                {
+                    db::set_user_playtime(tx, entry, seconds)?;
                 }
-            }
-            Ok(())
+                let metadata_name = trimmed(edits.metadata_name.as_deref());
+                if metadata_name != game.metadata_name() {
+                    db::set_extra_value(
+                        tx,
+                        entry,
+                        crate::model::METADATA_NAME_KEY,
+                        metadata_name.map(serde_json::Value::String),
+                    )?;
+                    // Searches by the old name that found nothing are tried again with the new
+                    // one.
+                    for key in crate::images::lookup_markers() {
+                        db::set_extra_value(tx, entry, key, None)?;
+                    }
+                }
+                Ok(())
+            })
         })?;
         self.events
             .publish(CoreEvent::GamesChanged { ids: vec![entry] });
@@ -223,22 +227,27 @@ impl Library {
     ) -> Result<Game> {
         let change = Change::by_caller(reason::EDIT).kind(EntryKind::Images);
         self.db.record(&change, &[entry], || {
+            // The file first: no file work while the connection is held.
             let relative = self.images.store_image(kind, entry, ext, bytes)?;
-            match kind {
-                ImageKind::Cover => self.db.set_cover_path(entry, Some(&relative))?,
-                ImageKind::Background => self.db.set_background_path(entry, Some(&relative))?,
-                ImageKind::Logo => self.db.set_logo_path(entry, Some(&relative))?,
-                ImageKind::Icon => {
-                    self.db.set_icon_path(entry, Some(&relative))?;
-                    self.db
-                        .set_extra_value(entry, crate::images::ICON_FROM_COVER_KEY, None)?;
+            self.db.transaction(|tx| {
+                let image = match kind {
+                    ImageKind::Cover => db::ImagePath::Cover,
+                    ImageKind::Background => db::ImagePath::Background,
+                    ImageKind::Logo => db::ImagePath::Logo,
+                    ImageKind::Icon => db::ImagePath::Icon,
+                };
+                db::set_image_path(tx, image, entry, Some(&relative))?;
+                if kind == ImageKind::Icon {
+                    db::set_extra_value(tx, entry, crate::images::ICON_FROM_COVER_KEY, None)?;
                 }
-            }
-            self.db.set_extra_value(
-                entry,
-                user_image_key(kind),
-                Some(serde_json::Value::Bool(true)),
-            )?;
+                db::set_extra_value(
+                    tx,
+                    entry,
+                    user_image_key(kind),
+                    Some(serde_json::Value::Bool(true)),
+                )
+            })?;
+            // Only cleans up a derived icon; a failure keeps the new image.
             if kind == ImageKind::Cover {
                 let game = self.db.get_game(entry)?;
                 if let Err(err) = crate::images::drop_cover_icon(&self.db, &self.images, &game) {
@@ -977,6 +986,31 @@ mod tests {
         assert_eq!(game.metadata_name(), None);
         // No playtime sent: it stays.
         assert_eq!(game.playtime_seconds, 3600);
+    }
+
+    #[test]
+    fn a_save_that_fails_halfway_changes_nothing() {
+        let (_tmp, lib, id) = library();
+        let before = lib.get_game(id).unwrap();
+        let mut edits = UserEdits::default();
+        edits.meta.description = Some("Mine".into());
+        edits.edited = vec![MetadataField::Description];
+        // The score is checked after the edits, the shown values and the sorting name are
+        // written: they are taken back with it.
+        let failed = lib.save_game_edits(
+            id,
+            &GameEdits {
+                edits,
+                sorting_name: Some("Zzz".into()),
+                user_score: Some(150),
+                ..GameEdits::default()
+            },
+        );
+        assert!(matches!(failed, Err(CoreError::Invalid(_))));
+        let after = lib.get_game(id).unwrap();
+        assert_eq!(after.description, before.description);
+        assert_eq!(after.sorting_name, before.sorting_name);
+        assert!(lib.db.user_edits(id).unwrap().edited.is_empty());
     }
 
     #[test]

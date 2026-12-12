@@ -1,7 +1,7 @@
 //! Launch profiles (see [`crate::model::LaunchProfile`]): the stored part. A store copy's own
 //! profile has a row only once the user changed it; its id is the copy's id.
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::Database;
@@ -186,22 +186,7 @@ impl Database {
     /// Sets (or with `None` drops) the user's own sorting name.
     pub fn set_user_sorting_name(&self, id: Uuid, name: Option<&str>) -> Result<()> {
         self.check_recorded("set_user_sorting_name");
-        let name = name.map(str::trim).filter(|n| !n.is_empty());
-        let conn = self.conn();
-        let game_name: String = conn
-            .query_row(
-                "SELECT name FROM games WHERE id = ?1",
-                [id.to_string()],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(CoreError::GameNotFound(id))?;
-        let shown = name.map_or_else(|| sorting_name(&game_name), str::to_string);
-        conn.execute(
-            "UPDATE games SET sorting_name_user = ?2, sorting_name = ?3 WHERE id = ?1",
-            params![id.to_string(), name, shown],
-        )?;
-        Ok(())
+        set_user_sorting_name(&self.conn(), id, name)
     }
 
     /// Sets the user's own score (0-100) and notes of an entry.
@@ -212,14 +197,43 @@ impl Database {
         notes: Option<&str>,
     ) -> Result<()> {
         self.check_recorded("set_user_score_and_notes");
-        if score.is_some_and(|s| s > 100) {
-            return Err(CoreError::Invalid("A score goes from 0 to 100.".into()));
-        }
-        let notes = notes.map(str::trim).filter(|n| !n.is_empty());
-        self.conn().execute(
-            "UPDATE games SET user_score = ?2, notes = ?3 WHERE id = ?1",
-            params![entry_id.to_string(), score, notes],
-        )?;
-        Ok(())
+        set_user_score_and_notes(&self.conn(), entry_id, score, notes)
     }
+}
+
+/// See [`Database::set_user_sorting_name`].
+pub(crate) fn set_user_sorting_name(conn: &Connection, id: Uuid, name: Option<&str>) -> Result<()> {
+    let name = name.map(str::trim).filter(|n| !n.is_empty());
+    let game_name: String = conn
+        .query_row(
+            "SELECT name FROM games WHERE id = ?1",
+            [id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(CoreError::GameNotFound(id))?;
+    let shown = name.map_or_else(|| sorting_name(&game_name), str::to_string);
+    conn.execute(
+        "UPDATE games SET sorting_name_user = ?2, sorting_name = ?3 WHERE id = ?1",
+        params![id.to_string(), name, shown],
+    )?;
+    Ok(())
+}
+
+/// See [`Database::set_user_score_and_notes`].
+pub(crate) fn set_user_score_and_notes(
+    conn: &Connection,
+    entry_id: Uuid,
+    score: Option<u8>,
+    notes: Option<&str>,
+) -> Result<()> {
+    if score.is_some_and(|s| s > 100) {
+        return Err(CoreError::Invalid("A score goes from 0 to 100.".into()));
+    }
+    let notes = notes.map(str::trim).filter(|n| !n.is_empty());
+    conn.execute(
+        "UPDATE games SET user_score = ?2, notes = ?3 WHERE id = ?1",
+        params![entry_id.to_string(), score, notes],
+    )?;
+    Ok(())
 }

@@ -35,34 +35,29 @@ pub struct Recorded {
 }
 
 impl Database {
-    /// Reads the shown state of `entries` (library entry ids), or of the whole library.
+    /// Reads the shown state of `entries` (library entry ids), or of the whole library. Only the
+    /// rows of those entries are read.
     pub(crate) fn snapshot(&self, entries: Option<&[Uuid]>) -> Result<Snapshot> {
+        let everything = GameQuery {
+            hidden: HiddenFilter::All,
+            kind: KindFilter::Both,
+            ..GameQuery::default()
+        };
         let games = match entries {
-            Some(ids) if ids.len() < BULK_SNAPSHOT_FROM => {
-                let mut games = Vec::with_capacity(ids.len());
-                for id in ids {
-                    if let Ok(game) = self.get_entry(*id) {
-                        games.push(game);
-                    }
+            Some(ids) => {
+                let mut games = self.entries_by_ids(ids, &everything)?;
+                if ids.len() < BULK_SNAPSHOT_FROM {
+                    // A few games keep the order they were named in.
+                    let position: HashMap<&Uuid, usize> =
+                        ids.iter().enumerate().map(|(i, id)| (id, i)).collect();
+                    games.sort_by_key(|g| position.get(&g.id).copied().unwrap_or(usize::MAX));
                 }
                 games
             }
-            _ => {
-                let all = self.list_games(&GameQuery {
-                    hidden: HiddenFilter::All,
-                    kind: KindFilter::Both,
-                    ..GameQuery::default()
-                })?;
-                match entries {
-                    Some(ids) => {
-                        let wanted: HashSet<&Uuid> = ids.iter().collect();
-                        all.into_iter().filter(|g| wanted.contains(&g.id)).collect()
-                    }
-                    None => all,
-                }
-            }
+            None => self.list_games(&everything)?,
         };
-        let (categories, extras) = self.snapshot_extras()?;
+        let ids: Vec<Uuid> = games.iter().map(|g| g.id).collect();
+        let (categories, extras) = self.snapshot_extras(entries.map(|_| ids.as_slice()))?;
         let mut snapshot = Snapshot::default();
         for game in games {
             let extra = extras.get(&game.id).cloned().unwrap_or_default();
@@ -74,14 +69,31 @@ impl Database {
         Ok(snapshot)
     }
 
-    /// Category names, and per entry what the snapshot needs besides the game row.
-    fn snapshot_extras(&self) -> Result<(HashMap<String, String>, HashMap<Uuid, EntryExtras>)> {
+    /// Category names, and per entry what the snapshot needs besides the game row: of the
+    /// entries `only`, or of all.
+    fn snapshot_extras(
+        &self,
+        only: Option<&[Uuid]>,
+    ) -> Result<(HashMap<String, String>, HashMap<Uuid, EntryExtras>)> {
+        // Two forms of each query (one `?1 IS NULL OR …` would read every row): the rows of the
+        // ids `?1`, or (`?1` is NULL then) every row.
+        let ids = only.map(|ids| crate::db::id_list(ids.iter().copied()));
+        let scoped = |filter: &'static str| {
+            if ids.is_some() { filter } else { "?1 IS NULL" }
+        };
         let conn = self.conn();
         let mut categories = HashMap::new();
         {
-            let mut stmt = conn.prepare_cached("SELECT id, name FROM categories")?;
-            let rows =
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT id, name FROM categories WHERE {}",
+                scoped(
+                    "id IN (SELECT category_id FROM game_category_links \
+                     WHERE game_id IN (SELECT value FROM json_each(?1)))"
+                )
+            ))?;
+            let rows = stmt.query_map([&ids], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
             for row in rows {
                 let (id, name) = row?;
                 categories.insert(id, name);
@@ -89,12 +101,13 @@ impl Database {
         }
         let mut extras: HashMap<Uuid, EntryExtras> = HashMap::new();
         {
-            let mut stmt = conn.prepare_cached(
+            let mut stmt = conn.prepare_cached(&format!(
                 "SELECT id, sorting_name_user, default_profile FROM games \
-                 WHERE merged_into IS NULL \
+                 WHERE {} AND merged_into IS NULL \
                  AND (sorting_name_user IS NOT NULL OR default_profile IS NOT NULL)",
-            )?;
-            let rows = stmt.query_map([], |r| {
+                scoped("id IN (SELECT value FROM json_each(?1))")
+            ))?;
+            let rows = stmt.query_map([&ids], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
@@ -112,13 +125,21 @@ impl Database {
         }
         {
             // Own profiles by their entry, a copy's changed profile by the entry of the copy.
-            let mut stmt = conn.prepare_cached(
+            let mut stmt = conn.prepare_cached(&format!(
                 "SELECT p.id, COALESCE(p.entry_id, (SELECT COALESCE(g.merged_into, g.id) \
                  FROM games g WHERE g.id = p.id)), p.name, p.args, \
                  json_extract(p.action, '$.target') \
-                 FROM launch_profiles p ORDER BY p.position, p.rowid",
-            )?;
-            let rows = stmt.query_map([], |r| {
+                 FROM launch_profiles p \
+                 WHERE {} \
+                 ORDER BY p.position, p.rowid",
+                scoped(
+                    "p.entry_id IN (SELECT value FROM json_each(?1)) \
+                     OR (p.entry_id IS NULL AND p.id IN (SELECT g.id FROM games g \
+                         WHERE g.id IN (SELECT value FROM json_each(?1)) \
+                         OR g.merged_into IN (SELECT value FROM json_each(?1))))"
+                )
+            ))?;
+            let rows = stmt.query_map([&ids], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
@@ -497,5 +518,145 @@ impl RunBatches {
                 log.finish_batch(id, &BTreeMap::new());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::activity::Scope;
+    use crate::db::ProfileRow;
+    use crate::model::{GameLink, GameMetadata, ImportedGame};
+
+    /// A library with everything a snapshot shows besides the game rows: combined copies with
+    /// links, categories (own and from a store), a sorting name, profiles of entries and copies.
+    fn library() -> (Database, Vec<Uuid>) {
+        let db = Database::open_in_memory().unwrap();
+        let _setup = Scope::enter();
+        let now = Utc::now();
+        let games: Vec<ImportedGame> = (0..100)
+            .map(|i| ImportedGame::installed(i.to_string(), format!("Game {i:03}")))
+            .collect();
+        db.upsert_imported("steam", &games, now).unwrap();
+        let ids: Vec<Uuid> = db
+            .list_games(&GameQuery::default())
+            .unwrap()
+            .into_iter()
+            .map(|g| g.id)
+            .collect();
+        let category = db.create_category("Mine").unwrap();
+        for (n, pair) in ids.chunks(2).take(20).enumerate() {
+            for (i, id) in pair.iter().enumerate() {
+                let meta = GameMetadata {
+                    links: vec![GameLink::new(
+                        "Store",
+                        format!("https://example.com/{n}/{i}"),
+                    )],
+                    ..GameMetadata::default()
+                };
+                db.set_source_metadata(*id, "steam", Some(&meta), now)
+                    .unwrap();
+            }
+            db.combine_games(pair[0], &pair[1..]).unwrap();
+            db.set_game_categories(pair[0], std::slice::from_ref(&category.id))
+                .unwrap();
+        }
+        db.sync_imported_categories(
+            "steam",
+            &[
+                ("41".to_string(), vec!["Store tag".to_string()]),
+                // A combined copy's tag counts for its entry.
+                ("3".to_string(), vec!["Copy tag".to_string()]),
+            ]
+            .into_iter()
+            .collect(),
+        )
+        .unwrap();
+        db.set_user_sorting_name(ids[0], Some("Zero")).unwrap();
+        // An own profile of an entry, and the changed profile of a combined copy.
+        for row in [
+            ProfileRow {
+                id: Uuid::new_v4(),
+                entry_id: Some(ids[2]),
+                copy_id: Some(ids[3]),
+                name: Some("Own".into()),
+                args: Some("-x".into()),
+                action: None,
+                position: 1,
+            },
+            ProfileRow {
+                id: ids[3],
+                entry_id: None,
+                copy_id: None,
+                name: Some("Renamed copy".into()),
+                args: None,
+                action: None,
+                position: 0,
+            },
+        ] {
+            db.save_profile(&row).unwrap();
+        }
+        let entries = db.entry_ids().unwrap();
+        (db, entries)
+    }
+
+    /// What the whole-library snapshot says about `ids`, in its order.
+    fn from_whole(db: &Database, ids: &[Uuid]) -> Vec<(Uuid, EntrySnapshot)> {
+        let all = db.snapshot(None).unwrap();
+        all.order
+            .iter()
+            .filter(|id| ids.contains(id))
+            .map(|id| (*id, all.entries[id].clone()))
+            .collect()
+    }
+
+    fn listed(snapshot: &Snapshot) -> Vec<(Uuid, EntrySnapshot)> {
+        snapshot
+            .order
+            .iter()
+            .map(|id| (*id, snapshot.entries[id].clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_snapshot_of_some_entries_equals_that_part_of_the_whole_library() {
+        let (db, entries) = library();
+        // A few entries (named order) and many (library order), each with combined ones.
+        let few: Vec<Uuid> = vec![entries[5], entries[0], entries[1], entries[30]];
+        let scoped = db.snapshot(Some(&few)).unwrap();
+        let mut expected = from_whole(&db, &few);
+        expected.sort_by_key(|(id, _)| few.iter().position(|f| f == id));
+        let got = listed(&scoped);
+        assert_eq!(got.len(), expected.len());
+        for ((id, entry), (expected_id, expected_entry)) in got.iter().zip(&expected) {
+            assert_eq!(id, expected_id);
+            for (field, want) in &expected_entry.fields {
+                let have = entry
+                    .fields
+                    .iter()
+                    .find(|(f, _)| f == field)
+                    .map(|(_, v)| v);
+                assert_eq!(have, Some(want), "{} {field}", entry.name);
+            }
+            assert_eq!(entry, expected_entry);
+        }
+        assert!(
+            scoped
+                .entries
+                .values()
+                .any(|e| e != &scoped.entries[&entries[30]]),
+            "different entries differ"
+        );
+
+        assert!(entries.len() > BULK_SNAPSHOT_FROM + 2);
+        let many: Vec<Uuid> = entries
+            .iter()
+            .copied()
+            .take(BULK_SNAPSHOT_FROM + 2)
+            .collect();
+        let scoped = db.snapshot(Some(&many)).unwrap();
+        assert_eq!(listed(&scoped), from_whole(&db, &many));
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,6 +19,8 @@ use crate::model::{
 const RESOLVE_KEY: &str = "metadata.resolve";
 const NEW_GAME_KEY: &str = "completion.newGame";
 const FIRST_START_KEY: &str = "completion.firstStart";
+/// How many entries [`Database::resolve_all`] computes per transaction.
+const RESOLVE_CHUNK: usize = 200;
 
 /// The shown values beyond the plain columns, stored as JSON in `games.details`.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -97,72 +99,19 @@ impl Database {
 
     /// Every source's data for a library entry: its own row and the copies combined into it.
     pub fn source_records(&self, entry_id: Uuid) -> Result<Vec<SourceRecord>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare_cached(
-            "SELECT s.source, s.data FROM metadata_sources s JOIN games g ON g.id = s.game_id \
-             WHERE s.data IS NOT NULL AND s.source <> 'user' AND (g.id = ?1 OR g.merged_into = ?1) \
-             ORDER BY g.copy_position, g.merged_into IS NOT NULL, g.date_added",
-        )?;
-        let rows = stmt.query_map(params![entry_id.to_string()], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })?;
-        let mut records = Vec::new();
-        for row in rows {
-            let (source, json) = row?;
-            match serde_json::from_str(&json) {
-                Ok(data) => records.push(SourceRecord { source, data }),
-                Err(err) => tracing::warn!(game = %entry_id, source, %err, "bad metadata record"),
-            }
-        }
-        Ok(records)
+        source_records(&self.conn(), entry_id)
     }
 
     /// The user's edits of a library entry. Edits of copies combined into it (made before they
     /// were combined) count too, after the entry's own.
     pub fn user_edits(&self, entry_id: Uuid) -> Result<UserEdits> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare_cached(
-            "SELECT s.data FROM metadata_sources s JOIN games g ON g.id = s.game_id \
-             WHERE s.data IS NOT NULL AND s.source = 'user' AND (g.id = ?1 OR g.merged_into = ?1) \
-             ORDER BY g.merged_into IS NOT NULL, g.copy_position, g.date_added",
-        )?;
-        let rows = stmt
-            .query_map(params![entry_id.to_string()], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut merged = UserEdits::default();
-        for json in rows {
-            let edits: UserEdits = match serde_json::from_str(&json) {
-                Ok(edits) => edits,
-                Err(err) => {
-                    tracing::warn!(game = %entry_id, %err, "bad user metadata");
-                    continue;
-                }
-            };
-            merged.merge(edits);
-        }
-        Ok(merged)
+        user_edits(&self.conn(), entry_id)
     }
 
     /// Replaces the user's edits of a library entry (edits of its copies are folded in).
     pub fn set_user_edits(&self, entry_id: Uuid, edits: &UserEdits) -> Result<()> {
         self.check_recorded("set_user_edits");
-        let json = serde_json::to_string(edits)?;
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM metadata_sources WHERE source = 'user' AND game_id IN \
-             (SELECT id FROM games WHERE id = ?1 OR merged_into = ?1)",
-            [entry_id.to_string()],
-        )?;
-        if !edits.is_empty() {
-            tx.execute(
-                "INSERT INTO metadata_sources (game_id, source, data, checked_at) \
-                 VALUES (?1, 'user', ?2, ?3)",
-                params![entry_id.to_string(), json, Utc::now()],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
+        self.transaction(|tx| set_user_edits(tx, entry_id, edits))
     }
 
     /// The library entry a game row belongs to (itself, or the entry it is combined into).
@@ -188,14 +137,7 @@ impl Database {
         sources: &[String],
     ) -> Result<()> {
         self.check_recorded("resolve_entry");
-        let records = self.source_records(entry_id)?;
-        let user = self.user_edits(entry_id)?;
-        let resolved = resolve(&records, Some(&user), priority, sources);
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        store_resolved(&tx, entry_id, &resolved)?;
-        tx.commit()?;
-        Ok(())
+        self.transaction(|tx| resolve_entry(tx, entry_id, priority, sources))
     }
 
     /// Computes the shown values of every entry again (after the priority changed or the
@@ -203,18 +145,20 @@ impl Database {
     pub fn resolve_all(&self, priority: &MetadataPriority, sources: &[String]) -> Result<usize> {
         self.check_recorded("resolve_all");
         let ids = self.entry_ids()?;
-        let mut records_by_entry = Vec::with_capacity(ids.len());
-        for id in &ids {
-            records_by_entry.push((*id, self.source_records(*id)?, self.user_edits(*id)?));
+        // In chunks: only one entry's sources are in memory at a time, and other work gets the
+        // connection between chunks.
+        for chunk in ids.chunks(RESOLVE_CHUNK) {
+            self.transaction(|tx| {
+                for id in chunk {
+                    resolve_entry(tx, *id, priority, sources)?;
+                }
+                Ok(())
+            })?;
         }
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        for (id, records, user) in &records_by_entry {
-            store_resolved(&tx, *id, &resolve(records, Some(user), priority, sources))?;
-        }
-        tx.execute("DELETE FROM app_state WHERE key = ?1", [RESOLVE_KEY])?;
-        prune_values(&tx)?;
-        tx.commit()?;
+        self.transaction(|tx| {
+            tx.execute("DELETE FROM app_state WHERE key = ?1", [RESOLVE_KEY])?;
+            prune_values(tx)
+        })?;
         Ok(ids.len())
     }
 
@@ -501,9 +445,90 @@ fn unique_status_id(tx: &Transaction<'_>, name: &str) -> Result<String> {
     Ok(id)
 }
 
+/// Every source's data for a library entry: its own row and the copies combined into it.
+pub(crate) fn source_records(conn: &Connection, entry_id: Uuid) -> Result<Vec<SourceRecord>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT s.source, s.data FROM metadata_sources s JOIN games g ON g.id = s.game_id \
+         WHERE s.data IS NOT NULL AND s.source <> 'user' AND (g.id = ?1 OR g.merged_into = ?1) \
+         ORDER BY g.copy_position, g.merged_into IS NOT NULL, g.date_added",
+    )?;
+    let rows = stmt.query_map(params![entry_id.to_string()], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut records = Vec::new();
+    for row in rows {
+        let (source, json) = row?;
+        match serde_json::from_str(&json) {
+            Ok(data) => records.push(SourceRecord { source, data }),
+            Err(err) => tracing::warn!(game = %entry_id, source, %err, "bad metadata record"),
+        }
+    }
+    Ok(records)
+}
+
+/// The user's edits of a library entry. Edits of copies combined into it (made before they were
+/// combined) count too, after the entry's own.
+pub(crate) fn user_edits(conn: &Connection, entry_id: Uuid) -> Result<UserEdits> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT s.data FROM metadata_sources s JOIN games g ON g.id = s.game_id \
+         WHERE s.data IS NOT NULL AND s.source = 'user' AND (g.id = ?1 OR g.merged_into = ?1) \
+         ORDER BY g.merged_into IS NOT NULL, g.copy_position, g.date_added",
+    )?;
+    let rows = stmt
+        .query_map(params![entry_id.to_string()], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut merged = UserEdits::default();
+    for json in rows {
+        let edits: UserEdits = match serde_json::from_str(&json) {
+            Ok(edits) => edits,
+            Err(err) => {
+                tracing::warn!(game = %entry_id, %err, "bad user metadata");
+                continue;
+            }
+        };
+        merged.merge(edits);
+    }
+    Ok(merged)
+}
+
+/// Replaces the user's edits of a library entry (edits of its copies are folded in).
+pub(crate) fn set_user_edits(conn: &Connection, entry_id: Uuid, edits: &UserEdits) -> Result<()> {
+    let json = serde_json::to_string(edits)?;
+    conn.execute(
+        "DELETE FROM metadata_sources WHERE source = 'user' AND game_id IN \
+         (SELECT id FROM games WHERE id = ?1 OR merged_into = ?1)",
+        [entry_id.to_string()],
+    )?;
+    if !edits.is_empty() {
+        conn.execute(
+            "INSERT INTO metadata_sources (game_id, source, data, checked_at) \
+             VALUES (?1, 'user', ?2, ?3)",
+            params![entry_id.to_string(), json, Utc::now()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Computes and stores the shown values of a library entry from its sources. Several writes: run
+/// it in a transaction.
+pub(crate) fn resolve_entry(
+    conn: &Connection,
+    entry_id: Uuid,
+    priority: &MetadataPriority,
+    sources: &[String],
+) -> Result<()> {
+    let records = source_records(conn, entry_id)?;
+    let user = user_edits(conn, entry_id)?;
+    store_resolved(
+        conn,
+        entry_id,
+        &resolve(&records, Some(&user), priority, sources),
+    )
+}
+
 /// Writes the shown values of an entry: the plain columns (kept for the existing queries), the
 /// details JSON and the list value links.
-fn store_resolved(tx: &Transaction<'_>, entry_id: Uuid, resolved: &Resolved) -> Result<()> {
+fn store_resolved(tx: &Connection, entry_id: Uuid, resolved: &Resolved) -> Result<()> {
     let meta = &resolved.data;
     let id = entry_id.to_string();
     let details = serde_json::to_string(&Details {
@@ -559,7 +584,7 @@ fn store_resolved(tx: &Transaction<'_>, entry_id: Uuid, resolved: &Resolved) -> 
 }
 
 /// Deletes list values no entry uses anymore.
-fn prune_values(tx: &Transaction<'_>) -> Result<()> {
+fn prune_values(tx: &Connection) -> Result<()> {
     tx.execute(
         "DELETE FROM meta_values WHERE id NOT IN (SELECT value_id FROM game_meta_values)",
         [],

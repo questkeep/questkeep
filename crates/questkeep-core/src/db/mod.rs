@@ -22,16 +22,26 @@ pub mod text_match;
 mod tools;
 mod views;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 use crate::error::{CoreError, Result};
 
 pub use accounts::KnownAccount;
 pub use combine::{Combined, duplicate_key};
+pub(crate) use games::id_list;
 pub use games::{DetectionDir, GameMissingMetadata, InstallTarget, NewGameRecord, StateRow};
+
+/// Reads and writes that take the connection, to run several in one [`Database::transaction`].
+pub(crate) mod tx {
+    pub(crate) use super::games::{
+        ImagePath, get_entry, set_extra_value, set_image_path, set_user_playtime,
+    };
+    pub(crate) use super::metadata::{resolve_entry, set_user_edits};
+    pub(crate) use super::profiles::{set_user_score_and_notes, set_user_sorting_name};
+}
 pub use playtime::{StatSession, StoreDay};
 pub use profiles::ProfileRow;
 pub use sessions::OpenSession;
@@ -44,6 +54,8 @@ pub use statistics::{StatCopy, StatEntry};
 #[derive(Debug)]
 pub struct Database {
     conn: Mutex<Connection>,
+    /// The database file (`None` in memory): backups read it through a connection of their own.
+    path: Option<PathBuf>,
     /// The activity log the recorder writes to (see [crate::activity]); unset in tools and in
     /// tests that use the database alone.
     activity: OnceLock<Arc<crate::activity::ActivityLog>>,
@@ -64,34 +76,61 @@ impl Database {
             let backup = backup::backup_before_migration(&conn, path, version)?;
             tracing::info!(version, backup = %backup.display(), "backed up database before migrating");
         }
-        Self::init(conn)
+        Self::init(conn, Some(path.to_path_buf()))
     }
 
     /// In-memory database for tests and tooling.
     pub fn open_in_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(mut conn: Connection) -> Result<Self> {
+    fn init(mut conn: Connection, path: Option<PathBuf>) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         text_match::register(&conn)?;
         migrations::migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            path,
             activity: OnceLock::new(),
             recording: Mutex::new(()),
         })
     }
 
     /// Writes a consistent copy of the database (WAL content included) to `path`, which must
-    /// not exist yet.
-    pub fn copy_to(&self, path: &std::path::Path) -> Result<()> {
+    /// not exist yet. It reads through a read-only connection of its own (WAL lets it read while
+    /// others write), so the library stays usable while a large database is copied.
+    pub fn copy_to(&self, path: &Path) -> Result<()> {
         let target = path.to_str().ok_or_else(|| {
             CoreError::Invalid(format!("{} is not a valid path.", path.display()))
         })?;
-        self.conn().execute("VACUUM INTO ?1", [target])?;
+        match &self.path {
+            Some(source) => {
+                let reader = Connection::open_with_flags(
+                    source,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )?;
+                reader.busy_timeout(std::time::Duration::from_secs(5))?;
+                reader.execute("VACUUM INTO ?1", [target])?;
+            }
+            None => {
+                self.conn().execute("VACUUM INTO ?1", [target])?;
+            }
+        }
         Ok(())
+    }
+
+    /// Runs `write` in one transaction: all of its writes happen, or (on an error) none. The
+    /// connection is held throughout, so keep file and network work outside.
+    pub(crate) fn transaction<T>(
+        &self,
+        write: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let value = write(&tx)?;
+        tx.commit()?;
+        Ok(value)
     }
 
     /// Makes the recorder write to `log` (once; later calls are ignored). From then on, debug

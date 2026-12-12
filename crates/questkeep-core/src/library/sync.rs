@@ -1,6 +1,6 @@
 //! Store syncs: scanning stores, importing their games and categories.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -180,6 +180,8 @@ impl Library {
             .db
             .sync_times()
             .is_ok_and(|t| t.providers.contains_key(provider_id));
+        // Asked before the recording turn: a plugin's network call must not hold up edits.
+        let store_categories = store_categories(provider.as_ref(), config);
         // One batch per sync, with one snapshot of the library before and after.
         let change = Change::new(Actor::for_provider(provider.as_ref()), trigger.reason())
             .args(serde_json::json!({ "store": provider.id(), "trigger": trigger.as_str() }));
@@ -198,7 +200,9 @@ impl Library {
             ) {
                 tracing::warn!(provider = provider_id, %err, "could not record the playtime history");
             }
-            self.import_categories(provider.as_ref(), config, &mut summary);
+            if let Some(by_game) = &store_categories {
+                self.import_categories(provider.id(), by_game, &mut summary);
+            }
             Ok(summary)
         })?;
         batch.count("added", u64::from(summary.added));
@@ -248,19 +252,11 @@ impl Library {
     /// Applies the store's own categories after a scan. Failures only cost the categories.
     fn import_categories(
         &self,
-        provider: &dyn LibraryProvider,
-        config: &serde_json::Value,
+        provider: &str,
+        by_game: &HashMap<String, Vec<String>>,
         summary: &mut ScanSummary,
     ) {
-        let by_game = match provider.scan_categories(config) {
-            Ok(Some(by_game)) => by_game,
-            Ok(None) => return,
-            Err(err) => {
-                tracing::warn!(provider = provider.id(), %err, "reading store categories failed");
-                return;
-            }
-        };
-        match self.db.sync_imported_categories(provider.id(), &by_game) {
+        match self.db.sync_imported_categories(provider, by_game) {
             Ok(changed) => {
                 if !changed.is_empty() {
                     self.events.publish(CoreEvent::CategoriesChanged);
@@ -272,7 +268,7 @@ impl Library {
                 }
             }
             Err(err) => {
-                tracing::warn!(provider = provider.id(), %err, "importing categories failed")
+                tracing::warn!(provider, %err, "importing categories failed")
             }
         }
     }
@@ -461,6 +457,20 @@ impl Drop for ScanRunning<'_> {
         *running = running.saturating_sub(1);
         if *running == 0 {
             self.0.idle.notify_all();
+        }
+    }
+}
+
+/// The store's own categories by store game id, if it has any. Failures only cost the categories.
+fn store_categories(
+    provider: &dyn LibraryProvider,
+    config: &serde_json::Value,
+) -> Option<HashMap<String, Vec<String>>> {
+    match provider.scan_categories(config) {
+        Ok(by_game) => by_game,
+        Err(err) => {
+            tracing::warn!(provider = provider.id(), %err, "reading store categories failed");
+            None
         }
     }
 }

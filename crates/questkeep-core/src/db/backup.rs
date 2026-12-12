@@ -173,4 +173,23 @@ mod tests {
         let live = Connection::open(&path).unwrap();
         assert_eq!(migrations::current_version(&live).unwrap(), 1);
     }
+
+    #[test]
+    fn a_copy_reads_on_its_own_connection_and_includes_unmerged_writes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Database::open(&tmp.path().join("library.sqlite")).unwrap();
+        let _setup = crate::activity::Scope::enter();
+        db.create_category("Written").unwrap();
+        let copy = tmp.path().join("copy.sqlite");
+        {
+            // The library's own connection stays usable (here: held) during the copy.
+            let _held = db.conn();
+            db.copy_to(&copy).unwrap();
+        }
+        let copied = Connection::open(&copy).unwrap();
+        let name: String = copied
+            .query_row("SELECT name FROM categories", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(name, "Written");
+    }
 }

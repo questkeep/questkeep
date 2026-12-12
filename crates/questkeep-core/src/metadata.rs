@@ -67,6 +67,11 @@ impl MetadataResolver {
             .resolve_entry(entry, &self.priority(), &self.sources())
     }
 
+    /// Recomputes the library entry `entry` on `conn` (inside a [`Database::transaction`]).
+    pub(crate) fn resolve_in(&self, conn: &rusqlite::Connection, entry: Uuid) -> Result<()> {
+        crate::db::tx::resolve_entry(conn, entry, &self.priority(), &self.sources())
+    }
+
     /// Recomputes every entry.
     pub fn resolve_all(&self) -> Result<usize> {
         self.db.resolve_all(&self.priority(), &self.sources())

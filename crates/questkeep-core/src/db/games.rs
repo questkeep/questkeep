@@ -492,14 +492,24 @@ fn own_copy(game: &Game) -> GameCopy {
 
 /// Fills `copies` of library entries that have games combined into them. Entries come from
 /// `library_entries` (installed and playtime over all copies), so each copy is read from its
-/// own row.
+/// own row. Only the copies of `games` are read.
 pub(super) fn attach_copies(conn: &rusqlite::Connection, games: &mut [Game]) -> Result<()> {
+    if games.is_empty() {
+        return Ok(());
+    }
+    let ids = id_list(games.iter().map(|g| g.id));
+    // The copies combined into the entries, and the entries' own rows when they have any.
     let mut stmt = conn.prepare_cached(
-        "SELECT id, COALESCE(merged_into, id), source, source_game_id, installed,          playtime_seconds, last_played, COALESCE(store_name, name), install_dir FROM games          WHERE merged_into IS NOT NULL OR id IN          (SELECT merged_into FROM games WHERE merged_into IS NOT NULL)          ORDER BY copy_position, merged_into IS NOT NULL, date_added, id",
+        "SELECT id, COALESCE(merged_into, id), source, source_game_id, installed, \
+         playtime_seconds, last_played, COALESCE(store_name, name), install_dir FROM games \
+         WHERE merged_into IN (SELECT value FROM json_each(?1)) \
+         OR (id IN (SELECT value FROM json_each(?1)) \
+             AND EXISTS (SELECT 1 FROM games m WHERE m.merged_into = games.id)) \
+         ORDER BY copy_position, merged_into IS NOT NULL, date_added, id",
     )?;
     // Each copy with its name and install folder, which only its qualifier needs.
     let mut by_entry: HashMap<String, Vec<(GameCopy, String, Option<String>)>> = HashMap::new();
-    let rows = stmt.query_map([], |r| {
+    let rows = stmt.query_map([&ids], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
@@ -532,7 +542,8 @@ pub(super) fn attach_copies(conn: &rusqlite::Connection, games: &mut [Game]) -> 
     if by_entry.is_empty() {
         return Ok(());
     }
-    let mut links = copy_links(conn)?;
+    let copy_ids = id_list(by_entry.values().flatten().map(|(copy, _, _)| copy.id));
+    let mut links = copy_links(conn, &copy_ids)?;
     for game in games {
         if let Some(mut copies) = by_entry.remove(&game.id.to_string()) {
             for (copy, _, _) in &mut copies {
@@ -544,12 +555,23 @@ pub(super) fn attach_copies(conn: &rusqlite::Connection, games: &mut [Game]) -> 
     Ok(())
 }
 
-/// The links each combined copy's own metadata brings (not the user's own links), by game id.
-fn copy_links(conn: &rusqlite::Connection) -> Result<HashMap<String, Vec<GameLink>>> {
+/// Ids as a JSON array, for `json_each(?)` in SQL.
+pub(crate) fn id_list(ids: impl IntoIterator<Item = Uuid>) -> String {
+    serde_json::Value::from(ids.into_iter().map(|id| id.to_string()).collect::<Vec<_>>())
+        .to_string()
+}
+
+/// The links each of the combined copies `ids` (a JSON array) brings with its own metadata (not
+/// the user's own links), by game id.
+fn copy_links(conn: &rusqlite::Connection, ids: &str) -> Result<HashMap<String, Vec<GameLink>>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT s.game_id, s.data FROM metadata_sources s JOIN games g ON g.id = s.game_id          WHERE s.data IS NOT NULL AND s.source <> 'user'          AND (g.merged_into IS NOT NULL OR g.id IN (SELECT merged_into FROM games               WHERE merged_into IS NOT NULL))",
+        "SELECT game_id, data FROM metadata_sources \
+         WHERE game_id IN (SELECT value FROM json_each(?1)) \
+         AND data IS NOT NULL AND source <> 'user'",
     )?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = stmt.query_map([ids], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
     let mut out: HashMap<String, Vec<GameLink>> = HashMap::new();
     for row in rows {
         let (id, json) = row?;
@@ -596,6 +618,108 @@ fn list_json(list: &[String]) -> Result<String> {
 
 fn action_json(action: Option<&PlayAction>) -> Result<Option<String>> {
     Ok(action.map(serde_json::to_string).transpose()?)
+}
+
+/// One library entry with all its copies, see [`Database::get_entry`].
+pub(crate) fn get_entry(conn: &rusqlite::Connection, id: Uuid) -> Result<Game> {
+    let entry = conn
+        .query_row(
+            &format!(
+                "SELECT {COLUMNS} FROM library_entries AS games WHERE id = \
+                 (SELECT COALESCE(merged_into, id) FROM games WHERE id = ?1)"
+            ),
+            [id.to_string()],
+            row_to_game,
+        )
+        .optional()?;
+    let mut games: Vec<Game> = entry.into_iter().collect();
+    attach_copies(conn, &mut games)?;
+    games.pop().ok_or(CoreError::GameNotFound(id))
+}
+
+/// The image columns of a game row.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ImagePath {
+    Cover,
+    Background,
+    Logo,
+    Icon,
+}
+
+/// Sets (or clears) one of a game's images, stored relative to the data dir.
+pub(crate) fn set_image_path(
+    conn: &rusqlite::Connection,
+    image: ImagePath,
+    id: Uuid,
+    relative: Option<&str>,
+) -> Result<()> {
+    let sql = match image {
+        ImagePath::Cover => "UPDATE games SET cover_path = ?2 WHERE id = ?1",
+        ImagePath::Background => "UPDATE games SET background_path = ?2 WHERE id = ?1",
+        ImagePath::Logo => "UPDATE games SET logo_path = ?2 WHERE id = ?1",
+        ImagePath::Icon => "UPDATE games SET icon_path = ?2 WHERE id = ?1",
+    };
+    let changed = conn
+        .prepare_cached(sql)?
+        .execute(params![id.to_string(), relative])?;
+    if changed == 0 {
+        return Err(CoreError::GameNotFound(id));
+    }
+    Ok(())
+}
+
+/// See [`Database::set_user_playtime`].
+pub(crate) fn set_user_playtime(
+    conn: &rusqlite::Connection,
+    entry_id: Uuid,
+    seconds: u64,
+) -> Result<()> {
+    let seconds = i64::try_from(seconds).unwrap_or(i64::MAX);
+    let changed = conn.execute(
+        "UPDATE games SET playtime_seconds = CASE WHEN id = ?1 THEN ?2 ELSE 0 END \
+         WHERE id = ?1 OR merged_into = ?1",
+        params![entry_id.to_string(), seconds],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::GameNotFound(entry_id));
+    }
+    Ok(())
+}
+
+/// See [`Database::set_extra_value`].
+pub(crate) fn set_extra_value(
+    conn: &rusqlite::Connection,
+    id: Uuid,
+    key: &str,
+    value: Option<serde_json::Value>,
+) -> Result<()> {
+    let text: String = conn
+        .query_row(
+            "SELECT extra FROM games WHERE id = ?1",
+            params![id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(CoreError::GameNotFound(id))?;
+    let mut extra = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(obj) = extra.as_object_mut() {
+        match value {
+            Some(v) => {
+                obj.insert(key.to_string(), v);
+            }
+            None => {
+                obj.remove(key);
+            }
+        }
+    }
+    conn.execute(
+        "UPDATE games SET extra = ?2 WHERE id = ?1",
+        params![id.to_string(), extra.to_string()],
+    )?;
+    Ok(())
 }
 
 impl Database {
@@ -676,20 +800,7 @@ impl Database {
     /// The library entry a game belongs to (itself, or the entry it was combined into), with
     /// all its copies.
     pub fn get_entry(&self, id: Uuid) -> Result<Game> {
-        let conn = self.conn();
-        let entry = conn
-            .query_row(
-                &format!(
-                    "SELECT {COLUMNS} FROM library_entries AS games WHERE id = \
-                     (SELECT COALESCE(merged_into, id) FROM games WHERE id = ?1)"
-                ),
-                [id.to_string()],
-                row_to_game,
-            )
-            .optional()?;
-        let mut games: Vec<Game> = entry.into_iter().collect();
-        attach_copies(&conn, &mut games)?;
-        games.pop().ok_or(CoreError::GameNotFound(id))
+        get_entry(&self.conn(), id)
     }
 
     pub fn find_game(&self, id: Uuid) -> Result<Option<Game>> {
@@ -701,6 +812,21 @@ impl Database {
                 row_to_game,
             )
             .optional()?)
+    }
+
+    /// The library entry (a game, not an app; hidden ones too) holding the store game
+    /// `(source, source_game_id)`: its own row or the entry it is combined into.
+    pub fn find_store_entry(&self, source: &str, source_game_id: &str) -> Result<Option<Uuid>> {
+        let entry: Option<String> = self
+            .conn()
+            .prepare_cached(
+                "SELECT e.id FROM games g JOIN games e ON e.id = COALESCE(g.merged_into, g.id) \
+                 WHERE g.source = ?1 AND g.source_game_id = ?2 \
+                 AND COALESCE(e.kind_user, e.kind) = 'game'",
+            )?
+            .query_row([source, source_game_id], |r| r.get(0))
+            .optional()?;
+        Ok(entry.and_then(|id| Uuid::parse_str(&id).ok()))
     }
 
     /// How many store copies of `source` are in the library (combined ones included).
@@ -720,6 +846,26 @@ impl Database {
             |r| r.get(0),
         )?;
         Ok(u64::try_from(n).unwrap_or_default())
+    }
+
+    /// The library entries `ids` with their copies (hidden ones and apps too), sorted as
+    /// `query` asks; ids that are no entry are left out. Only its sort is used.
+    pub(crate) fn entries_by_ids(&self, ids: &[Uuid], query: &GameQuery) -> Result<Vec<Game>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let order = order_sql(query);
+        let sql = format!(
+            "SELECT {COLUMNS} FROM library_entries AS games \
+             WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY {order}"
+        );
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let mut games = stmt
+            .query_map([id_list(ids.iter().copied())], row_to_game)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        attach_copies(&conn, &mut games)?;
+        Ok(games)
     }
 
     /// Lists games matching `query`, sorted as requested.
@@ -846,14 +992,7 @@ impl Database {
     /// Sets (or clears) the cover path, stored relative to the data dir.
     pub fn set_cover_path(&self, id: Uuid, relative: Option<&str>) -> Result<()> {
         self.check_recorded("set_cover_path");
-        let changed = self.conn().execute(
-            "UPDATE games SET cover_path = ?2 WHERE id = ?1",
-            params![id.to_string(), relative],
-        )?;
-        if changed == 0 {
-            return Err(CoreError::GameNotFound(id));
-        }
-        Ok(())
+        set_image_path(&self.conn(), ImagePath::Cover, id, relative)
     }
 
     /// The games whose derived data is older than `current` (see `game_state`), the most recently
@@ -897,14 +1036,7 @@ impl Database {
     /// Sets (or clears) the icon path, stored relative to the data dir.
     pub fn set_icon_path(&self, id: Uuid, relative: Option<&str>) -> Result<()> {
         self.check_recorded("set_icon_path");
-        let changed = self.conn().execute(
-            "UPDATE games SET icon_path = ?2 WHERE id = ?1",
-            params![id.to_string(), relative],
-        )?;
-        if changed == 0 {
-            return Err(CoreError::GameNotFound(id));
-        }
-        Ok(())
+        set_image_path(&self.conn(), ImagePath::Icon, id, relative)
     }
 
     pub fn delete_game(&self, id: Uuid) -> Result<()> {
@@ -1001,10 +1133,10 @@ impl Database {
                 i64::try_from(game.playtime_seconds.unwrap_or_default()).unwrap_or(i64::MAX);
             match existing.get(&game.source_game_id) {
                 Some(row) => {
-                    tx.execute(
+                    tx.prepare_cached(
                         "UPDATE games SET store_name = ?2 WHERE id = ?1 AND store_name IS NOT ?2",
-                        params![row.id, game.name],
-                    )?;
+                    )?
+                    .execute(params![row.id, game.name])?;
                     let name = if row.user_renamed {
                         &row.name
                     } else {
@@ -1026,8 +1158,10 @@ impl Database {
                     if !changed {
                         continue;
                     }
-                    tx.execute(
+                    tx.prepare_cached(
                         "UPDATE games SET name = ?2, sorting_name = COALESCE(sorting_name_user, ?3), search_key = ?4,                          installed = ?5, install_dir = ?6, play_action = ?7,                          playtime_seconds = ?8, last_played = ?9, kind = ?10 WHERE id = ?1",
+                    )?
+                    .execute(
                         params![
                             row.id,
                             name,
@@ -1052,11 +1186,13 @@ impl Database {
                 }
                 None => {
                     let id = Uuid::new_v4();
-                    tx.execute(
+                    tx.prepare_cached(
                         "INSERT INTO games (id, name, sorting_name, search_key, source,                          source_game_id, installed, install_dir, play_action, date_added,                          playtime_seconds, last_played, kind, store_name, completion_status) \
                          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?2, \
                          CASE WHEN ?13 = 'app' THEN NULL \
                          ELSE (SELECT value FROM app_state WHERE key = 'completion.newGame') END)",
+                    )?
+                    .execute(
                         params![
                             id.to_string(),
                             game.name,
@@ -1081,7 +1217,8 @@ impl Database {
 
         for (key, row) in &existing {
             if row.installed && !seen.contains(key.as_str()) {
-                tx.execute("UPDATE games SET installed = 0 WHERE id = ?1", [&row.id])?;
+                tx.prepare_cached("UPDATE games SET installed = 0 WHERE id = ?1")?
+                    .execute([&row.id])?;
                 summary.uninstalled += 1;
                 if let Ok(id) = Uuid::parse_str(&row.id) {
                     summary.changed_ids.push(id);
@@ -1126,27 +1263,13 @@ impl Database {
     /// Sets (or clears) the background path, stored relative to the data dir.
     pub fn set_background_path(&self, id: Uuid, relative: Option<&str>) -> Result<()> {
         self.check_recorded("set_background_path");
-        let changed = self.conn().execute(
-            "UPDATE games SET background_path = ?2 WHERE id = ?1",
-            params![id.to_string(), relative],
-        )?;
-        if changed == 0 {
-            return Err(CoreError::GameNotFound(id));
-        }
-        Ok(())
+        set_image_path(&self.conn(), ImagePath::Background, id, relative)
     }
 
     /// Sets (or clears) the logo path, stored relative to the data dir.
     pub fn set_logo_path(&self, id: Uuid, relative: Option<&str>) -> Result<()> {
         self.check_recorded("set_logo_path");
-        let changed = self.conn().execute(
-            "UPDATE games SET logo_path = ?2 WHERE id = ?1",
-            params![id.to_string(), relative],
-        )?;
-        if changed == 0 {
-            return Err(CoreError::GameNotFound(id));
-        }
-        Ok(())
+        set_image_path(&self.conn(), ImagePath::Logo, id, relative)
     }
 
     /// Store games whose metadata was never fetched: `(id, source, source_game_id)`.
@@ -1296,16 +1419,7 @@ impl Database {
     /// larger than it raises it again at the next sync (so 0 plus a sync resets to the store).
     pub fn set_user_playtime(&self, entry_id: Uuid, seconds: u64) -> Result<()> {
         self.check_recorded("set_user_playtime");
-        let seconds = i64::try_from(seconds).unwrap_or(i64::MAX);
-        let changed = self.conn().execute(
-            "UPDATE games SET playtime_seconds = CASE WHEN id = ?1 THEN ?2 ELSE 0 END \
-             WHERE id = ?1 OR merged_into = ?1",
-            params![entry_id.to_string(), seconds],
-        )?;
-        if changed == 0 {
-            return Err(CoreError::GameNotFound(entry_id));
-        }
-        Ok(())
+        set_user_playtime(&self.conn(), entry_id, seconds)
     }
 
     /// Sets (or with `None` removes) one top-level key of the game's `extra` JSON object.
@@ -1315,34 +1429,7 @@ impl Database {
         key: &str,
         value: Option<serde_json::Value>,
     ) -> Result<()> {
-        let conn = self.conn();
-        let text: String = conn
-            .query_row(
-                "SELECT extra FROM games WHERE id = ?1",
-                params![id.to_string()],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(CoreError::GameNotFound(id))?;
-        let mut extra = serde_json::from_str::<serde_json::Value>(&text)
-            .ok()
-            .filter(serde_json::Value::is_object)
-            .unwrap_or_else(|| serde_json::json!({}));
-        if let Some(obj) = extra.as_object_mut() {
-            match value {
-                Some(v) => {
-                    obj.insert(key.to_string(), v);
-                }
-                None => {
-                    obj.remove(key);
-                }
-            }
-        }
-        conn.execute(
-            "UPDATE games SET extra = ?2 WHERE id = ?1",
-            params![id.to_string(), extra.to_string()],
-        )?;
-        Ok(())
+        set_extra_value(&self.conn(), id, key, value)
     }
 
     /// `(id, source, source_game_id)` of store games matching a fixed SQL condition.

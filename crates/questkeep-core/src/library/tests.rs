@@ -266,6 +266,11 @@ impl LibraryProvider for TaggingStore {
         &self,
         _: &serde_json::Value,
     ) -> Result<Option<HashMap<String, Vec<String>>>, ProviderError> {
+        // Asked before the sync's recording turn: a slow store must not hold up edits.
+        assert!(
+            !crate::activity::in_scope(),
+            "asked inside a recorded change"
+        );
         Ok(self.0.lock().unwrap().clone())
     }
 }
