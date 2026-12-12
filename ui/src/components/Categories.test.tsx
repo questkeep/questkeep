@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Category } from "../bindings/Category";
 import type { ViewSection } from "../bindings/ViewSection";
@@ -290,6 +290,23 @@ describe("group list", () => {
     await fireEvent.keyDown(list, { key: "Home" });
     expect(tiles()).toHaveLength(4);
     expect(store.pickedGroup()).toBeNull();
+  });
+
+  it("keeps its rows when the games change and updates their counts", async () => {
+    render(() => <GroupList />);
+    const list = screen.getByRole("listbox", { name: "Groups" });
+    const rows = within(list).getAllByRole("option");
+    // Doom becomes an RPG: a fresh list, the same groups.
+    store.upsertGame({ ...doom, categories: [rpg.id] });
+    await waitFor(() =>
+      expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "All groups3",
+        "Co-op1",
+        "RPG3",
+      ]),
+    );
+    const after = within(list).getAllByRole("option");
+    for (const [i, row] of after.entries()) expect(row).toBe(rows[i]);
   });
 
   it("is a view option in the Group by menu", async () => {

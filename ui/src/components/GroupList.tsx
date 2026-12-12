@@ -1,5 +1,5 @@
 import Layers from "lucide-solid/icons/layers";
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, Index, Show } from "solid-js";
 import { translator } from "../i18n";
 import { libraryTopBar } from "../i18n/libraryTopBar";
 import { store } from "../lib/store";
@@ -88,28 +88,29 @@ export function GroupList() {
           <span class="nav-item__text">{tr("allGroups")}</span>
           <span class="view-item__count">{total()}</span>
         </li>
-        <For each={store.allGroups()}>
+        {/* By position: a refresh with the same groups updates their rows instead of making new ones. */}
+        <Index each={store.allGroups()}>
           {(group, index) => (
             <li
-              id={`group-option-${index() + 1}`}
-              data-group-index={index() + 1}
+              id={`group-option-${index + 1}`}
+              data-group-index={index + 1}
               role="option"
-              aria-selected={current() === group.key}
+              aria-selected={current() === group().key}
               class="nav-item nav-item--icon view-item"
-              classList={{ "nav-item--active": current() === group.key }}
-              data-tooltip={group.label}
-              onClick={() => pick(group.key)}
+              classList={{ "nav-item--active": current() === group().key }}
+              data-tooltip={group().label}
+              onClick={() => pick(group().key)}
               onContextMenu={(event) => {
-                pick(group.key);
+                pick(group().key);
                 menu.onContextMenu(event);
               }}
             >
-              <Show when={group.source}>{(source) => <SourceIcon source={source()} />}</Show>
-              <span class="nav-item__text">{group.label}</span>
-              <span class="view-item__count">{group.games.length}</span>
+              <Show when={group().source}>{(source) => <SourceIcon source={source()} />}</Show>
+              <span class="nav-item__text">{group().label}</span>
+              <span class="view-item__count">{group().games.length}</span>
             </li>
           )}
-        </For>
+        </Index>
       </ul>
       {menu.menu()}
     </nav>

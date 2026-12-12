@@ -1,7 +1,7 @@
 import { createMemo, createSignal, type Accessor } from "solid-js";
 import type { Category } from "../../bindings/Category";
 import type { CompletionSettings } from "../../bindings/CompletionSettings";
-import type { Game } from "../../bindings/Game";
+import type { GameListItem } from "../../bindings/GameListItem";
 import type { GroupBy } from "../../bindings/GroupBy";
 import type { GroupMerge } from "../../bindings/GroupMerge";
 import type { ProviderInfo } from "../../bindings/ProviderInfo";
@@ -13,7 +13,7 @@ import { mergeSources } from "../query";
 import { collapsedKeys, toggleCollapsed } from "../viewUi";
 
 export interface GroupsDeps {
-  games: Accessor<Game[]>;
+  games: Accessor<GameListItem[]>;
   providers: Accessor<ProviderInfo[]>;
   categories: Accessor<Category[]>;
   completion: Accessor<CompletionSettings>;
@@ -64,13 +64,12 @@ export function createGroups(deps: GroupsDeps) {
   const allGroups = createMemo(() =>
     groupGames(games(), groupBy(), { ...groupContext(), merges: activeMerges() }),
   );
-  /** The open view's groups as they are without combining (to pick what to combine). */
-  const plainGroups = createMemo(() => groupGames(games(), groupBy(), groupContext()));
-  /** The open view's (or the given games') groups by any field, without combining. */
-  const plainGroupsBy = (field: GroupBy, of?: Game[]) =>
-    of === undefined && field === groupBy()
-      ? plainGroups()
-      : groupGames(of ?? games(), field, groupContext());
+  /**
+   * The open view's (or the given games') groups by any field, without combining (to pick what
+   * to combine). Worked out when asked: only the Combine groups dialog needs them.
+   */
+  const plainGroupsBy = (field: GroupBy, of?: GameListItem[]) =>
+    groupGames(of ?? games(), field, groupContext());
   /** The group picked in the group list, while it still exists; null: all groups. */
   const pickedGroup = createMemo<string | null>(() => {
     if (!groupList()) return null;
@@ -142,7 +141,6 @@ export function createGroups(deps: GroupsDeps) {
     expose: {
       sources,
       activeMerges,
-      plainGroups,
       plainGroupsBy,
       allGroups,
       groupMerges,
