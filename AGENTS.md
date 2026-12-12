@@ -122,9 +122,14 @@ crates/questkeep-imaging/      icon decoding and scaling (core and tray popup)
 crates/questkeep-tray-popup/   Windows tray popup (Win32 + Direct2D: layout, render, window, a11y);
                                own input types, no core dependency
 crates/questkeep-core/src/     all app logic; sees stores only through the store API
-  library.rs                   facade used by the shell (manual add, update, scan, covers, seed);
-                               library/: edit.rs (Edit dialog), tools.rs (tools next to Play),
-                               shortcuts.rs (desktop/Start menu shortcuts, the auto setting)
+  library.rs                   facade used by the shell (setup, settings, games, manual add, seed);
+                               library/, one `impl Library` per area: sync.rs (store scans),
+                               installs.rs (install/uninstall, watches, Add game options),
+                               metadata.rs (artwork and metadata jobs, links), accounts.rs,
+                               categories.rs (+ completion statuses), combine.rs, sessions.rs
+                               (+ statistics), views.rs, backups.rs, edit.rs (Edit dialog),
+                               tools.rs (tools next to Play), shortcuts.rs (desktop/Start menu
+                               shortcuts, the auto setting); tests.rs
   model/                       Game, PlayAction, queries, categories, library views (grouping),
                                sync times, sorting names (ts-rs exported)
   db/                          SQLite: migrations.rs (append-only), games.rs, sessions.rs, views.rs
@@ -143,7 +148,7 @@ crates/questkeep-core/src/     all app logic; sees stores only through the store
   live.rs                      game page data asked while it is open: players, news, trailers,
                                achievements (cached)
   manual.rs                    where "Open manual" goes (link, or a file in the install folder)
-  images/                      cover/background cache (mod.rs; also the cover tiles the tray popup reads) + cover and metadata fetchers (fetcher.rs)
+  images/                      cover/background cache (mod.rs; also the cover tiles the tray popup reads) + cover and metadata fetchers (fetcher.rs: shared helpers; fetcher/: covers.rs, metadata.rs, artwork.rs)
   game_state.rs                games.state_version: brings derived data (cover tiles) up to date in the background after start
   events.rs                    EventBus + CoreEvent
   external.rs                  questkeep:// links and --start/--show/--search: parsing, a game's links

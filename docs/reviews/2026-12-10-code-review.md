@@ -80,7 +80,7 @@ Moves only, no behaviour change. The four parts touch different files.
 |---|---|---|---|
 | 0a | Store helpers into `questkeep-store-api`: URL encoding, HTTP agent, code checks, `SteamAccount` on `WebAccount`, one protobuf reader. `disallowed-methods` for `ureq::Agent::config_builder` outside store-api. | `crates/questkeep-store-api`, `crates/stores/*` | done |
 | 0b | One drag-to-reorder helper in `ui/src/lib`, with pointer capture and `pointercancel`. | `settings/AccountsSection`, `CategoriesSection`, `CompletionSection`, `SidebarEditor` | done |
-| 0c | Split `library.rs` (sync, sessions, images, categories, ...) and `images/fetcher.rs` by area. | `crates/questkeep-core/src/library*`, `images/` | open |
+| 0c | Split `library.rs` (sync, sessions, images, categories, ...) and `images/fetcher.rs` by area. | `crates/questkeep-core/src/library*`, `images/` | done |
 | 0d | Split `store.ts` (views, selection, events, history), `EditGameDialog.tsx` and `DetailsPanel.tsx` by section. | `ui/src/lib/store.ts`, those two components | open |
 
 ### A. Release workflow
