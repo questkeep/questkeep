@@ -1,13 +1,14 @@
 import GripVertical from "lucide-solid/icons/grip-vertical";
 import Plus from "lucide-solid/icons/plus";
 import Trash from "lucide-solid/icons/trash";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import type { LibraryView } from "../bindings/LibraryView";
 import type { ViewSection } from "../bindings/ViewSection";
 import { translator } from "../i18n";
 import { librarySidebar } from "../i18n/librarySidebar";
 import { knownPages, sidebarSections } from "../lib/sidebarKnown";
 import { isPageId, MAIN_SECTION, pageKeyOf } from "../lib/sidebarPages";
+import { createPointerDrag, reorderKey } from "../lib/pointerDrag";
 import { store } from "../lib/store";
 import {
   applyDrop,
@@ -80,8 +81,6 @@ function select(el: HTMLElement | undefined) {
  * sections, rename in place, change icons, delete, add sections. Every change is saved at once.
  */
 export function SidebarEditor(props: { renameId: string | null; onDone: () => void }) {
-  const [dragged, setDragged] = createSignal<Dragged | null>(null);
-  const [drop, setDrop] = createSignal<DropTarget | null>(null);
   const [confirmSection, setConfirmSection] = createSignal<string | null>(null);
   const [iconFor, setIconFor] = createSignal<{ view: LibraryView; anchor: PopoverAnchor } | null>(
     null,
@@ -114,55 +113,36 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
     });
   }
 
-  function startDrag(event: PointerEvent, item: Dragged) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    setDragged(item);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp, { once: true });
-  }
-
-  function onPointerMove(event: PointerEvent) {
-    const item = dragged();
-    if (!item) return;
-    const all = sections();
-    const target = dropTargetAt(
-      rows(),
-      all.map((s) => s.id),
-      Object.fromEntries(all.map((s) => [s.id, s.views.length])),
-      item.kind,
-      event.clientY,
-    );
-    // The main section stays first and holds pages only.
-    if (target?.kind === "section" && target.index < 1) setDrop({ kind: "section", index: 1 });
-    else if (target?.kind === "view" && target.sectionId === MAIN_SECTION && !isPageId(item.id)) {
-      setDrop(null);
-    } else {
-      setDrop(target);
-    }
-  }
-
-  function onPointerUp() {
-    window.removeEventListener("pointermove", onPointerMove);
-    const item = dragged();
-    const target = drop();
-    setDragged(null);
-    setDrop(null);
-    if (item && target) {
-      void store.arrangeSidebar(applyDrop(sections(), item, target), knownPages());
-    }
-  }
-
-  onCleanup(() => {
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
+  const {
+    dragged,
+    drop,
+    start: startDrag,
+  } = createPointerDrag<Dragged, DropTarget>({
+    target: (event, item) => {
+      const all = sections();
+      const target = dropTargetAt(
+        rows(),
+        all.map((s) => s.id),
+        Object.fromEntries(all.map((s) => [s.id, s.views.length])),
+        item.kind,
+        event.clientY,
+      );
+      // The main section stays first and holds pages only.
+      if (target?.kind === "section" && target.index < 1) return { kind: "section", index: 1 };
+      if (target?.kind === "view" && target.sectionId === MAIN_SECTION && !isPageId(item.id)) {
+        return null;
+      }
+      return target;
+    },
+    onDrop: (item, target) =>
+      void store.arrangeSidebar(applyDrop(sections(), item, target), knownPages()),
   });
 
   /** Alt+Up/Down moves the row; focus stays on the moved row's name. */
   function onRowKeyDown(event: KeyboardEvent, item: Dragged) {
-    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    const direction = reorderKey(event);
+    if (direction === null) return;
     event.preventDefault();
-    const direction = event.key === "ArrowUp" ? -1 : 1;
     const all = sections();
     const next =
       item.kind === "view"

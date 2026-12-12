@@ -5,11 +5,12 @@ import KeyRound from "lucide-solid/icons/key-round";
 import LogIn from "lucide-solid/icons/log-in";
 import LogOut from "lucide-solid/icons/log-out";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { AccountStatus } from "../../bindings/AccountStatus";
 import { accountState, connectedSummary, storeRows, type StoreRow } from "../../lib/accountState";
-import { dropIndexAt, moveBefore, nudge } from "../../lib/categoryOrder";
+import { moveBefore, nudge } from "../../lib/categoryOrder";
+import { createPointerDrag, reorderKey, rowDropIndex } from "../../lib/pointerDrag";
 import { credentialsSaved } from "../../lib/providerSettings";
 import * as api from "../../lib/api";
 import { translator } from "../../i18n";
@@ -98,8 +99,6 @@ export function AccountsSection(props: { model: SettingsModel }) {
   const [accounts, setAccounts] = createSignal<AccountStatus[] | null>(null);
   const [rows, setRows] = createStore<Record<string, RowState>>({});
   const row = (provider: string) => rows[provider] ?? initialRow();
-  const [dragged, setDragged] = createSignal<string | null>(null);
-  const [drop, setDrop] = createSignal<number | null>(null);
   let list: HTMLDivElement | undefined;
 
   /** Saves the order; the stores then come back in it. Focus returns to the moved store's handle. */
@@ -112,42 +111,20 @@ export function AccountsSection(props: { model: SettingsModel }) {
     }
   }
 
-  function startDrag(event: PointerEvent, id: string) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    setDragged(id);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp, { once: true });
-  }
-
-  function onPointerMove(event: PointerEvent) {
-    if (!list || !dragged()) return;
-    const middles = [...list.querySelectorAll<HTMLElement>("[data-store-row]")].map((el) => {
-      const rect = el.getBoundingClientRect();
-      return rect.top + rect.height / 2;
-    });
-    setDrop(dropIndexAt(middles, event.clientY));
-  }
-
-  function onPointerUp() {
-    window.removeEventListener("pointermove", onPointerMove);
-    const id = dragged();
-    const index = drop();
-    setDragged(null);
-    setDrop(null);
-    if (id && index !== null) void reorder(moveBefore(ids(), id, index), id, false);
-  }
-
-  onCleanup(() => {
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
+  const {
+    dragged,
+    drop,
+    start: startDrag,
+  } = createPointerDrag<string, number>({
+    target: (event) => rowDropIndex(list, "[data-store-row]", event.clientY),
+    onDrop: (id, index) => void reorder(moveBefore(ids(), id, index), id, false),
   });
 
   function onRowKeyDown(event: KeyboardEvent, id: string) {
-    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
-    if (event.target instanceof HTMLInputElement) return;
+    const direction = reorderKey(event);
+    if (direction === null || event.target instanceof HTMLInputElement) return;
     event.preventDefault();
-    void reorder(nudge(ids(), id, event.key === "ArrowUp" ? -1 : 1), id, true);
+    void reorder(nudge(ids(), id, direction), id, true);
   }
 
   async function refresh() {

@@ -1,12 +1,13 @@
 import GripVertical from "lucide-solid/icons/grip-vertical";
 import Pencil from "lucide-solid/icons/pencil";
 import Trash from "lucide-solid/icons/trash";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import type { CompletionSettings } from "../../bindings/CompletionSettings";
 import type { CompletionStatus } from "../../bindings/CompletionStatus";
 import { translator } from "../../i18n";
 import { settingsLibrary } from "../../i18n/settingsLibrary";
-import { dropIndexAt, moveBefore, nudge } from "../../lib/categoryOrder";
+import { moveBefore, nudge } from "../../lib/categoryOrder";
+import { createPointerDrag, reorderKey, rowDropIndex } from "../../lib/pointerDrag";
 import { store } from "../../lib/store";
 import { Select } from "../Select";
 
@@ -40,8 +41,6 @@ export function CompletionSection() {
   const [adding, setAdding] = createSignal("");
   const [removing, setRemoving] = createSignal<CompletionStatus | null>(null);
   const [replacement, setReplacement] = createSignal(NONE);
-  const [dragged, setDragged] = createSignal<string | null>(null);
-  const [drop, setDrop] = createSignal<number | null>(null);
   let list: HTMLOListElement | undefined;
   // Fresh game counts.
   onMount(() => void store.loadCompletion());
@@ -68,42 +67,20 @@ export function CompletionSection() {
     });
   }
 
-  function startDrag(event: PointerEvent, id: string) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    setDragged(id);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp, { once: true });
-  }
-
-  function onPointerMove(event: PointerEvent) {
-    if (!list || !dragged()) return;
-    const middles = [...list.querySelectorAll<HTMLElement>("[data-status]")].map((row) => {
-      const rect = row.getBoundingClientRect();
-      return rect.top + rect.height / 2;
-    });
-    setDrop(dropIndexAt(middles, event.clientY));
-  }
-
-  function onPointerUp() {
-    window.removeEventListener("pointermove", onPointerMove);
-    const id = dragged();
-    const index = drop();
-    setDragged(null);
-    setDrop(null);
-    if (id && index !== null) reorder(moveBefore(ids(), id, index), id, false);
-  }
-
-  onCleanup(() => {
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
+  const {
+    dragged,
+    drop,
+    start: startDrag,
+  } = createPointerDrag<string, number>({
+    target: (event) => rowDropIndex(list, "[data-status]", event.clientY),
+    onDrop: (id, index) => reorder(moveBefore(ids(), id, index), id, false),
   });
 
   function onRowKeyDown(event: KeyboardEvent, id: string) {
-    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
-    if (event.target instanceof HTMLInputElement) return;
+    const direction = reorderKey(event);
+    if (direction === null || event.target instanceof HTMLInputElement) return;
     event.preventDefault();
-    reorder(nudge(ids(), id, event.key === "ArrowUp" ? -1 : 1), id, true);
+    reorder(nudge(ids(), id, direction), id, true);
   }
 
   async function add(event: SubmitEvent) {

@@ -4,11 +4,12 @@ import Pencil from "lucide-solid/icons/pencil";
 import Trash from "lucide-solid/icons/trash";
 import Unlink from "lucide-solid/icons/link-broken";
 import WandSparkles from "lucide-solid/icons/wand-sparkles";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Category } from "../../bindings/Category";
 import { translator } from "../../i18n";
 import { settingsLibrary } from "../../i18n/settingsLibrary";
-import { dropIndexAt, moveBefore, nudge } from "../../lib/categoryOrder";
+import { moveBefore, nudge } from "../../lib/categoryOrder";
+import { createPointerDrag, reorderKey, rowDropIndex } from "../../lib/pointerDrag";
 import { store } from "../../lib/store";
 import { CategoryFilterDialog } from "../CategoryFilterDialog";
 import { Menu } from "../Menu";
@@ -27,46 +28,22 @@ const sameName = (a: string, b: string) =>
  * sync into it.
  */
 export function CategoriesSection() {
-  const [dragged, setDragged] = createSignal<string | null>(null);
-  const [drop, setDrop] = createSignal<number | null>(null);
   const [adding, setAdding] = createSignal("");
   const byId = createMemo(() => new Map(store.categories().map((c) => [c.id, c])));
   // Rows keyed by id, so a row (and its focus) survives the list reloading.
   const ids = createMemo(() => store.categories().map((c) => c.id));
   let list: HTMLUListElement | undefined;
 
-  function startDrag(event: PointerEvent, id: string) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    setDragged(id);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp, { once: true });
-  }
-
-  function onPointerMove(event: PointerEvent) {
-    if (!list || !dragged()) return;
-    const middles = [...list.querySelectorAll<HTMLElement>("[data-category-row]")].map((row) => {
-      const rect = row.getBoundingClientRect();
-      return rect.top + rect.height / 2;
-    });
-    setDrop(dropIndexAt(middles, event.clientY));
-  }
-
-  function onPointerUp() {
-    window.removeEventListener("pointermove", onPointerMove);
-    const id = dragged();
-    const index = drop();
-    setDragged(null);
-    setDrop(null);
-    if (id && index !== null) {
+  const {
+    dragged,
+    drop,
+    start: startDrag,
+  } = createPointerDrag<string, number>({
+    target: (event) => rowDropIndex(list, "[data-category-row]", event.clientY),
+    onDrop: (id, index) => {
       const next = moveBefore(ids(), id, index);
       if (next.join() !== ids().join()) void store.reorderCategories(next);
-    }
-  }
-
-  onCleanup(() => {
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
+    },
   });
 
   async function add(event: SubmitEvent) {
@@ -81,10 +58,10 @@ export function CategoriesSection() {
   }
 
   function onRowKeyDown(event: KeyboardEvent, id: string) {
-    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
-    if (event.target instanceof HTMLInputElement) return;
+    const direction = reorderKey(event);
+    if (direction === null || event.target instanceof HTMLInputElement) return;
     event.preventDefault();
-    const next = nudge(ids(), id, event.key === "ArrowUp" ? -1 : 1);
+    const next = nudge(ids(), id, direction);
     if (next.join() === ids().join()) return;
     // Moving the row's DOM node drops its focus; the node itself stays (rows are keyed by id).
     const focused = event.target instanceof HTMLElement ? event.target : null;
