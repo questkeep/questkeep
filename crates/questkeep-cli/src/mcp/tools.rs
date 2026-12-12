@@ -398,6 +398,21 @@ pub fn all() -> Vec<Tool> {
             ),
         ),
         tool(
+            "restore_store_categories",
+            "Restore a store's categories",
+            "Puts a store's collections or tags (Steam collections, GOG Galaxy tags) back as they were before write_store_categories last changed them, from the backup that call made; changes made in the store since then are lost. The library's own categories stay as they are. Does nothing and answers status clientRunning while the store's client is running: ask the user to close it, then call again. Only when the user asked to restore.",
+            object(
+                json!({
+                    "store": string("A store id from list_stores whose hasCategoriesBackup is true"),
+                }),
+                &["store"],
+            ),
+            false,
+            true,
+            true,
+            false,
+        ),
+        tool(
             "scan_stores",
             "Sync stores",
             "Syncs the library with all stores, or one: new games, install state, playtime. Can take a while.",
@@ -710,6 +725,10 @@ pub fn call(ctx: &mut Context, name: &str, args: &Value) -> Result<Value, Fail> 
         }
         "write_store_categories" => ctx.call(
             "stores.writeCategories",
+            json!({ "store": text(args, "store")? }),
+        ),
+        "restore_store_categories" => ctx.call(
+            "stores.restoreCategories",
             json!({ "store": text(args, "store")? }),
         ),
         "scan_stores" => Ok(

@@ -305,6 +305,13 @@ pub enum StoreCommand {
         /// Store id, e.g. steam (see `qk store list`).
         store: String,
     },
+    /// Put a store's collections or tags back as they were before categories were last
+    /// written to it. The store's client must be closed; otherwise nothing is restored and the
+    /// command fails.
+    RestoreCategories {
+        /// Store id, e.g. steam (see `qk store list`).
+        store: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

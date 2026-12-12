@@ -975,9 +975,17 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   runs, a dialog asks to close it and offers "Try again". Nothing is written behind their back.
 - **Only while the client is closed.** Steam and GOG Galaxy rewrite their files on exit, so a change
   made while they run would be lost or corrupt the file; the call answers `clientRunning` instead.
-- **Backup once, atomic replace.** The first write keeps `<file>.questkeep-backup`; Steam's JSON is
-  written to a temp file and renamed, GOG's SQLite changes run in one transaction.
+- **Backup of the last write, atomic replace.** Every write that changes something replaces
+  `<file>.questkeep-backup` with the data as it was before it (first-write-only meant a restore
+  would undo every write since, and the user asked to undo the last one); "Restore backup" puts it
+  back while the client is closed and keeps it. Steam's JSON is written to a temp file and renamed;
+  GOG's backup and restore go through SQLite's backup API (WAL pages included, no stale `-wal` mix)
+  and its changes run in one transaction. Plugins don't get the restore hook yet.
 - **Steam: only static collections.** Dynamic, favorite, hidden and deleted collections are never
   edited; missing collections are created with a deterministic `uc-<hash>` id.
+- **Synced categories write the store's names.** A category mapped to store groupings
+  (`category_sources`) writes those names, all of them when several were merged in; otherwise
+  writing would create a second collection named after the Questkeep category next to the one it
+  came from.
 - **Plugins get the same hook** (`can_write_categories` / `write_categories`) plus a `write` flag on
   `permissions.folders`, the only way a plugin gets a read-write mount besides `/data`.

@@ -326,45 +326,74 @@ pub fn apply_to_cloud_storage(text: &str, desired: &Categories, now: u64) -> Opt
 
 /// Writes `desired` into the `cloud-storage-namespace-1.json` of the same user [`read_root`]
 /// reads. Steam must not be running (it keeps the file and writes it back); the caller checks.
-/// The old file is copied to `<name>.questkeep-backup` first (kept from the first change, so it
-/// holds what Steam wrote last before Questkeep touched it), the new one is written to a
+/// The old file is copied to `<name>.questkeep-backup` first (replacing the backup of an earlier
+/// write, so it holds the file as it was before the last change), the new one is written to a
 /// temporary file and renamed over it. `Ok(false)` when nothing had to change or there is no such
-/// file (old Steam's tags are not written).
+/// file (old Steam's tags are not written); the backup is left alone then.
 pub fn write_root(root: &Path, desired: &Categories, now: u64) -> std::io::Result<bool> {
-    let Some(dir) = user_dirs(root).into_iter().find(|d| {
-        d.join("config")
-            .join("cloudstorage")
-            .join("cloud-storage-namespace-1.json")
-            .is_file()
-    }) else {
+    let Some(path) = cloud_file(root) else {
         return Ok(false);
     };
-    let path = dir
-        .join("config")
-        .join("cloudstorage")
-        .join("cloud-storage-namespace-1.json");
     let text = std::fs::read_to_string(&path)?;
     let Some(updated) = apply_to_cloud_storage(&text, desired, now) else {
         return Ok(false);
     };
-    let backup = path.with_extension("json.questkeep-backup");
-    if !backup.exists() {
-        std::fs::copy(&path, &backup)?;
-    }
-    let temp = path.with_extension("json.questkeep-new");
-    std::fs::write(&temp, updated)?;
-    std::fs::rename(&temp, &path)?;
+    replace_file(&backup_of(&path), text.as_bytes())?;
+    replace_file(&path, updated.as_bytes())?;
     Ok(true)
 }
 
 /// Whether there is a file [`write_root`] could change.
 pub fn can_write_root(root: &Path) -> bool {
-    user_dirs(root).iter().any(|d| {
-        d.join("config")
-            .join("cloudstorage")
-            .join("cloud-storage-namespace-1.json")
-            .is_file()
-    })
+    cloud_file(root).is_some()
+}
+
+/// The backup [`write_root`] left of the file it would change, when there is one.
+pub fn backup_root(root: &Path) -> Option<PathBuf> {
+    cloud_file(root)
+        .map(|path| backup_of(&path))
+        .filter(|backup| backup.is_file())
+}
+
+/// Puts the backup of the last [`write_root`] back in place of the file; the backup is kept.
+/// `Ok(false)` when there is none. Steam must not be running; the caller checks.
+pub fn restore_root(root: &Path) -> std::io::Result<bool> {
+    let Some(path) = cloud_file(root) else {
+        return Ok(false);
+    };
+    let backup = backup_of(&path);
+    if !backup.is_file() {
+        return Ok(false);
+    }
+    let saved = std::fs::read(&backup)?;
+    replace_file(&path, &saved)?;
+    Ok(true)
+}
+
+/// The collections file of the first user that has one.
+fn cloud_file(root: &Path) -> Option<PathBuf> {
+    user_dirs(root)
+        .into_iter()
+        .map(|d| {
+            d.join("config")
+                .join("cloudstorage")
+                .join("cloud-storage-namespace-1.json")
+        })
+        .find(|path| path.is_file())
+}
+
+fn backup_of(path: &Path) -> PathBuf {
+    path.with_extension("json.questkeep-backup")
+}
+
+/// Writes `bytes` to `<target>.questkeep-new`, then renames it over `target`, so `target` is
+/// never half written.
+fn replace_file(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut staging = target.as_os_str().to_owned();
+    staging.push(".questkeep-new");
+    let staging = PathBuf::from(staging);
+    std::fs::write(&staging, bytes)?;
+    std::fs::rename(&staging, target)
 }
 
 #[cfg(test)]
@@ -531,22 +560,33 @@ mod tests {
     }
 
     #[test]
-    fn writing_a_root_backs_up_the_file_once_and_replaces_it() {
+    fn writing_a_root_backs_up_the_file_of_the_last_change_and_restores_it() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let file = root.join("userdata/111/config/cloudstorage/cloud-storage-namespace-1.json");
         assert!(!can_write_root(root));
+        assert!(!restore_root(root).unwrap());
         write(&file, &json_doc());
         assert!(can_write_root(root));
+        assert_eq!(backup_root(root), None);
         let desired: Categories = [("20".to_string(), vec![])].into();
         assert!(write_root(root, &desired, 7).unwrap());
         let backup = file.with_extension("json.questkeep-backup");
+        assert_eq!(backup_root(root).as_deref(), Some(backup.as_path()));
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), json_doc());
         assert!(!read_root(root).unwrap().contains_key("20"));
-        // A second change keeps the first backup.
+        // A second change replaces the backup with the file as the first change left it.
+        let after_first = std::fs::read_to_string(&file).unwrap();
         let more: Categories = [("10".to_string(), vec![])].into();
         assert!(write_root(root, &more, 8).unwrap());
-        assert_eq!(std::fs::read_to_string(&backup).unwrap(), json_doc());
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), after_first);
+        // Nothing to change: the backup stays that of the last change.
         assert!(!write_root(root, &more, 9).unwrap());
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), after_first);
+        // Restoring puts it back and keeps the backup.
+        assert!(restore_root(root).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), after_first);
+        assert!(backup.is_file());
+        assert!(!file.with_extension("json.questkeep-new").exists());
     }
 }

@@ -38,6 +38,11 @@ settings: StoreSettings,
  */
 canWriteCategories?: boolean, 
 /**
+ * The store has a backup from the last time categories were written to it (see
+ * [`LibraryProvider::restore_categories_backup`]): Settings offers to restore it.
+ */
+hasCategoriesBackup?: boolean, 
+/**
  * How the store's launcher is closed after playing, when it can be (see
  * [`LibraryProvider::launcher_process`]); `None` hides the setting.
  */

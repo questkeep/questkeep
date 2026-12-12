@@ -71,6 +71,15 @@ const en = {
     "{name} is running, so its categories can't be changed now. Close it completely, then try again.",
   writeCategoriesRetry: "Try again",
   writeCategoriesCancel: "Cancel",
+  restoreCategories: "Restore backup",
+  restoreCategoriesWorking: "Restoring…",
+  restoreCategoriesDone: "{name} restored as it was before categories were last written.",
+  restoreCategoriesTitle: "Restore {name}'s categories?",
+  restoreCategoriesBody:
+    "{name}'s collections or tags go back to how they were before categories were last written to it. Changes made in {name} since then are lost. Your categories in Questkeep stay as they are.",
+  restoreCategoriesConfirm: "Restore",
+  writeCategoriesHintRestore:
+    "Copies your categories into {name}'s own grouping (collections or tags). {name} must be closed. Restore backup puts back {name}'s data from before the last write.",
   closeNever: "Never",
   closeAlways: "Always",
   closeIfStarted: "Only if it wasn't running when the game started",
@@ -154,6 +163,15 @@ export const settingsAccounts: Translations<typeof en> = {
       "{name} läuft, deshalb lassen sich die Kategorien jetzt nicht ändern. Schließe es vollständig und versuche es dann erneut.",
     writeCategoriesRetry: "Erneut versuchen",
     writeCategoriesCancel: "Abbrechen",
+    restoreCategories: "Sicherung wiederherstellen",
+    restoreCategoriesWorking: "Stelle wieder her…",
+    restoreCategoriesDone: "{name} ist wieder wie vor dem letzten Schreiben der Kategorien.",
+    restoreCategoriesTitle: "Kategorien von {name} wiederherstellen?",
+    restoreCategoriesBody:
+      "Die Sammlungen oder Tags von {name} werden wieder so, wie sie vor dem letzten Schreiben der Kategorien waren. Was du seitdem in {name} geändert hast, geht verloren. Deine Kategorien in Questkeep bleiben, wie sie sind.",
+    restoreCategoriesConfirm: "Wiederherstellen",
+    writeCategoriesHintRestore:
+      "Kopiert deine Kategorien in die eigene Gruppierung von {name} (Sammlungen oder Tags). {name} muss geschlossen sein. „Sicherung wiederherstellen“ holt die Daten von {name} von vor dem letzten Schreiben zurück.",
     closeNever: "Nie",
     closeAlways: "Immer",
     closeIfStarted: "Nur, wenn es beim Spielstart nicht lief",
@@ -233,6 +251,16 @@ export const settingsAccounts: Translations<typeof en> = {
       "{name} est en cours d'exécution, ses catégories ne peuvent donc pas être modifiées. Fermez-le complètement, puis réessayez.",
     writeCategoriesRetry: "Réessayer",
     writeCategoriesCancel: "Annuler",
+    restoreCategories: "Restaurer la sauvegarde",
+    restoreCategoriesWorking: "Restauration…",
+    restoreCategoriesDone:
+      "{name} restauré tel qu'il était avant la dernière écriture des catégories.",
+    restoreCategoriesTitle: "Restaurer les catégories de {name} ?",
+    restoreCategoriesBody:
+      "Les collections ou tags de {name} redeviennent tels qu'ils étaient avant la dernière écriture des catégories. Les modifications faites dans {name} depuis sont perdues. Vos catégories dans Questkeep restent inchangées.",
+    restoreCategoriesConfirm: "Restaurer",
+    writeCategoriesHintRestore:
+      "Copie vos catégories dans le regroupement propre à {name} (collections ou tags). {name} doit être fermé. « Restaurer la sauvegarde » remet les données de {name} d'avant la dernière écriture.",
     closeNever: "Jamais",
     closeAlways: "Toujours",
     closeIfStarted: "Seulement s'il ne tournait pas au lancement du jeu",
@@ -312,6 +340,16 @@ export const settingsAccounts: Translations<typeof en> = {
       "{name} è in esecuzione, quindi ora non si possono modificare le sue categorie. Chiudilo del tutto e riprova.",
     writeCategoriesRetry: "Riprova",
     writeCategoriesCancel: "Annulla",
+    restoreCategories: "Ripristina backup",
+    restoreCategoriesWorking: "Ripristino…",
+    restoreCategoriesDone:
+      "{name} ripristinato com'era prima dell'ultima scrittura delle categorie.",
+    restoreCategoriesTitle: "Ripristinare le categorie di {name}?",
+    restoreCategoriesBody:
+      "Le raccolte o i tag di {name} tornano com'erano prima dell'ultima scrittura delle categorie. Le modifiche fatte in {name} da allora vanno perse. Le tue categorie in Questkeep restano come sono.",
+    restoreCategoriesConfirm: "Ripristina",
+    writeCategoriesHintRestore:
+      "Copia le tue categorie nel raggruppamento di {name} (raccolte o tag). {name} deve essere chiuso. «Ripristina backup» rimette i dati di {name} di prima dell'ultima scrittura.",
     closeNever: "Mai",
     closeAlways: "Sempre",
     closeIfStarted: "Solo se non era in esecuzione all'avvio del gioco",
@@ -390,6 +428,16 @@ export const settingsAccounts: Translations<typeof en> = {
       "{name} está en ejecución, así que ahora no se pueden cambiar sus categorías. Ciérralo por completo y vuelve a intentarlo.",
     writeCategoriesRetry: "Reintentar",
     writeCategoriesCancel: "Cancelar",
+    restoreCategories: "Restaurar copia",
+    restoreCategoriesWorking: "Restaurando…",
+    restoreCategoriesDone:
+      "{name} restaurado como estaba antes de la última escritura de categorías.",
+    restoreCategoriesTitle: "¿Restaurar las categorías de {name}?",
+    restoreCategoriesBody:
+      "Las colecciones o etiquetas de {name} vuelven a como estaban antes de la última escritura de categorías. Los cambios hechos en {name} desde entonces se pierden. Tus categorías en Questkeep no cambian.",
+    restoreCategoriesConfirm: "Restaurar",
+    writeCategoriesHintRestore:
+      "Copia tus categorías en la agrupación propia de {name} (colecciones o etiquetas). {name} debe estar cerrado. «Restaurar copia» devuelve los datos de {name} de antes de la última escritura.",
     closeNever: "Nunca",
     closeAlways: "Siempre",
     closeIfStarted: "Solo si no estaba en marcha al iniciar el juego",
@@ -468,6 +516,15 @@ export const settingsAccounts: Translations<typeof en> = {
       "{name} está em execução, então as categorias dele não podem ser alteradas agora. Feche-o por completo e tente de novo.",
     writeCategoriesRetry: "Tentar novamente",
     writeCategoriesCancel: "Cancelar",
+    restoreCategories: "Restaurar cópia",
+    restoreCategoriesWorking: "Restaurando…",
+    restoreCategoriesDone: "{name} restaurado como estava antes da última gravação de categorias.",
+    restoreCategoriesTitle: "Restaurar as categorias de {name}?",
+    restoreCategoriesBody:
+      "As coleções ou tags de {name} voltam a ser como eram antes da última gravação de categorias. As alterações feitas em {name} desde então se perdem. Suas categorias no Questkeep continuam como estão.",
+    restoreCategoriesConfirm: "Restaurar",
+    writeCategoriesHintRestore:
+      "Copia suas categorias para o agrupamento próprio de {name} (coleções ou tags). {name} precisa estar fechado. “Restaurar cópia” traz de volta os dados de {name} de antes da última gravação.",
     closeNever: "Nunca",
     closeAlways: "Sempre",
     closeIfStarted: "Só se não estava a correr quando o jogo iniciou",

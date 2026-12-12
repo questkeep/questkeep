@@ -116,12 +116,25 @@ pub trait LibraryProvider: Send + Sync {
     /// map, and store categories the store keeps for itself (dynamic collections, favorites,
     /// hidden), are left alone. Only called while the store's client is not running (the library
     /// checks [`launcher_process`](Self::launcher_process)); implementations should back up what
-    /// they change and write it atomically. `Ok(())` also when nothing had to change.
+    /// they change, replacing the backup of an earlier write (see
+    /// [`restore_categories_backup`](Self::restore_categories_backup)), and write it atomically.
+    /// `Ok(())` also when nothing had to change.
     fn write_categories(
         &self,
         _config: &serde_json::Value,
         _desired: &HashMap<String, Vec<String>>,
     ) -> Result<(), ProviderError> {
+        Err(ProviderError::Unsupported)
+    }
+    /// Whether a backup from the last [`write_categories`](Self::write_categories) that changed
+    /// something exists, so Settings offers to restore it. Must be cheap.
+    fn has_categories_backup(&self) -> bool {
+        false
+    }
+    /// Puts the store's data back as it was before the last
+    /// [`write_categories`](Self::write_categories) that changed something. Only called while the
+    /// store's client is not running; the backup is kept, so restoring twice gives the same.
+    fn restore_categories_backup(&self, _config: &serde_json::Value) -> Result<(), ProviderError> {
         Err(ProviderError::Unsupported)
     }
     /// Store metadata (description, genres, ...). Called from a background thread with at most

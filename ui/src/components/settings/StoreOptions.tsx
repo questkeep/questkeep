@@ -39,6 +39,8 @@ export function StoreOptions(props: {
   launcherClose: LauncherClose | null;
   /** The store can take over the library's categories: shows the button. */
   canWriteCategories?: boolean;
+  /** The store has a backup from the last write: shows the restore button. */
+  hasCategoriesBackup?: boolean;
   model: SettingsModel;
 }) {
   return (
@@ -68,7 +70,11 @@ export function StoreOptions(props: {
             )}
           </For>
           <Show when={props.canWriteCategories}>
-            <WriteCategories providerId={props.providerId} storeName={props.storeName} />
+            <WriteCategories
+              providerId={props.providerId}
+              storeName={props.storeName}
+              hasBackup={props.hasCategoriesBackup}
+            />
           </Show>
           <Show when={props.launcherClose}>
             {(close) => (

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, NaiveDateTime, Utc};
-use rusqlite::Connection;
+use rusqlite::{Connection, MAIN_DB};
 
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::sqlite::read_foreign;
@@ -130,8 +130,9 @@ pub fn read_tags(path: &Path) -> Result<HashMap<String, Vec<String>>, ProviderEr
 /// Writes the user's tags into Galaxy's database: for every game in `desired` (GOG product id ->
 /// tag names) the tags Galaxy has are made equal to the names, for the Galaxy user that has tags
 /// (the one with the most, when several). The database must not be in use by Galaxy (the caller
-/// checks); it is copied to `<name>.questkeep-backup` before the first change, and every change
-/// runs in one transaction. Returns whether anything changed.
+/// checks). Every change runs in one transaction; when there was one, `<name>.questkeep-backup`
+/// then holds the database as it was before (replacing the backup of an earlier write, see
+/// [`restore_backup`]). Returns whether anything changed.
 pub fn write_tags(
     path: &Path,
     desired: &HashMap<String, Vec<String>>,
@@ -157,7 +158,67 @@ pub fn write_tags(
             .query_row("SELECT userId FROM GameTimes LIMIT 1", [], |r| r.get(0))
             .map_err(|_| ProviderError::Parse("GOG Galaxy has no user to write tags for".into()))?,
     };
-    let tx = conn.transaction().map_err(io)?;
+    // Taken before any change, through SQLite (so pages still in Galaxy's WAL file are in it),
+    // and only put in place of the old backup once the change is committed.
+    let backup = backup_path(path);
+    let staging = with_suffix(&backup, "-new");
+    conn.backup(MAIN_DB, &staging, None::<fn(rusqlite::backup::Progress)>)
+        .map_err(io)?;
+    let written = change_tags(&mut conn, user, desired).map_err(io);
+    let renamed = match written {
+        Ok(true) => std::fs::rename(&staging, &backup).map_err(|source| ProviderError::Io {
+            path: backup.display().to_string(),
+            source,
+        }),
+        _ => std::fs::remove_file(&staging).map_err(|source| ProviderError::Io {
+            path: staging.display().to_string(),
+            source,
+        }),
+    };
+    let changed = written?;
+    renamed?;
+    Ok(changed)
+}
+
+/// Puts the backup of the last [`write_tags`] that changed something back into Galaxy's
+/// database (through SQLite, so a WAL file left next to it can't mix with it); the backup is
+/// kept. Galaxy must not be running; the caller checks.
+pub fn restore_backup(path: &Path) -> Result<(), ProviderError> {
+    let backup = backup_path(path);
+    if !backup.is_file() {
+        return Err(ProviderError::Parse(
+            "there is no backup of GOG Galaxy's tags to restore".into(),
+        ));
+    }
+    let io = |e: rusqlite::Error| {
+        ProviderError::Parse(format!(
+            "could not restore the GOG Galaxy database {}: {e}",
+            path.display()
+        ))
+    };
+    let mut conn = Connection::open(path).map_err(io)?;
+    conn.restore(MAIN_DB, &backup, None::<fn(rusqlite::backup::Progress)>)
+        .map_err(io)
+}
+
+/// Where [`write_tags`] keeps the database as it was before its last change.
+pub fn backup_path(path: &Path) -> PathBuf {
+    with_suffix(path, ".questkeep-backup")
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Makes the tags of `user` equal to `desired`, in one transaction; whether anything changed.
+fn change_tags(
+    conn: &mut Connection,
+    user: i64,
+    desired: &HashMap<String, Vec<String>>,
+) -> rusqlite::Result<bool> {
+    let tx = conn.transaction()?;
     let mut changed = false;
     let mut ids: Vec<&String> = desired.keys().collect();
     ids.sort();
@@ -170,20 +231,16 @@ pub fn write_tags(
             .collect();
         let have: Vec<String> = {
             let mut stmt = tx
-                .prepare("SELECT tag FROM UserReleaseTags WHERE userId = ?1 AND releaseKey = ?2")
-                .map_err(io)?;
-            stmt.query_map(rusqlite::params![user, key], |r| r.get::<_, String>(0))
-                .map_err(io)?
-                .collect::<rusqlite::Result<_>>()
-                .map_err(io)?
+                .prepare("SELECT tag FROM UserReleaseTags WHERE userId = ?1 AND releaseKey = ?2")?;
+            stmt.query_map(rusqlite::params![user, key], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<_>>()?
         };
         for tag in &have {
             if !wanted.contains(&tag.trim()) {
                 tx.execute(
                     "DELETE FROM UserReleaseTags WHERE userId = ?1 AND releaseKey = ?2 AND tag = ?3",
                     rusqlite::params![user, key, tag],
-                )
-                .map_err(io)?;
+                )?;
                 changed = true;
             }
         }
@@ -192,27 +249,15 @@ pub fn write_tags(
                 tx.execute(
                     "INSERT INTO UserReleaseTags (userId, releaseKey, tag) VALUES (?1, ?2, ?3)",
                     rusqlite::params![user, key, tag],
-                )
-                .map_err(io)?;
+                )?;
                 changed = true;
             }
         }
     }
-    if !changed {
-        return Ok(false);
+    if changed {
+        tx.commit()?;
     }
-    // The backup is taken before the commit, from the file as Galaxy left it.
-    let mut backup = path.as_os_str().to_owned();
-    backup.push(".questkeep-backup");
-    let backup = PathBuf::from(backup);
-    if !backup.exists() {
-        std::fs::copy(path, &backup).map_err(|source| ProviderError::Io {
-            path: backup.display().to_string(),
-            source,
-        })?;
-    }
-    tx.commit().map_err(io)?;
-    Ok(true)
+    Ok(changed)
 }
 
 #[cfg(test)]
@@ -329,13 +374,43 @@ mod tests {
             )
             .unwrap();
         assert_eq!(steam, 1);
-        let mut backup = path.as_os_str().to_owned();
-        backup.push(".questkeep-backup");
-        assert!(std::path::Path::new(&backup).is_file());
+        drop(conn);
+        let backup = backup_path(&path);
+        let before = read_tags(&backup).unwrap();
+        assert_eq!(
+            before["10"],
+            vec!["Old", "Keep"],
+            "the database before the change"
+        );
         assert!(
             !write_tags(&path, &desired).unwrap(),
             "nothing left to change"
         );
+        assert_eq!(
+            read_tags(&backup).unwrap(),
+            before,
+            "kept when nothing changed"
+        );
+        assert!(!with_suffix(&backup, "-new").exists());
+
+        // The next change replaces the backup with the database as the first change left it.
+        let more: HashMap<String, Vec<String>> = [("20".to_string(), vec![])].into();
+        assert!(write_tags(&path, &more).unwrap());
+        assert_eq!(read_tags(&backup).unwrap(), tags);
+        assert!(!read_tags(&path).unwrap().contains_key("20"));
+
+        // Restoring brings back the database before the last change; the backup stays.
+        restore_backup(&path).unwrap();
+        assert_eq!(read_tags(&path).unwrap(), tags);
+        assert!(backup.is_file());
+    }
+
+    #[test]
+    fn restoring_without_a_backup_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("galaxy-2.0.db");
+        Connection::open(&path).unwrap();
+        assert!(restore_backup(&path).is_err());
     }
 
     /// Read-only look at this machine: `cargo test -p questkeep-core galaxy_db -- --ignored --nocapture`.

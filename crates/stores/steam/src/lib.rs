@@ -431,6 +431,34 @@ impl LibraryProvider for SteamProvider {
         }
         Err(ProviderError::Unsupported)
     }
+
+    /// The backup is that of the root [`write_categories`](Self::write_categories) writes to.
+    fn has_categories_backup(&self) -> bool {
+        self.roots
+            .iter()
+            .find(|root| categories::can_write_root(root))
+            .is_some_and(|root| categories::backup_root(root).is_some())
+    }
+
+    fn restore_categories_backup(&self, _config: &serde_json::Value) -> Result<(), ProviderError> {
+        let Some(root) = self
+            .roots
+            .iter()
+            .find(|root| categories::can_write_root(root))
+        else {
+            return Err(ProviderError::Unsupported);
+        };
+        match categories::restore_root(root) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(ProviderError::Parse(
+                "there is no backup of Steam's collections to restore".into(),
+            )),
+            Err(source) => Err(ProviderError::Io {
+                path: root.display().to_string(),
+                source,
+            }),
+        }
+    }
 }
 
 impl SteamProvider {

@@ -42,6 +42,10 @@ pub struct ProviderInfo {
     /// [`LibraryProvider::write_categories`]): Settings shows the button.
     #[ts(as = "Option<bool>", optional)]
     pub can_write_categories: bool,
+    /// The store has a backup from the last time categories were written to it (see
+    /// [`LibraryProvider::restore_categories_backup`]): Settings offers to restore it.
+    #[ts(as = "Option<bool>", optional)]
+    pub has_categories_backup: bool,
     /// How the store's launcher is closed after playing, when it can be (see
     /// [`LibraryProvider::launcher_process`]); `None` hides the setting.
     pub launcher_close: Option<questkeep_store_api::model::LauncherClose>,
@@ -144,6 +148,7 @@ impl ProviderRegistry {
                     add_game_options: available_options(p.as_ref(), &config),
                     settings: p.settings(),
                     can_write_categories: p.can_write_categories(),
+                    has_categories_backup: p.can_write_categories() && p.has_categories_backup(),
                     launcher_close: p.launcher_process().map(|l| l.close),
                 }
             })
@@ -213,6 +218,7 @@ mod tests {
                 add_game_options: Vec::new(),
                 settings: StoreSettings::default(),
                 can_write_categories: false,
+                has_categories_backup: false,
                 launcher_close: None,
             }]
         );

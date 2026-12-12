@@ -46,6 +46,35 @@ impl Library {
         Ok(outcome)
     }
 
+    /// Puts a store's data back as it was before the last [`Self::write_store_categories`] that
+    /// changed it, unless its client is running: then nothing is restored and the outcome says so.
+    pub fn restore_store_categories(
+        &self,
+        provider_id: &str,
+    ) -> Result<crate::category_write_back::CategoryRestoreOutcome> {
+        let provider = self
+            .providers
+            .get(provider_id)
+            .ok_or_else(|| CoreError::UnknownProvider(provider_id.to_string()))?;
+        let settings = self.settings();
+        let config = settings.provider_config(provider_id);
+        provider.configure(config);
+        let outcome = crate::category_write_back::restore_store(
+            provider.as_ref(),
+            config,
+            &crate::launcher::SystemProbe::new(),
+        )?;
+        tracing::info!(
+            target: "activity",
+            source = format!("store:{provider_id}").as_str(),
+            kind = "categoriesRestored",
+            store = provider_id,
+            outcome = ?outcome,
+            "store categories restored from the backup"
+        );
+        Ok(outcome)
+    }
+
     /// Runs a provider's installed-games scan, plus its owned-games scan when supported and
     /// configured, and merges the result into the library. Fails only when nothing could be
     /// scanned. Announced as `ScanStarted`, then `LibraryScanned` or `ScanFailed`, so the UI can

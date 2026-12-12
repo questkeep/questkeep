@@ -307,6 +307,19 @@ impl LibraryProvider for GogProvider {
         galaxy_db::write_tags(path, desired).map(|_| ())
     }
 
+    fn has_categories_backup(&self) -> bool {
+        self.galaxy_db
+            .as_deref()
+            .is_some_and(|path| galaxy_db::backup_path(path).is_file())
+    }
+
+    fn restore_categories_backup(&self, _config: &serde_json::Value) -> Result<(), ProviderError> {
+        let Some(path) = &self.galaxy_db else {
+            return Err(ProviderError::Unsupported);
+        };
+        galaxy_db::restore_backup(path)
+    }
+
     /// The account's library; on Linux also the libraries Heroic and Lutris cached, which need
     /// no sign-in here.
     fn scan_owned(&self, _config: &serde_json::Value) -> Result<Vec<ImportedGame>, ProviderError> {

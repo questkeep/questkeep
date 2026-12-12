@@ -2,7 +2,8 @@
 //! store's settings): the user edits categories here as they like, then asks once for Steam's
 //! collections or GOG Galaxy's tags to follow. The store's client must not be running (Steam
 //! keeps and rewrites its collections file, Galaxy holds its database), so the call reports that
-//! instead of writing, and the UI asks the user to close it and try again.
+//! instead of writing, and the UI asks the user to close it and try again. The store keeps a
+//! backup of its data from before the last write, which "Restore <store> backup" puts back.
 
 use questkeep_store_api::LibraryProvider;
 use questkeep_store_api::model::LauncherProcess;
@@ -21,6 +22,17 @@ pub enum CategoryWriteOutcome {
     /// The store's categories now match: `games` of its games were written.
     Written { games: u32 },
     /// Nothing was written: the store's client is running and must be closed first.
+    ClientRunning,
+}
+
+/// What asking a store to go back to its backup did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "status", rename_all = "camelCase")]
+#[ts(export)]
+pub enum CategoryRestoreOutcome {
+    /// The store's data is back as it was before the last write.
+    Restored,
+    /// Nothing was restored: the store's client is running and must be closed first.
     ClientRunning,
 }
 
@@ -62,6 +74,31 @@ pub fn write_store(
     })
 }
 
+/// Puts the store's data back as it was before the last write, unless its client is running.
+/// The library's own categories are not touched; the store's next sync reads the restored ones.
+pub fn restore_store(
+    provider: &dyn LibraryProvider,
+    config: &serde_json::Value,
+    probe: &dyn ProcessProbe,
+) -> Result<CategoryRestoreOutcome> {
+    if !provider.has_categories_backup() {
+        return Err(CoreError::Invalid(format!(
+            "{} has no backup to restore.",
+            provider.name()
+        )));
+    }
+    if provider
+        .launcher_process()
+        .is_some_and(|launcher| client_running(&launcher, probe))
+    {
+        return Ok(CategoryRestoreOutcome::ClientRunning);
+    }
+    provider
+        .restore_categories_backup(config)
+        .map_err(|err| CoreError::Invalid(err.to_string()))?;
+    Ok(CategoryRestoreOutcome::Restored)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +110,7 @@ mod tests {
 
     struct Store {
         written: Mutex<Vec<HashMap<String, Vec<String>>>>,
+        restored: Mutex<u32>,
     }
     impl LibraryProvider for Store {
         fn id(&self) -> &str {
@@ -104,6 +142,16 @@ mod tests {
             self.written.lock().unwrap().push(desired.clone());
             Ok(())
         }
+        fn has_categories_backup(&self) -> bool {
+            !self.written.lock().unwrap().is_empty()
+        }
+        fn restore_categories_backup(
+            &self,
+            _: &serde_json::Value,
+        ) -> std::result::Result<(), ProviderError> {
+            *self.restored.lock().unwrap() += 1;
+            Ok(())
+        }
     }
 
     struct Probe(Vec<&'static str>);
@@ -129,6 +177,7 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         let store = Store {
             written: Mutex::default(),
+            restored: Mutex::default(),
         };
         let null = serde_json::Value::Null;
         let running = write_store(&db, &store, &null, &Probe(vec!["fake.EXE"])).unwrap();
@@ -137,5 +186,25 @@ mod tests {
         let done = write_store(&db, &store, &null, &Probe(vec!["other.exe"])).unwrap();
         assert_eq!(done, CategoryWriteOutcome::Written { games: 0 });
         assert_eq!(store.written.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn restoring_needs_a_backup_and_a_closed_client() {
+        let store = Store {
+            written: Mutex::default(),
+            restored: Mutex::default(),
+        };
+        let null = serde_json::Value::Null;
+        assert!(
+            restore_store(&store, &null, &Probe(vec![])).is_err(),
+            "no backup yet"
+        );
+        store.written.lock().unwrap().push(HashMap::new());
+        let running = restore_store(&store, &null, &Probe(vec!["Fake.exe"])).unwrap();
+        assert_eq!(running, CategoryRestoreOutcome::ClientRunning);
+        assert_eq!(*store.restored.lock().unwrap(), 0);
+        let done = restore_store(&store, &null, &Probe(vec![])).unwrap();
+        assert_eq!(done, CategoryRestoreOutcome::Restored);
+        assert_eq!(*store.restored.lock().unwrap(), 1);
     }
 }

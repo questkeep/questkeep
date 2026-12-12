@@ -510,6 +510,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
                           options={entry.settings.options}
                           launcherClose={entry.launcherClose}
                           canWriteCategories={entry.canWriteCategories}
+                          hasCategoriesBackup={entry.hasCategoriesBackup}
                           model={props.model}
                         />
                         {/* Ending the account comes last, away from the head. */}

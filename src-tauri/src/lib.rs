@@ -668,6 +668,7 @@ pub fn run() {
             commands::save_plugin_settings,
             commands::scan_library,
             commands::write_store_categories,
+            commands::restore_store_categories,
             commands::scan_all_libraries,
             commands::activity_page,
             commands::activity_details,

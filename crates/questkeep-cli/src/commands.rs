@@ -45,6 +45,9 @@ pub fn run(ctx: &mut Context, command: Command) -> Result<(), Fail> {
         Command::Scan { store } => scan(ctx, store),
         Command::Store(StoreCommand::List) => stores(ctx),
         Command::Store(StoreCommand::WriteCategories { store }) => write_categories(ctx, &store),
+        Command::Store(StoreCommand::RestoreCategories { store }) => {
+            restore_categories(ctx, &store)
+        }
         Command::Exclusion(command) => exclusion(ctx, command),
         Command::Category(command) => category(ctx, command),
         Command::Duplicates(command) => duplicates(ctx, command),
@@ -641,6 +644,24 @@ fn write_categories(ctx: &mut Context, store: &str) -> Result<(), Fail> {
         "{store}: categories written for {} games",
         text(&outcome["games"])
     );
+    Ok(())
+}
+
+fn restore_categories(ctx: &mut Context, store: &str) -> Result<(), Fail> {
+    let outcome = ctx.call("stores.restoreCategories", json!({ "store": store }))?;
+    if ctx.printed_json(&outcome) {
+        return Ok(());
+    }
+    if outcome["status"] == json!("clientRunning") {
+        let mut fail = Fail::new(
+            exit::FAILED,
+            "clientRunning",
+            format!("{store} is running. Close it and run the command again."),
+        );
+        fail.data = Some(outcome);
+        return Err(fail);
+    }
+    println!("{store}: restored as it was before categories were last written");
     Ok(())
 }
 

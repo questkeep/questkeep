@@ -139,6 +139,8 @@ popup's More menu, and hidden games in Explore.
 
 ## Done in the next release
 
+- Writing categories to Steam and GOG Galaxy uses the store's names for synced categories; a
+  Restore backup button (and `qk store restore-categories`) undoes the last write.
 - Code review fixes (`docs/reviews/2026-12-10-code-review.md`): the updater key only in a main-only
   signing job, debug symbols attached to releases; a stricter plugin sandbox (folder and image host
   checks, link schemes, local-network rules, resource limits, dialogs themes cannot restyle, a

@@ -4733,6 +4733,12 @@ ul {
   flex-direction: column;
   gap: var(--qk-space-1);
 }
+/* "Write categories to <store>" and "Restore backup", side by side. */
+.account__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--qk-space-2);
+}
 /* The open head already draws a divider above the first block. */
 .account__options:not(:first-child) {
   padding-top: var(--qk-space-2);

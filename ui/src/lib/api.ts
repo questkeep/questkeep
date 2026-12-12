@@ -63,6 +63,7 @@ import type { UpdateCheck } from "../bindings/UpdateCheck";
 import type { RegistryListing } from "../bindings/RegistryListing";
 import type { RegistryPluginPreview } from "../bindings/RegistryPluginPreview";
 import type { ProviderInfo } from "../bindings/ProviderInfo";
+import type { CategoryRestoreOutcome } from "../bindings/CategoryRestoreOutcome";
 import type { CategoryWriteOutcome } from "../bindings/CategoryWriteOutcome";
 import type { ScanSummary } from "../bindings/ScanSummary";
 import type { LibraryView } from "../bindings/LibraryView";
@@ -295,6 +296,9 @@ export const scanLibrary = (providerId: string) =>
 /** Gives a store the library's categories; `clientRunning` when its client must be closed first. */
 export const writeStoreCategories = (providerId: string) =>
   invoke<CategoryWriteOutcome>("write_store_categories", { providerId });
+/** Puts a store's data back as it was before the last write; `clientRunning` as above. */
+export const restoreStoreCategories = (providerId: string) =>
+  invoke<CategoryRestoreOutcome>("restore_store_categories", { providerId });
 /** Scans every store; progress arrives as core events. */
 export const scanAllLibraries = () => invoke<void>("scan_all_libraries");
 /** `copyId` picks one store's copy of a game owned in several; by default the core picks. */
