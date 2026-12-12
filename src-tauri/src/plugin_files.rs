@@ -61,10 +61,18 @@ fn split_path(path: &str) -> Option<(String, String)> {
     let decoded = percent_decode(path)?;
     let (id, relative) = decoded.trim_start_matches('/').split_once('/')?;
     let relative = match relative.split_once('/') {
-        Some((counter, rest)) if counter.starts_with('@') => rest,
+        Some((counter, rest)) if is_load_counter(counter) => rest,
         _ => relative,
     };
     (!id.is_empty() && !relative.is_empty()).then(|| (id.to_string(), relative.to_string()))
+}
+
+/// `@` followed by digits only: a folder that merely starts with `@` (`@scope`) is part of the
+/// path.
+fn is_load_counter(segment: &str) -> bool {
+    segment
+        .strip_prefix('@')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Decodes `%XX`; `None` for broken escapes or text that is not UTF-8.
@@ -130,6 +138,16 @@ mod tests {
         assert_eq!(
             split_path("/p/@12/ui/main.js"),
             Some(("p".into(), "ui/main.js".into()))
+        );
+        // Only a counter is dropped: other folders starting with @ are part of the path.
+        assert_eq!(
+            split_path("/p/@scope/pkg/index.js"),
+            Some(("p".into(), "@scope/pkg/index.js".into()))
+        );
+        assert_eq!(split_path("/p/@/x.js"), Some(("p".into(), "@/x.js".into())));
+        assert_eq!(
+            split_path("/p/@1a/x.js"),
+            Some(("p".into(), "@1a/x.js".into()))
         );
         // Decoded dots reach the plugin manager, which refuses to leave the plugin folder.
         assert_eq!(
