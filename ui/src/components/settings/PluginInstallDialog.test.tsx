@@ -170,4 +170,34 @@ describe("TrustedSurface", () => {
     unmount();
     expect(document.querySelector("[data-trusted-surface]")).toBeNull();
   });
+
+  it("closes on Esc and keeps Tab inside, although the host stops keys", () => {
+    const onClose = vi.fn<() => void>();
+    const { unmount } = render(() => (
+      <PluginInstallDialog
+        plugin={makePreview({ stores: 1, permissions: permissions() })}
+        onInstall={() => undefined}
+        onClose={onClose}
+      />
+    ));
+    const shadow = document.querySelector<HTMLElement>("[data-trusted-surface]")?.shadowRoot;
+    const dialog = shadow?.querySelector<HTMLElement>("[role=dialog]");
+    const buttons = [...(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const last = buttons.at(-1);
+    last?.focus();
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+    });
+    last?.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(shadow?.activeElement).toBe(buttons[0]);
+    buttons[0]?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+  });
 });

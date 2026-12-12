@@ -110,7 +110,9 @@ export function Modal(props: ParentProps<ModalProps>) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabindex="-1"
-        onKeyDown={onKeyDown}
+        // A native listener, not Solid's delegated one (which listens on the document): inside a
+        // TrustedSurface the shadow host stops keys before they reach the document.
+        on:keydown={onKeyDown}
       >
         <header class="modal__header">
           <h2 id={titleId} class="modal__title">
