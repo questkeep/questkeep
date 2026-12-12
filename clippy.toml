@@ -10,5 +10,11 @@ disallowed-methods = [
     { path = "windows_sys::Win32::System::LibraryLoader::LoadLibraryExW", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
     { path = "windows::Win32::Foundation::CloseHandle", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
     { path = "windows_sys::Win32::Foundation::CloseHandle", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "tauri_plugin_opener::Opener::open_path", reason = "paths open through src-tauri/src/open.rs (a folder only when it is one, documents only); links through questkeep_core::platform::open_uri (docs/CONVENTIONS.md, rule 1)", allow-invalid = true },
+    { path = "tauri_plugin_opener::Opener::open_url", reason = "links open through questkeep_core::platform::open_uri, which checks the scheme (docs/CONVENTIONS.md, rule 1)", allow-invalid = true },
+    { path = "tauri_plugin_opener::open_path", reason = "paths open through src-tauri/src/open.rs (a folder only when it is one, documents only) (docs/CONVENTIONS.md, rule 1)", allow-invalid = true },
+    { path = "tauri_plugin_opener::open_url", reason = "links open through questkeep_core::platform::open_uri, which checks the scheme (docs/CONVENTIONS.md, rule 1)", allow-invalid = true },
+    { path = "std::os::windows::process::CommandExt::raw_arg", reason = "values from data go in as separate arguments (Command::arg); raw launch arguments only through platform::add_raw_args (docs/CONVENTIONS.md, rule 1)", allow-invalid = true },
+    { path = "std::sync::mpsc::channel", reason = "channels are bounded: use std::sync::mpsc::sync_channel, and drop a consumer that stops reading (docs/CONVENTIONS.md, rule 4)" },
     { path = "std::boxed::Box::leak", reason = "no leaking outside startup statics; own the value (Arc) instead, or #[expect] with the reason it is a startup static (docs/CONVENTIONS.md, rule 14)" },
 ]

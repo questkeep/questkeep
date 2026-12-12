@@ -1448,7 +1448,8 @@ fn is_relevant(root: &Path, path: &Path) -> bool {
 /// Watches a plugin's source folder and reloads the plugin once it has been quiet for
 /// [`WATCH_DEBOUNCE`]. The watch ends when the returned watcher is dropped.
 fn watch(source: &Path, id: &str, manager: Weak<Inner>) -> Option<RecommendedWatcher> {
-    let (changes, quiet) = mpsc::channel::<()>();
+    // A signal: one pending change is enough to start the quiet wait.
+    let (changes, quiet) = mpsc::sync_channel::<()>(1);
     let root = source.to_path_buf();
     let created =
         notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
@@ -1456,7 +1457,7 @@ fn watch(source: &Path, id: &str, manager: Weak<Inner>) -> Option<RecommendedWat
                 let relevant = !matches!(event.kind, notify::EventKind::Access(_))
                     && event.paths.iter().any(|p| is_relevant(&root, p));
                 if relevant {
-                    let _ = changes.send(());
+                    let _ = changes.try_send(());
                 }
             }
             Err(err) => tracing::debug!(%err, "plugin source watch error"),

@@ -1393,7 +1393,7 @@ mod tests {
             },
             ..PopupData::default()
         };
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let window = std::thread::spawn(move || {
             run_with(ANCHOR, data, no_profiles(), false, |hwnd| {
                 tx.send(hwnd.0 as isize).unwrap();
@@ -1455,7 +1455,7 @@ mod tests {
 
     #[test]
     fn a_panic_in_the_window_procedure_closes_the_popup_instead_of_aborting() {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let window = std::thread::spawn(move || {
             run_with(ANCHOR, PopupData::default(), no_profiles(), false, |hwnd| {
                 tx.send(hwnd.0 as isize).unwrap();
@@ -1498,7 +1498,7 @@ mod tests {
             update: None,
             texts: PopupTexts::default(),
         };
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let window = std::thread::spawn(move || {
             run_with(ANCHOR, data, no_profiles(), false, |hwnd| {
                 tx.send(hwnd.0 as isize).unwrap();

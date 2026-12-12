@@ -327,7 +327,8 @@ pub fn spawn_scheduler(
     let config = Arc::new(config);
     let enabled = Arc::new(enabled);
 
-    let (tx, rx) = mpsc::channel::<()>();
+    // A signal: one pending one covers any number of changes.
+    let (tx, rx) = mpsc::sync_channel::<()>(1);
     let tx = Mutex::new(tx);
     manager.events().subscribe(move |event| {
         if matches!(
@@ -335,7 +336,10 @@ pub fn spawn_scheduler(
             CoreEvent::PluginsChanged | CoreEvent::PluginUpdatesChanged
         ) {
             // Only a signal: the work happens on the thread below, never on the publisher's.
-            let _ = tx.lock().unwrap_or_else(PoisonError::into_inner).send(());
+            let _ = tx
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .try_send(());
         }
     });
     let sync = {
