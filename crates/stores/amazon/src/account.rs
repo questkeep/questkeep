@@ -26,7 +26,8 @@ use super::AMAZON_SOURCE;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountSession, AccountStatus, AuthError, Clock, Http, HttpRequest, HttpResponse,
-    LoginWindow, TokenSet, TokenStore, UreqHttp, plausible_code, query_param, system_clock,
+    LoginWindow, REFRESH_MARGIN_SECS, TokenSet, TokenStore, UreqHttp, https_host, plausible_code,
+    query_param, system_clock,
 };
 use questkeep_store_api::model::ImportedGame;
 
@@ -37,9 +38,10 @@ const DEVICE_TYPE: &str = "A2UMVHOX7UP4V7";
 const SIGNIN_URL: &str = "https://www.amazon.com/ap/signin";
 const REGISTER_URL: &str = "https://api.amazon.com/auth/register";
 const TOKEN_URL: &str = "https://api.amazon.com/auth/token";
+const DEREGISTER_URL: &str = "https://api.amazon.com/auth/deregister";
 const ENTITLEMENTS_URL: &str = "https://gaming.amazon.com/api/distribution/entitlements";
-/// Where Amazon sends the browser after signing in; the code is in its query.
-pub const LOGIN_RETURN_PREFIX: &str = "https://www.amazon.com";
+/// The host Amazon sends the browser to after signing in (over https); the code is in the query.
+pub const LOGIN_RETURN_HOST: &str = "www.amazon.com";
 /// The query parameter carrying the authorization code.
 pub const CODE_PARAM: &str = "openid.oa2.authorization_code";
 const LAUNCHER_USER_AGENT: &str = "com.amazon.agslauncher.win/3.0.9495.3";
@@ -61,7 +63,8 @@ pub const LOGIN_WINDOW: LoginWindow = LoginWindow {
     script: None,
     web_session: None,
     capture: |url| {
-        if url.starts_with(LOGIN_RETURN_PREFIX) {
+        // The parsed host, so look-alikes such as `www.amazon.com.evil.example` never match.
+        if https_host(url).as_deref() == Some(LOGIN_RETURN_HOST) {
             query_param(url, CODE_PARAM)
         } else {
             None
@@ -199,6 +202,28 @@ pub fn refresh_tokens(http: &dyn Http, old: &TokenSet, now: i64) -> Result<Token
     })
 }
 
+/// `RevokeFn` for [`AccountSession::sign_out_revoking`]: deregisters this PC as a launcher
+/// device, which also ends its refresh token. An expired access token is refreshed first.
+pub fn deregister_device(http: &dyn Http, tokens: &TokenSet, now: i64) -> Result<(), String> {
+    let access = if tokens.expires_at - now > REFRESH_MARGIN_SECS {
+        tokens.access_token.clone()
+    } else {
+        refresh_tokens(http, tokens, now)
+            .map_err(|e| e.to_string())?
+            .access_token
+    };
+    let body = json!({ "requested_extensions": ["device_info", "customer_info"] });
+    let request = HttpRequest::post_json(DEREGISTER_URL, body.to_string())
+        .header("User-Agent", LAUNCHER_USER_AGENT)
+        .bearer(&access);
+    let response = http.send(&request)?;
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!("Amazon returned HTTP {}", response.status))
+    }
+}
+
 /// Store artwork of an owned product (absolute URLs).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EntitlementArt {
@@ -240,7 +265,7 @@ pub fn parse_entitlements(body: &str) -> Result<EntitlementPage, ProviderError> 
             continue;
         }
         let detail = product.get("productDetail");
-        let https = |u: Option<String>| u.filter(|u| u.starts_with("https://"));
+        let https = |u: Option<String>| u.and_then(|u| questkeep_store_api::image_url(&u));
         let art = EntitlementArt {
             icon: https(text(detail.and_then(|d| d.get("iconUrl")))),
             background: https(
@@ -258,7 +283,8 @@ pub fn parse_entitlements(body: &str) -> Result<EntitlementPage, ProviderError> 
     })
 }
 
-/// A stable id for this PC, so signing in again re-registers the same device.
+/// A stable id for this PC, so signing in again re-registers the same device. Amazon gets a
+/// salted hash of the Windows `MachineGuid`, never the GUID itself.
 fn device_serial() -> String {
     #[cfg(windows)]
     {
@@ -271,12 +297,23 @@ fn device_serial() -> String {
             )
             .and_then(|key| key.get_value::<String, _>("MachineGuid"));
         if let Ok(guid) = guid
-            && let Ok(parsed) = uuid::Uuid::parse_str(guid.trim())
+            && !guid.trim().is_empty()
         {
-            return parsed.simple().to_string().to_uppercase();
+            return serial_of(guid.trim());
         }
     }
     uuid::Uuid::new_v4().simple().to_string().to_uppercase()
+}
+
+/// `SHA-256("questkeep-amazon" + machine_guid)`, the first 32 hex digits (uppercase, the shape
+/// of the launcher's own serials).
+fn serial_of(machine_guid: &str) -> String {
+    let digest = Sha256::digest(format!("questkeep-amazon{machine_guid}").as_bytes());
+    digest
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02X}"))
+        .collect()
 }
 
 pub struct AmazonAccount {
@@ -462,7 +499,7 @@ impl AccountAuth for AmazonAccount {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
-        self.session.sign_out()
+        self.session.sign_out_revoking(deregister_device)
     }
 }
 
@@ -517,6 +554,25 @@ mod tests {
     }
 
     #[test]
+    fn device_serial_is_a_salted_hash_of_the_machine_guid() {
+        let guid = "6f1e3c2a-1b2c-4d5e-8f90-123456789abc";
+        let serial = serial_of(guid);
+        assert_eq!(serial.len(), 32);
+        assert!(
+            serial
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase())
+        );
+        // sha256("questkeep-amazon" + guid), first 32 hex digits.
+        assert_eq!(serial, "1DC0F1D80DF37BA5952145C5B5378645");
+        // Stable, and nothing of the GUID shows.
+        assert_eq!(serial, serial_of(guid));
+        assert!(!serial.to_lowercase().contains("6f1e3c2a"));
+        assert_ne!(serial, serial_of("another-guid"));
+        assert_eq!(device_serial().len(), 32);
+    }
+
+    #[test]
     fn login_url_carries_the_challenge_and_launcher_client() {
         let url = login_url("CHALLENGE");
         assert!(url.starts_with("https://www.amazon.com/ap/signin?"));
@@ -530,7 +586,7 @@ mod tests {
         );
         assert_eq!(
             query_param(&url, "openid.return_to").as_deref(),
-            Some(LOGIN_RETURN_PREFIX)
+            Some("https://www.amazon.com")
         );
         assert!(!url.contains(char::is_whitespace));
     }
@@ -562,6 +618,9 @@ mod tests {
                 let verifier = body["auth_data"]["code_verifier"].as_str().unwrap();
                 assert_eq!(verifier.len(), 64);
                 return response(200, REGISTERED);
+            }
+            if req.url == DEREGISTER_URL {
+                return response(200, "{}");
             }
             assert_eq!(req.url, ENTITLEMENTS_URL);
             let token = req
@@ -631,6 +690,45 @@ mod tests {
         account.sign_out().unwrap();
         assert!(!account.status().signed_in);
         assert_eq!(account.art("a-id"), EntitlementArt::default());
+    }
+
+    #[test]
+    fn sign_out_deregisters_the_device_and_forgets_it_either_way() {
+        for (status, expired) in [(200, false), (500, false), (200, true)] {
+            let http = Arc::new(FakeHttp::new(move |req| match req.url.as_str() {
+                REGISTER_URL => response(200, REGISTERED),
+                TOKEN_URL => response(200, r#"{"access_token":"Atna|fresh","expires_in":3600}"#),
+                DEREGISTER_URL => response(status, "{}"),
+                other => panic!("unexpected request to {other}"),
+            }));
+            let now = Arc::new(AtomicI64::new(1_000));
+            let clock_now = now.clone();
+            let account = AmazonAccount::with(
+                Arc::new(MemoryTokenStore::new()),
+                http.clone(),
+                Arc::new(move || clock_now.load(Ordering::SeqCst)),
+            );
+            account.sign_in_with_code("ANdNAVhyhqirUelHGEHA").unwrap();
+            if expired {
+                now.store(1_000 + 7_200, Ordering::SeqCst);
+            }
+            account.sign_out().unwrap();
+            assert!(!account.status().signed_in);
+            let log = http.log.lock().unwrap();
+            let deregister = log.last().unwrap();
+            assert_eq!(deregister.url, DEREGISTER_URL);
+            let token = if expired {
+                "Bearer Atna|fresh"
+            } else {
+                "Bearer Atna|access"
+            };
+            assert!(
+                deregister
+                    .headers
+                    .iter()
+                    .any(|(n, v)| n == "Authorization" && v == token)
+            );
+        }
     }
 
     #[test]
@@ -717,5 +815,21 @@ mod tests {
         ] {
             assert_eq!(LOGIN_WINDOW.navigation(url), Navigation::Allow, "{url}");
         }
+        // Look-alike hosts never hand a code over.
+        for url in [
+            "https://www.amazon.com.evil.example/?openid.oa2.authorization_code=X",
+            "https://www.amazon.com@evil.example/?openid.oa2.authorization_code=X",
+            "https://www.amazon.community/?openid.oa2.authorization_code=X",
+            "http://www.amazon.com/?openid.oa2.authorization_code=X",
+        ] {
+            assert!(
+                !matches!(LOGIN_WINDOW.navigation(url), Navigation::Capture(_)),
+                "{url}"
+            );
+        }
+        assert_eq!(
+            LOGIN_WINDOW.navigation("https://WWW.Amazon.com:443/?openid.oa2.authorization_code=C"),
+            Navigation::Capture("C".into())
+        );
     }
 }

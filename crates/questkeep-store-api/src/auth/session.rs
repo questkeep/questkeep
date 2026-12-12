@@ -1,6 +1,6 @@
 //! One signed-in account of a store: lazy token loading, refresh before expiry and on 401.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use super::AuthError;
 use super::http::{Http, HttpRequest, HttpResponse};
@@ -22,10 +22,34 @@ pub const REFRESH_MARGIN_SECS: i64 = 60;
 /// transient problems (the tokens are kept).
 pub type RefreshFn = fn(&dyn Http, &TokenSet, i64) -> Result<TokenSet, AuthError>;
 
+/// Ends a sign-in at the store (revokes the tokens, deregisters the device), given the tokens
+/// that were just forgotten and the current time. Errors are already-redacted text; they are only
+/// logged.
+pub type RevokeFn = fn(&dyn Http, &TokenSet, i64) -> Result<(), String>;
+
 #[derive(Default)]
 struct State {
     loaded: bool,
     tokens: Option<TokenSet>,
+}
+
+/// What the account shows (signed in, the name), kept outside the session lock so reading it
+/// never waits for a refresh that holds the lock during its network call.
+#[derive(Debug, Clone, Default)]
+struct Snapshot {
+    signed_in: bool,
+    display_name: Option<String>,
+    account_id: Option<String>,
+}
+
+impl Snapshot {
+    fn of(tokens: Option<&TokenSet>) -> Self {
+        Self {
+            signed_in: tokens.is_some(),
+            display_name: tokens.and_then(|t| t.display_name.clone()),
+            account_id: tokens.and_then(|t| t.account_id.clone()),
+        }
+    }
 }
 
 pub struct AccountSession {
@@ -35,7 +59,10 @@ pub struct AccountSession {
     http: Arc<dyn Http>,
     clock: Clock,
     refresh: RefreshFn,
+    /// The tokens; refreshes hold it, so they stay one at a time.
     state: Mutex<State>,
+    /// What [`Self::state`] held when it last changed; `None` until the tokens are loaded.
+    snapshot: RwLock<Option<Snapshot>>,
 }
 
 impl std::fmt::Debug for AccountSession {
@@ -63,6 +90,7 @@ impl AccountSession {
             clock,
             refresh,
             state: Mutex::new(State::default()),
+            snapshot: RwLock::new(None),
         }
     }
 
@@ -72,6 +100,36 @@ impl AccountSession {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Makes `tokens` current (and loaded) and publishes the new snapshot.
+    fn set_tokens(&self, state: &mut State, tokens: Option<TokenSet>) {
+        state.loaded = true;
+        state.tokens = tokens;
+        self.publish(state);
+    }
+
+    fn publish(&self, state: &State) {
+        *self
+            .snapshot
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Snapshot::of(state.tokens.as_ref()));
+    }
+
+    /// The snapshot, loading the tokens first when nothing was loaded yet. Never waits for a
+    /// refresh: one only runs once the tokens are loaded, and then the snapshot exists.
+    fn snapshot(&self) -> Option<Snapshot> {
+        if let Some(snapshot) = self
+            .snapshot
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        {
+            return Some(snapshot);
+        }
+        let mut state = self.lock();
+        self.load(&mut state).ok()?;
+        Some(Snapshot::of(state.tokens.as_ref()))
     }
 
     fn not_signed_in(&self) -> ProviderError {
@@ -88,8 +146,7 @@ impl AccountSession {
             return Ok(());
         }
         let stored = self.tokens.load(self.provider)?;
-        state.tokens = stored.as_deref().and_then(TokenSet::from_stored);
-        state.loaded = true;
+        self.set_tokens(state, stored.as_deref().and_then(TokenSet::from_stored));
         Ok(())
     }
 
@@ -102,21 +159,19 @@ impl AccountSession {
         }
     }
 
+    /// Whether tokens are stored. Reads the snapshot, so it never waits for a refresh.
     pub fn is_signed_in(&self) -> bool {
-        let mut state = self.lock();
-        self.load(&mut state).is_ok() && state.tokens.is_some()
+        self.snapshot().is_some_and(|s| s.signed_in)
     }
 
+    /// The account's name. Reads the snapshot, so it never waits for a refresh.
     pub fn display_name(&self) -> Option<String> {
-        let mut state = self.lock();
-        self.load(&mut state).ok()?;
-        state.tokens.as_ref()?.display_name.clone()
+        self.snapshot()?.display_name
     }
 
+    /// The account's id at the store. Reads the snapshot, so it never waits for a refresh.
     pub fn account_id(&self) -> Option<String> {
-        let mut state = self.lock();
-        self.load(&mut state).ok()?;
-        state.tokens.as_ref()?.account_id.clone()
+        self.snapshot()?.account_id
     }
 
     /// Persists new tokens and makes them current. Nothing is kept if saving fails, so the UI
@@ -125,18 +180,43 @@ impl AccountSession {
         let stored = tokens.to_stored()?;
         self.tokens.save(self.provider, &stored)?;
         let mut state = self.lock();
-        state.loaded = true;
-        state.tokens = Some(tokens);
+        self.set_tokens(&mut state, Some(tokens));
         Ok(())
     }
 
     /// Deletes the stored tokens.
     pub fn sign_out(&self) -> Result<(), AuthError> {
-        let result = self.tokens.delete(self.provider);
-        let mut state = self.lock();
-        state.loaded = true;
-        state.tokens = None;
+        self.forget().0
+    }
+
+    /// Deletes the stored tokens, then asks the store to end them too with `revoke`. That part
+    /// is best effort: a failure is logged, and the account is forgotten here either way.
+    pub fn sign_out_revoking(&self, revoke: RevokeFn) -> Result<(), AuthError> {
+        let (result, tokens) = self.forget();
+        if let Some(tokens) = tokens {
+            // After the lock is released: this is a network call.
+            match revoke(self.http.as_ref(), &tokens, self.now()) {
+                Ok(()) => {
+                    tracing::info!(provider = self.provider, "ended the sign-in at the store")
+                }
+                Err(error) => tracing::warn!(
+                    provider = self.provider,
+                    %error,
+                    "could not end the sign-in at the store; it is forgotten here"
+                ),
+            }
+        }
         result
+    }
+
+    /// Forgets the tokens (stored and current) and hands back the ones that were current.
+    fn forget(&self) -> (Result<(), AuthError>, Option<TokenSet>) {
+        let mut state = self.lock();
+        let _ = self.load(&mut state);
+        let tokens = state.tokens.take();
+        let result = self.tokens.delete(self.provider);
+        self.set_tokens(&mut state, None);
+        (result, tokens)
     }
 
     /// A valid access token, refreshing first when it is (almost) expired.
@@ -186,7 +266,7 @@ impl AccountSession {
                     }
                 }
                 let access = new.access_token.clone();
-                state.tokens = Some(new);
+                self.set_tokens(state, Some(new));
                 Ok(access)
             }
             Err(AuthError::Rejected(reason)) => {
@@ -194,7 +274,7 @@ impl AccountSession {
                 if let Err(err) = self.tokens.delete(self.provider) {
                     tracing::warn!(provider = self.provider, %err, "could not delete rejected tokens");
                 }
-                state.tokens = None;
+                self.set_tokens(state, None);
                 Err(self.signed_out_by_server())
             }
             Err(other) => Err(other.into()),
@@ -214,7 +294,7 @@ impl AccountSession {
                 if let Err(err) = self.tokens.delete(self.provider) {
                     tracing::warn!(provider = self.provider, %err, "could not delete rejected tokens");
                 }
-                state.tokens = None;
+                self.set_tokens(&mut state, None);
                 return Err(self.signed_out_by_server());
             }
         }
@@ -435,6 +515,91 @@ mod tests {
         f.session.sign_out().unwrap();
         assert!(!f.session.is_signed_in());
         assert_eq!(f.store.load("teststore").unwrap(), None);
+    }
+
+    fn revoke(http: &dyn Http, tokens: &TokenSet, _now: i64) -> Result<(), String> {
+        let request = HttpRequest::delete("https://store.test/revoke").bearer(&tokens.access_token);
+        match http.send(&request)?.status {
+            204 => Ok(()),
+            status => Err(format!("HTTP {status}")),
+        }
+    }
+
+    #[test]
+    fn sign_out_revokes_at_the_store_and_forgets_even_when_that_fails() {
+        for status in [204, 500] {
+            let f = fixture(200, vec![]);
+            let http = Arc::new(FakeHttp::new(move |_| response(status, "")));
+            let session = AccountSession::new(
+                "teststore",
+                "Test Store",
+                f.store.clone(),
+                http.clone(),
+                Arc::new(|| 1_000),
+                refresh,
+            );
+            session.sign_in(signed_in_tokens(5_000)).unwrap();
+            session.sign_out_revoking(revoke).unwrap();
+            assert!(!session.is_signed_in());
+            assert_eq!(f.store.load("teststore").unwrap(), None);
+            let log = http.log.lock().unwrap();
+            assert_eq!(log.len(), 1);
+            assert_eq!(log[0].method, super::super::http::Method::Delete);
+            assert_eq!(log[0].headers[0].1, "Bearer A0");
+        }
+        // Signed out already: nothing to revoke.
+        let f = fixture(200, vec![]);
+        f.session.sign_out_revoking(revoke).unwrap();
+        assert!(f.http.urls().is_empty());
+    }
+
+    #[test]
+    fn status_does_not_wait_for_a_refresh() {
+        use std::sync::mpsc::sync_channel;
+        // The refresh blocks until the test lets it go.
+        let (started_tx, started) = sync_channel::<()>(1);
+        let (release, release_rx) = sync_channel::<()>(1);
+        let release_rx = Mutex::new(release_rx);
+        let http = Arc::new(FakeHttp::new(move |req| {
+            if req.url.ends_with("/refresh") {
+                let _ = started_tx.send(());
+                let _ = release_rx.lock().unwrap().recv();
+                response(200, r#"{"a":"A1","r":"R1","e":3600}"#)
+            } else {
+                response(200, "")
+            }
+        }));
+        let session = Arc::new(AccountSession::new(
+            "teststore",
+            "Test Store",
+            Arc::new(MemoryTokenStore::new()),
+            http,
+            Arc::new(|| 1_000),
+            refresh,
+        ));
+        session.sign_in(signed_in_tokens(0)).unwrap();
+        let refreshing = {
+            let session = session.clone();
+            std::thread::spawn(move || session.access_token())
+        };
+        started.recv().unwrap();
+        // The refresh holds the session lock now; the status still answers.
+        let (tx, rx) = sync_channel(1);
+        {
+            let session = session.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send((session.is_signed_in(), session.display_name()));
+            });
+        }
+        let status = rx.recv_timeout(std::time::Duration::from_secs(5));
+        release.send(()).unwrap();
+        assert_eq!(status.unwrap(), (true, Some("Ann".to_string())));
+        assert_eq!(refreshing.join().unwrap().unwrap(), "A1");
+        // The snapshot follows the refresh and the sign-out.
+        assert_eq!(session.display_name().as_deref(), Some("Ann"));
+        session.sign_out().unwrap();
+        assert!(!session.is_signed_in());
+        assert_eq!(session.display_name(), None);
     }
 
     struct BrokenStore;

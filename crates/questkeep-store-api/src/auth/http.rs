@@ -3,12 +3,14 @@
 
 use std::time::Duration;
 
-/// Request method; sign-in only needs these two.
+/// Request method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Get,
     PostForm,
     PostJson,
+    /// Ending a session at the store (sign-out).
+    Delete,
 }
 
 /// A request. `Debug` deliberately omits the query string, headers and form body because they
@@ -31,6 +33,13 @@ impl HttpRequest {
             headers: Vec::new(),
             form: Vec::new(),
             body: String::new(),
+        }
+    }
+
+    pub fn delete(url: impl Into<String>) -> Self {
+        Self {
+            method: Method::Delete,
+            ..Self::get(url)
         }
     }
 
@@ -193,6 +202,13 @@ impl Http for UreqHttp {
                     builder = builder.header(name, value);
                 }
                 builder.send(request.body.as_str())
+            }
+            Method::Delete => {
+                let mut builder = self.agent.delete(&request.url);
+                for (name, value) in &request.headers {
+                    builder = builder.header(name, value);
+                }
+                builder.call()
             }
         };
         let mut response = result.map_err(|e| fail(e.to_string()))?;

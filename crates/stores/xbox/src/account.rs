@@ -17,7 +17,7 @@
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use chrono::{DateTime, Datelike, Utc};
 use serde::Deserialize;
@@ -46,6 +46,8 @@ const USER_STATS_URL: &str = "https://userstats.xboxlive.com/batch";
 pub const LOGIN_REDIRECT_PREFIX: &str = "https://login.live.com/oauth20_desktop.srf";
 /// Titles per `userstats` request (the service rejects very large batches).
 const STATS_BATCH: usize = 100;
+/// An XSTS authorization is minted again when it expires within this many seconds.
+const XSTS_MARGIN_SECS: i64 = 5 * 60;
 
 /// The in-app login window: Microsoft ends the login on a blank page at
 /// `oauth20_desktop.srf?code=...`.
@@ -186,6 +188,9 @@ struct XblToken {
     token: String,
     #[serde(default)]
     display_claims: Option<DisplayClaims>,
+    /// When the token expires (RFC 3339).
+    #[serde(default)]
+    not_after: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -235,6 +240,8 @@ pub struct Xsts {
     user_hash: String,
     pub xuid: String,
     pub gamertag: Option<String>,
+    /// Unix seconds when it expires; `None` when Xbox did not say.
+    expires_at: Option<i64>,
 }
 
 impl std::fmt::Debug for Xsts {
@@ -297,6 +304,10 @@ pub fn parse_xsts(response: &HttpResponse) -> Result<Xsts, AuthError> {
         user_hash: claims.uhs,
         xuid: claims.xid,
         gamertag: Some(claims.gtg.trim().to_string()).filter(|g| !g.is_empty()),
+        expires_at: parsed
+            .not_after
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t.trim()).ok())
+            .map(|t| t.timestamp()),
     })
 }
 
@@ -556,7 +567,8 @@ pub fn parse_achievements(body: &str) -> Result<Option<Achievements>, ProviderEr
                 .media_assets
                 .into_iter()
                 .find(|m| m.kind.as_deref() == Some("Icon"))
-                .and_then(|m| non_empty(m.url)),
+                .and_then(|m| non_empty(m.url))
+                .and_then(|u| questkeep_store_api::image_url(&u)),
             percent: a.rarity.and_then(|r| r.current_percentage),
         })
         .collect();
@@ -571,6 +583,9 @@ pub struct XboxAccount {
     http: Arc<dyn Http>,
     /// Title ids by lowercase package family name, filled from the title history.
     title_ids: Mutex<HashMap<String, String>>,
+    /// The last XSTS authorization, reused until shortly before it expires (it lives for hours;
+    /// minting one costs two requests). Cleared when the account changes.
+    xsts: Mutex<Option<Xsts>>,
 }
 
 impl std::fmt::Debug for XboxAccount {
@@ -598,6 +613,7 @@ impl XboxAccount {
             ),
             http,
             title_ids: Mutex::new(HashMap::new()),
+            xsts: Mutex::new(None),
         }
     }
 
@@ -678,14 +694,32 @@ impl XboxAccount {
     }
 
     /// Fresh Xbox Live authorization for the signed-in account.
+    /// The cached XSTS authorization while it has more than [`XSTS_MARGIN_SECS`] left, else a new
+    /// one. The cache lock is not held during the requests.
     fn xsts(&self) -> Result<Xsts, ProviderError> {
+        let now = self.session.now();
+        let cached = self
+            .xsts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .filter(|x| x.expires_at.is_some_and(|at| at - now > XSTS_MARGIN_SECS));
+        if let Some(xsts) = cached {
+            return Ok(xsts);
+        }
         let response = self.session.send(&user_token_request)?;
         let user_token = parse_user_token(&response.body)?;
         let xsts = self
             .http
             .send(&xsts_request(&user_token))
             .map_err(ProviderError::Network)?;
-        Ok(parse_xsts(&xsts)?)
+        let xsts = parse_xsts(&xsts)?;
+        *self.xsts.lock().unwrap_or_else(PoisonError::into_inner) = Some(xsts.clone());
+        Ok(xsts)
+    }
+
+    fn forget_xsts(&self) {
+        *self.xsts.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// The owned PC titles as not-installed games, with playtime and last played when known.
@@ -767,10 +801,12 @@ impl AccountAuth for XboxAccount {
         let xsts = authorize(self.http.as_ref(), &tokens.access_token)?;
         tokens.account_id = Some(xsts.xuid.clone());
         tokens.display_name = xsts.gamertag.clone();
+        self.forget_xsts();
         self.session.sign_in(tokens)
     }
 
     fn sign_out(&self) -> Result<(), AuthError> {
+        self.forget_xsts();
         self.session.sign_out()
     }
 }
@@ -1220,6 +1256,36 @@ mod tests {
             .filter(|u| u.starts_with("https://titlehub"))
             .count();
         assert_eq!(histories, 1);
+    }
+
+    #[test]
+    fn the_xsts_authorization_is_reused_until_it_expires() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        let now = Arc::new(AtomicI64::new(1_000));
+        let clock = now.clone();
+        let store = Arc::new(MemoryTokenStore::new());
+        store
+            .save("xbox", r#"{"refreshToken":"ms-refresh-token-value"}"#)
+            .unwrap();
+        let http = Arc::new(FakeHttp::new(achievements_path));
+        let account = XboxAccount::with(
+            store,
+            http.clone(),
+            Arc::new(move || clock.load(Ordering::SeqCst)),
+        );
+        let minted = || http.urls().iter().filter(|u| *u == XSTS_URL).count();
+        let pfn = "Contoso.Racer_8wekyb3d8bbwe";
+        account.fetch_achievements(pfn).unwrap();
+        account.fetch_achievements(pfn).unwrap();
+        account.fetch_owned().unwrap();
+        assert_eq!(minted(), 1);
+        // Within the margin before its NotAfter (2026-10-19T02:00:01Z) it is minted again.
+        now.store(1_792_375_201 - 60, Ordering::SeqCst);
+        account.fetch_achievements(pfn).unwrap();
+        assert_eq!(minted(), 2);
+        // Signing out forgets it.
+        account.sign_out().unwrap();
+        assert!(account.xsts.lock().unwrap().is_none());
     }
 
     #[test]

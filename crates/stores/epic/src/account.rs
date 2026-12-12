@@ -19,8 +19,8 @@ use super::web::{self, CatalogItem, LibraryRecord};
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountSession, AccountStatus, AuthError, Clock, Http, HttpRequest, HttpResponse,
-    LoginWindow, TokenSet, TokenStore, UreqHttp, capture_param, plausible_code, system_clock,
-    url_encode,
+    LoginWindow, REFRESH_MARGIN_SECS, TokenSet, TokenStore, UreqHttp, capture_param,
+    plausible_code, system_clock, url_encode,
 };
 use questkeep_store_api::model::ImportedGame;
 
@@ -28,6 +28,9 @@ use questkeep_store_api::model::ImportedGame;
 const BASIC_AUTH: &str = "basic MzRhMDJjZjhmNDQxNGUyOWIxNTkyMTg3NmRhMzZmOWE6ZGFhZmJjY2M3Mzc3NDUwMzlkZmZlNTNkOTRmYzc2Y2Y=";
 const TOKEN_URL: &str =
     "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token";
+/// Ends an OAuth session: `DELETE` with the session's access token appended.
+const KILL_SESSION_URL: &str =
+    "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/sessions/kill/";
 const LIBRARY_URL: &str = "https://library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true&platform=Windows";
 const PLAYTIME_URL: &str =
     "https://library-service.live.use1a.on.epicgames.com/library/api/public/playtime/account";
@@ -141,6 +144,27 @@ fn token_status_error(response: &HttpResponse, what: &str) -> AuthError {
     }
 }
 
+/// `RevokeFn` for [`AccountSession::sign_out_revoking`]: ends the OAuth session at Epic (as the
+/// launcher does when signing out). An expired access token is refreshed first, so the session the
+/// refresh token belongs to is the one that ends.
+pub fn kill_session(http: &dyn Http, tokens: &TokenSet, now: i64) -> Result<(), String> {
+    let access = if tokens.expires_at - now > REFRESH_MARGIN_SECS {
+        tokens.access_token.clone()
+    } else {
+        refresh_tokens(http, tokens, now)
+            .map_err(|e| e.to_string())?
+            .access_token
+    };
+    let request =
+        HttpRequest::delete(format!("{KILL_SESSION_URL}{}", url_encode(&access))).bearer(&access);
+    let response = http.send(&request)?;
+    if response.ok() {
+        Ok(())
+    } else {
+        Err(format!("Epic returned HTTP {}", response.status))
+    }
+}
+
 /// `RefreshFn` for [`AccountSession`].
 pub fn refresh_tokens(http: &dyn Http, old: &TokenSet, now: i64) -> Result<TokenSet, AuthError> {
     let request = token_request(&[
@@ -249,7 +273,8 @@ impl EpicAccount {
         Ok(list)
     }
 
-    /// Fetches the catalog items that are not cached yet, one request per namespace batch.
+    /// Fetches the catalog items that are not cached yet, one request per namespace batch. A
+    /// batch that fails is skipped (logged); only being signed out is an error.
     fn fetch_catalog(&self, records: &[LibraryRecord]) -> Result<(), ProviderError> {
         let missing: BTreeMap<String, Vec<String>> = {
             let mut cache = self.cache();
@@ -280,10 +305,26 @@ impl EpicAccount {
                 for id in batch {
                     url.push_str(&format!("&id={}", url_encode(id)));
                 }
-                let response = self
+                // One failed batch costs only its games this time (they are not cached, so the
+                // next scan asks again); being signed out still ends the scan.
+                let items = match self
                     .session
-                    .send(&|token| HttpRequest::get(url.clone()).bearer(token))?;
-                let mut items = web::parse_catalog(&response.body)?;
+                    .send(&|token| HttpRequest::get(url.clone()).bearer(token))
+                    .and_then(|response| web::parse_catalog(&response.body))
+                {
+                    Ok(items) => items,
+                    Err(err @ ProviderError::NotConfigured(_)) => return Err(err),
+                    Err(err) => {
+                        tracing::warn!(
+                            %namespace,
+                            games = batch.len(),
+                            %err,
+                            "skipping an Epic catalog batch that failed"
+                        );
+                        continue;
+                    }
+                };
+                let mut items = items;
                 let mut cache = self.cache();
                 for id in batch {
                     let found = items.remove(id).map(Arc::new);
@@ -438,7 +479,7 @@ impl AccountAuth for EpicAccount {
 
     fn sign_out(&self) -> Result<(), AuthError> {
         self.clear_cache();
-        self.session.sign_out()
+        self.session.sign_out_revoking(kill_session)
     }
 }
 
@@ -543,6 +584,28 @@ mod tests {
         account.sign_out().unwrap();
         assert!(!account.status().signed_in);
         assert_eq!(store.load("epic").unwrap(), None);
+        // The session ends at Epic too.
+        let kill = http.log.lock().unwrap().last().unwrap().clone();
+        assert_eq!(kill.method, questkeep_store_api::auth::Method::Delete);
+        assert_eq!(
+            kill.url,
+            format!("{KILL_SESSION_URL}eg1~epic-access-token-value")
+        );
+    }
+
+    #[test]
+    fn sign_out_forgets_the_account_when_epic_refuses_to_end_it() {
+        let (account, store, http) = make_account(|req| match req.method {
+            questkeep_store_api::auth::Method::Delete => response(500, ""),
+            _ => response(200, TOKEN_FIXTURE),
+        });
+        account
+            .sign_in_with_code("0123456789abcdef0123456789abcdef")
+            .unwrap();
+        account.sign_out().unwrap();
+        assert!(!account.status().signed_in);
+        assert_eq!(store.load("epic").unwrap(), None);
+        assert_eq!(http.log.lock().unwrap().len(), 2);
     }
 
     #[test]
@@ -671,6 +734,34 @@ mod tests {
         // A second scan reuses the cached catalog.
         account.scan_owned().unwrap();
         assert_eq!(catalog_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_failed_catalog_batch_is_skipped_and_asked_again_next_time() {
+        let catalog_calls = Arc::new(AtomicUsize::new(0));
+        let counter = catalog_calls.clone();
+        let (account, _, _) = make_account(move |req| {
+            if req.url == TOKEN_URL {
+                response(200, TOKEN_FIXTURE)
+            } else if req.url.starts_with(LIBRARY_URL) {
+                response(200, LIBRARY_PAGE_2)
+            } else if req.url.starts_with(CATALOG_URL) {
+                // The first catalog request fails.
+                match counter.fetch_add(1, Ordering::SeqCst) {
+                    0 => response(503, ""),
+                    _ => response(200, CATALOG),
+                }
+            } else {
+                response(200, PLAYTIME)
+            }
+        });
+        account
+            .sign_in_with_code("0123456789abcdef0123456789abcdef")
+            .unwrap();
+        assert!(account.scan_owned().unwrap().is_empty());
+        let games = account.scan_owned().unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(catalog_calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]

@@ -138,7 +138,7 @@ impl LoginWindow {
 
 /// The lowercase host of an `https://` address; `None` for other addresses and for ones with
 /// user info (`https://trusted.com@evil.net/`).
-fn https_host(url: &str) -> Option<String> {
+pub fn https_host(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
     if authority.is_empty() || authority.contains('@') {
