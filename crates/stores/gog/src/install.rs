@@ -227,8 +227,13 @@ fn direct_action(
             if task.link.trim().is_empty() {
                 return None;
             }
-            // The link itself comes from a file in the game folder and is never opened: GOG
-            // Galaxy's page of the game runs its task instead.
+            // The link comes from a file in the game folder: a plain https address (a web game
+            // or its page) opens as it is; anything else goes to GOG Galaxy's page of the game,
+            // which runs its task.
+            let link = task.link.trim();
+            if questkeep_store_api::auth::https_host(link).is_some() {
+                return Some(PlayAction::uri(link.to_string()));
+            }
             return Some(PlayAction::uri(game_view_uri(id)?));
         }
         let exe = join_relative(dir, &task.path)?;
@@ -477,11 +482,19 @@ mod tests {
     }
 
     #[test]
-    fn url_task_opens_the_galaxy_page_and_paths_cannot_escape() {
+    fn url_task_opens_https_or_the_galaxy_page_and_paths_cannot_escape() {
         let tmp = tempfile::tempdir().unwrap();
-        // The link from the game folder is never used as it is, whatever it points at.
+        // A plain https link opens as it is.
+        let info = r#"{"gameId":"8","name":"Web","playTasks":[{"isPrimary":true,"type":"URLTask","link":"https://example.com/play"}]}"#;
+        let dir = installed(tmp.path(), "8", Some(info));
+        let games = games_from_records(&[record("8", &dir)], None, true);
+        assert_eq!(
+            games[0].play_action.as_ref().unwrap().target,
+            "https://example.com/play"
+        );
+        // Anything else goes to the Galaxy page, whatever it points at.
         for link in [
-            "https://example.com/play",
+            "https://trusted.com@evil.net/x",
             "file:///C:/Windows/System32/calc.exe",
             "\\\\host\\share\\x.exe",
         ] {
