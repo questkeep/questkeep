@@ -213,6 +213,14 @@ pub trait LibraryProvider: Send + Sync {
     fn launcher(&self) -> Option<PlayAction> {
         None
     }
+    /// The URI schemes this store's play, install, uninstall, launcher and tool actions may open,
+    /// lowercase without the colon (e.g. `steam`). The core opens a URI action of this store only
+    /// when its scheme is listed here or is `https`; dangerous kinds (`file:`, UNC and drive
+    /// paths, `search-ms:`, scripts) are refused whatever the list says. Built-in stores return
+    /// a fixed list; plugin stores the `permissions.launcher.uriSchemes` of their manifest.
+    fn uri_schemes(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The launcher as a running program and how to close it, for the "Close launcher after
     /// playing" setting; `None` (the default) hides the setting. Must be cheap.
     fn launcher_process(&self) -> Option<LauncherProcess> {
