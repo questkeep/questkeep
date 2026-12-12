@@ -43,10 +43,11 @@ fn parse_group(text: &str) -> GroupBy {
     serde_json::from_value(serde_json::Value::String(text.into())).unwrap_or_default()
 }
 
-/// The query as stored: without the keyword filter, which is never saved.
+/// The query as stored: without the keyword filter and the limit, which are never saved.
 fn query_json(query: &GameQuery) -> Result<String> {
     Ok(serde_json::to_string(&GameQuery {
         search: None,
+        limit: None,
         ..query.clone()
     })?)
 }

@@ -364,4 +364,9 @@ pub struct GameQuery {
     pub categories: Vec<String>,
     /// Further filters, combined with "and" with the ones above.
     pub filter: FilterGroup,
+    /// At most this many games, the first ones in the sort order; none lists all. Counting
+    /// ignores it. Never saved in a view or a category's filter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
 }

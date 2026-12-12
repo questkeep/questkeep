@@ -1552,6 +1552,72 @@ fn remove_and_cover_management() {
 }
 
 #[test]
+fn list_items_leave_out_long_texts_and_image_changes_are_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (lib, seen) = library(tmp.path(), ProviderRegistry::new());
+    let exe = tmp.path().join("x.exe");
+    std::fs::write(&exe, b"").unwrap();
+    let game = lib
+        .add_manual_game(&NewManualGame {
+            name: Some("X".into()),
+            executable: exe.display().to_string(),
+            args: None,
+            working_dir: None,
+            cover_image: None,
+        })
+        .unwrap();
+    let img = tmp.path().join("i.png");
+    std::fs::write(&img, b"png").unwrap();
+    seen.lock().unwrap().clear();
+    let full = lib.set_cover(game.id, Some(&img)).unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            CoreEvent::GamesChanged { ids: vec![game.id] },
+            CoreEvent::ImagesChanged { ids: vec![game.id] },
+        ]
+    );
+    // An edit without pictures reports no image change.
+    seen.lock().unwrap().clear();
+    lib.update_game(
+        game.id,
+        &crate::model::GameUpdate {
+            favorite: Some(true),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [CoreEvent::GamesChanged { ids: vec![game.id] }]
+    );
+
+    let items = lib
+        .list_game_items(&GameQuery::default(), Some(&[game.id]))
+        .unwrap();
+    let [item] = &items[..] else {
+        panic!("one item expected: {items:?}")
+    };
+    assert_eq!(item.cover_path, full.cover_path, "absolute like the game's");
+    let json = serde_json::to_value(item).unwrap();
+    for left_out in [
+        "description",
+        "notes",
+        "links",
+        "fieldSources",
+        "extra",
+        "playAction",
+    ] {
+        assert!(json.get(left_out).is_none(), "{left_out} is left out");
+    }
+    // A missing file still gets its path: the UI falls back when it fails to load.
+    std::fs::remove_file(full.cover_path.as_deref().unwrap()).unwrap();
+    let items = lib.list_game_items(&GameQuery::default(), None).unwrap();
+    assert!(items[0].cover_path.is_some());
+    assert!(lib.get_game(game.id).unwrap().cover_path.is_none());
+}
+
+#[test]
 fn removing_games_sends_one_event_and_drops_their_cached_data() {
     let tmp = tempfile::tempdir().unwrap();
     let (lib, seen) = library(tmp.path(), ProviderRegistry::new());

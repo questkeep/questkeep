@@ -14,10 +14,10 @@ use questkeep_core::backup::{BackupImportCheck, BackupInfo};
 use questkeep_core::library::{AccountWarning, MetadataSourceInfo};
 use questkeep_core::model::{
     Achievements, BulkChange, CatalogHit, Category, CombinePlan, CompletionSettings, Game,
-    GameActivity, GameEditInfo, GameEdits, GameNews, GameQuery, GameUpdate, GroupBy, GroupMerge,
-    ImageOption, ImageSlot, ImageSource, ImportExclusion, LaunchProfiles, LibraryView, ListField,
-    MetadataLink, NewManualGame, NewView, ProfileInput, ScanSummary, SectionOrder, SetupState,
-    StartPage, SyncTimes, ValueCount, ViewSection, ViewUiState, ViewUpdate,
+    GameActivity, GameEditInfo, GameEdits, GameListItem, GameNews, GameQuery, GameUpdate, GroupBy,
+    GroupMerge, ImageOption, ImageSlot, ImageSource, ImportExclusion, LaunchProfiles, LibraryView,
+    ListField, MetadataLink, NewManualGame, NewView, ProfileInput, ScanSummary, SectionOrder,
+    SetupState, StartPage, SyncTimes, ValueCount, ViewSection, ViewUiState, ViewUpdate,
 };
 use questkeep_core::providers::ProviderInfo;
 use questkeep_core::settings::Settings;
@@ -104,6 +104,27 @@ fn parse_id(id: &str) -> Result<Uuid, CoreError> {
 #[tauri::command]
 pub async fn list_games(state: State<'_, Arc<AppState>>, query: GameQuery) -> CmdResult<Vec<Game>> {
     blocking(state, move |s| s.library.list_games(&query)).await
+}
+
+/// The games of the open view (or a picker) as list entries; with `ids`, only those that match
+/// (a few games that changed).
+#[tauri::command]
+pub async fn list_game_items(
+    state: State<'_, Arc<AppState>>,
+    query: GameQuery,
+    ids: Option<Vec<String>>,
+) -> CmdResult<Vec<GameListItem>> {
+    blocking(state, move |s| {
+        let ids = ids
+            .map(|ids| {
+                ids.iter()
+                    .map(|id| parse_id(id))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        s.library.list_game_items(&query, ids.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]

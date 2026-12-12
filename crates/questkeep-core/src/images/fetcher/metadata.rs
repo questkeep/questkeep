@@ -258,6 +258,9 @@ fn metadata_worker(shared: &MetadataShared, receiver: &Receiver<Job>) {
                     shared
                         .events
                         .publish(CoreEvent::GamesChanged { ids: vec![id] });
+                    shared
+                        .events
+                        .publish(CoreEvent::ImagesChanged { ids: vec![id] });
                 }
             }
             Job::Icon(id) => {
@@ -272,6 +275,9 @@ fn metadata_worker(shared: &MetadataShared, receiver: &Receiver<Job>) {
                     shared
                         .events
                         .publish(CoreEvent::GamesChanged { ids: vec![id] });
+                    shared
+                        .events
+                        .publish(CoreEvent::ImagesChanged { ids: vec![id] });
                 }
             }
         }
@@ -371,22 +377,28 @@ fn fetch_metadata(shared: &MetadataShared, job: &MetadataJob, last_request: &mut
     if changed && let Err(err) = shared.resolver.resolve(job.game_id) {
         tracing::warn!(game = %job.game_id, %err, "could not compute metadata");
     }
+    let mut images = false;
     if let Some((provider, source_id)) = &store {
-        changed |= fetch_background(shared, provider.as_ref(), job.game_id, source_id);
-        changed |= fetch_logo(shared, Some((provider.as_ref(), source_id)), job.game_id);
+        images |= fetch_background(shared, provider.as_ref(), job.game_id, source_id);
+        images |= fetch_logo(shared, Some((provider.as_ref(), source_id)), job.game_id);
         // Last step: the store data is cached by now, so this adds no request for most stores.
         shared
             .icons_seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(job.game_id);
-        changed |= fetch_icon(shared, job.game_id);
+        images |= fetch_icon(shared, job.game_id);
     }
-    if changed {
+    if changed || images {
         let id = shared.db.entry_of(job.game_id).unwrap_or(job.game_id);
         shared
             .events
             .publish(CoreEvent::GamesChanged { ids: vec![id] });
+        if images {
+            shared
+                .events
+                .publish(CoreEvent::ImagesChanged { ids: vec![id] });
+        }
     }
 }
 

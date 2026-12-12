@@ -419,5 +419,8 @@ pub enum ViewCommand {
         view: String,
         #[arg(long)]
         search: Option<String>,
+        /// At most this many games.
+        #[arg(long)]
+        limit: Option<usize>,
     },
 }

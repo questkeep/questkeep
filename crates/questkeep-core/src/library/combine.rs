@@ -57,6 +57,7 @@ impl Library {
         let images = (plan.images_from != plan.base)
             .then(|| self.db.get_game(parse(&plan.images_from)?))
             .transpose()?;
+        let images_taken = images.is_some();
 
         let mut ids = vec![parse(&plan.base)?];
         for id in &plan.entries {
@@ -75,6 +76,10 @@ impl Library {
         }
         self.events
             .publish(CoreEvent::GamesChanged { ids: vec![entry] });
+        if images_taken {
+            self.events
+                .publish(CoreEvent::ImagesChanged { ids: vec![entry] });
+        }
         self.events.publish(CoreEvent::CategoriesChanged);
         self.get_game(entry)
     }

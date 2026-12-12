@@ -461,6 +461,7 @@ fn call(state: &AppState, app: &tauri::AppHandle, method: &str, p: &Value) -> An
         "views.games" => {
             let mut query = view(lib, &req::<String>(p, "view")?)?.query;
             query.search = opt(p, "search")?;
+            query.limit = opt(p, "limit")?;
             to_value(&lib.list_games(&query).map_err(core)?)
         }
 

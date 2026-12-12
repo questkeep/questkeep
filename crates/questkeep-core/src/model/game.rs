@@ -217,6 +217,121 @@ impl Game {
     }
 }
 
+/// A library entry as the grid, the list and the pickers show it: [`Game`] without its long
+/// texts and the data only the game page and the Edit dialog use (description, notes, links,
+/// field sources, `extra`, the play action, launch detection). Every field has the same
+/// name and type as in [`Game`], so a full game can stand in for a list entry. The copies come
+/// without their own links.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GameListItem {
+    pub id: Uuid,
+    pub name: String,
+    pub sorting_name: String,
+    pub source: String,
+    pub source_game_id: Option<String>,
+    pub installed: bool,
+    pub install_dir: Option<String>,
+    #[ts(type = "number")]
+    pub playtime_seconds: u64,
+    #[ts(type = "number")]
+    pub play_count: u64,
+    pub last_played: Option<DateTime<Utc>>,
+    pub date_added: DateTime<Utc>,
+    pub favorite: bool,
+    pub hidden: bool,
+    pub kind: GameKind,
+    /// Absolute path of the cover; the file is not checked (the UI falls back when it fails to
+    /// load).
+    pub cover_path: Option<String>,
+    /// Absolute path of the icon, unchecked like the cover.
+    pub icon_path: Option<String>,
+    /// Absolute path of the background, unchecked like the cover.
+    pub background_path: Option<String>,
+    /// Absolute path of the logo, unchecked like the cover.
+    pub logo_path: Option<String>,
+    pub release_date: Option<String>,
+    pub developers: Vec<String>,
+    pub publishers: Vec<String>,
+    pub genres: Vec<String>,
+    pub tags: Vec<String>,
+    pub features: Vec<String>,
+    pub series: Vec<String>,
+    pub age_ratings: Vec<String>,
+    pub platforms: Vec<String>,
+    pub game_modes: Vec<String>,
+    pub themes: Vec<String>,
+    pub perspectives: Vec<String>,
+    pub regions: Vec<String>,
+    pub version: Option<String>,
+    pub manual: Option<String>,
+    pub critic_score: Option<Score>,
+    pub community_score: Option<Score>,
+    #[ts(type = "number | null")]
+    pub install_size: Option<u64>,
+    pub time_to_beat: Option<TimeToBeat>,
+    pub completion_status: Option<String>,
+    pub user_score: Option<u8>,
+    pub categories: Vec<String>,
+    pub copies: Vec<GameCopy>,
+}
+
+impl From<Game> for GameListItem {
+    fn from(game: Game) -> Self {
+        Self {
+            id: game.id,
+            name: game.name,
+            sorting_name: game.sorting_name,
+            source: game.source,
+            source_game_id: game.source_game_id,
+            installed: game.installed,
+            install_dir: game.install_dir,
+            playtime_seconds: game.playtime_seconds,
+            play_count: game.play_count,
+            last_played: game.last_played,
+            date_added: game.date_added,
+            favorite: game.favorite,
+            hidden: game.hidden,
+            kind: game.kind,
+            cover_path: game.cover_path,
+            icon_path: game.icon_path,
+            background_path: game.background_path,
+            logo_path: game.logo_path,
+            release_date: game.release_date,
+            developers: game.developers,
+            publishers: game.publishers,
+            genres: game.genres,
+            tags: game.tags,
+            features: game.features,
+            series: game.series,
+            age_ratings: game.age_ratings,
+            platforms: game.platforms,
+            game_modes: game.game_modes,
+            themes: game.themes,
+            perspectives: game.perspectives,
+            regions: game.regions,
+            version: game.version,
+            manual: game.manual,
+            critic_score: game.critic_score,
+            community_score: game.community_score,
+            install_size: game.install_size,
+            time_to_beat: game.time_to_beat,
+            completion_status: game.completion_status,
+            user_score: game.user_score,
+            categories: game.categories,
+            copies: game
+                .copies
+                .into_iter()
+                .map(|copy| GameCopy {
+                    links: Vec::new(),
+                    ..copy
+                })
+                .collect(),
+        }
+    }
+}
+
 /// One store's copy of a library entry (see [`Game::copies`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

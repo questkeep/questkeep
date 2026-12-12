@@ -868,12 +868,40 @@ impl Database {
         Ok(games)
     }
 
-    /// Lists games matching `query`, sorted as requested.
+    /// Lists games matching `query`, sorted as requested (at most `query.limit`).
     pub fn list_games(&self, query: &GameQuery) -> Result<Vec<Game>> {
-        let (where_sql, args) = query_filter(query);
+        self.list_matching(query, None)
+    }
+
+    /// Like [`Database::list_games`], but only among the library entries `ids` (when given):
+    /// an entry counts when its own id or one of its combined copies' ids is in `ids`.
+    pub fn list_matching(&self, query: &GameQuery, ids: Option<&[Uuid]>) -> Result<Vec<Game>> {
+        let (mut where_sql, mut args) = query_filter(query);
+        if let Some(ids) = ids {
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            args.push(Box::new(id_list(ids.iter().copied())));
+            let n = args.len();
+            // The entries of the ids (a combined copy's id stands for its entry).
+            let among = format!(
+                "id IN (SELECT COALESCE(merged_into, id) FROM games \
+                 WHERE id IN (SELECT value FROM json_each(?{n})))"
+            );
+            where_sql = if where_sql.is_empty() {
+                format!("WHERE {among}")
+            } else {
+                format!("{where_sql} AND {among}")
+            };
+        }
         let order = order_sql(query);
-        let sql =
-            format!("SELECT {COLUMNS} FROM library_entries AS games {where_sql} ORDER BY {order}");
+        let limit = query
+            .limit
+            .map(|n| format!(" LIMIT {n}"))
+            .unwrap_or_default();
+        let sql = format!(
+            "SELECT {COLUMNS} FROM library_entries AS games {where_sql} ORDER BY {order}{limit}"
+        );
 
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&sql)?;
@@ -1599,6 +1627,57 @@ mod tests {
             })
             .unwrap();
         assert_eq!(names(&desc), ["The Zoo", "Game 10", "Game 9", "apple"]);
+    }
+
+    #[test]
+    fn limit_keeps_the_first_games_in_sort_order_and_counts_ignore_it() {
+        let db = db();
+        let now = Utc::now();
+        for n in ["Delta", "Alpha", "Charlie", "Bravo"] {
+            db.insert_game(&manual(n), now).unwrap();
+        }
+        let query = GameQuery {
+            limit: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(names(&db.list_games(&query).unwrap()), ["Alpha", "Bravo"]);
+        assert_eq!(db.count_matching(&query).unwrap(), 4);
+    }
+
+    #[test]
+    fn lists_only_the_given_entries_that_match_and_finds_entries_by_copy() {
+        let db = db();
+        let now = Utc::now();
+        let ids: Vec<Uuid> = ["Alpha", "Bravo", "Charlie", "Delta"]
+            .into_iter()
+            .map(|n| db.insert_game(&manual(n), now).unwrap().id)
+            .collect();
+        let [alpha, bravo, charlie, delta] = ids[..] else {
+            unreachable!()
+        };
+        let favorite = GameUpdate {
+            favorite: Some(true),
+            ..Default::default()
+        };
+        db.update_game(charlie, &favorite).unwrap();
+        db.update_game(alpha, &favorite).unwrap();
+        // Delta is combined into Bravo: asking for Delta finds Bravo's entry.
+        db.combine_games(bravo, &[delta]).unwrap();
+        let all = GameQuery::default();
+        let among = |query: &GameQuery, ids: &[Uuid]| {
+            names(&db.list_matching(query, Some(ids)).unwrap())
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(among(&all, &[charlie, alpha]), ["Alpha", "Charlie"]);
+        assert_eq!(among(&all, &[delta]), ["Bravo"]);
+        let favorites = GameQuery {
+            favorite: TriState::Yes,
+            ..Default::default()
+        };
+        assert_eq!(among(&favorites, &[alpha, bravo]), ["Alpha"]);
+        assert!(among(&all, &[]).is_empty());
     }
 
     #[test]

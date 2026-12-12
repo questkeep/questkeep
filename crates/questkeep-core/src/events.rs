@@ -24,6 +24,11 @@ pub enum CoreEvent {
     GamesChanged {
         ids: Vec<Uuid>,
     },
+    /// Pictures of these games (cover, icon, background or logo) were stored, replaced or
+    /// removed, so the UI loads them again. Sent together with `GamesChanged`, never instead of it.
+    ImagesChanged {
+        ids: Vec<Uuid>,
+    },
     /// Library entries were removed (one event per removal, however many games it took).
     GamesRemoved {
         ids: Vec<Uuid>,

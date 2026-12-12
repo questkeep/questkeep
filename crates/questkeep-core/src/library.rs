@@ -19,8 +19,8 @@ use crate::images::{Igdb, ImageCache, ImageKind, SteamGridDb};
 use crate::live::LiveData;
 use crate::metadata::MetadataResolver;
 use crate::model::{
-    Achievements, BulkChange, Game, GameNews, GameQuery, GameUpdate, GroupBy, GroupMerge,
-    GroupMergeMember, HLTB_SOURCE, IGDB_SOURCE, ImportExclusion, KindFilter, ListField,
+    Achievements, BulkChange, Game, GameListItem, GameNews, GameQuery, GameUpdate, GroupBy,
+    GroupMerge, GroupMergeMember, HLTB_SOURCE, IGDB_SOURCE, ImportExclusion, KindFilter, ListField,
     MANUAL_SOURCE, NewManualGame, PlayAction, SetupState, StartPage, TriState, ValueCount,
     display_name_from_path, set_ignored_prefixes,
 };
@@ -514,6 +514,30 @@ impl Library {
             .collect())
     }
 
+    /// The games of `query` as the grid and the list show them (see [`GameListItem`]); with
+    /// `ids`, only those library entries (or the entries holding those copies) that match.
+    /// Image paths are made absolute without checking the files: the UI falls back on a picture
+    /// that fails to load, and a list of thousands of games skips thousands of file checks.
+    pub fn list_game_items(
+        &self,
+        query: &GameQuery,
+        ids: Option<&[Uuid]>,
+    ) -> Result<Vec<GameListItem>> {
+        let absolute = |p: Option<String>| p.map(|p| self.paths.absolute(&p).display().to_string());
+        Ok(self
+            .db
+            .list_matching(query, ids)?
+            .into_iter()
+            .map(|mut game| {
+                game.cover_path = absolute(game.cover_path.take());
+                game.icon_path = absolute(game.icon_path.take());
+                game.background_path = absolute(game.background_path.take());
+                game.logo_path = absolute(game.logo_path.take());
+                GameListItem::from(game)
+            })
+            .collect())
+    }
+
     /// The library entry holding this store game (its own row or a combined copy), hidden ones
     /// included.
     pub fn find_store_game(&self, source: &str, source_game_id: &str) -> Result<Option<Uuid>> {
@@ -810,6 +834,8 @@ impl Library {
         )?;
         self.events
             .publish(CoreEvent::GamesChanged { ids: vec![id] });
+        self.events
+            .publish(CoreEvent::ImagesChanged { ids: vec![id] });
         self.get_game(id)
     }
 

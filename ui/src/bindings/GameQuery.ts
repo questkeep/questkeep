@@ -26,4 +26,9 @@ categories: Array<string>,
 /**
  * Further filters, combined with "and" with the ones above.
  */
-filter: FilterGroup, };
+filter: FilterGroup, 
+/**
+ * At most this many games, the first ones in the sort order; none lists all. Counting
+ * ignores it. Never saved in a view or a category's filter.
+ */
+limit?: number, };

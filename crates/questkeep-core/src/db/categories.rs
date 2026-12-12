@@ -325,13 +325,14 @@ impl Database {
         Ok(())
     }
 
-    /// Sets or clears the filter of an auto category. Its search text never counts.
+    /// Sets or clears the filter of an auto category. Its search text and limit never count.
     pub fn set_category_filter(&self, id: &str, filter: Option<&GameQuery>) -> Result<()> {
         self.check_recorded("set_category_filter");
         let json = filter
             .map(|f| {
                 let mut f = f.clone();
                 f.search = None;
+                f.limit = None;
                 serde_json::to_string(&f)
             })
             .transpose()

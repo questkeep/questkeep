@@ -254,6 +254,9 @@ fn process(shared: &Shared, job: &CoverJob) {
         shared.events.publish(CoreEvent::GamesChanged {
             ids: vec![job.game_id],
         });
+        shared.events.publish(CoreEvent::ImagesChanged {
+            ids: vec![job.game_id],
+        });
     }
 }
 

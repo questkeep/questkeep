@@ -174,7 +174,9 @@ pub fn create(app: &AppHandle, state: &Arc<AppState>) -> tauri::Result<()> {
             | CoreEvent::GameStarted { .. }
             | CoreEvent::GameStopped { .. } => Trigger::Games,
             CoreEvent::LibraryScanned { .. } => Trigger::Scan,
-            CoreEvent::GameError { .. }
+            // Comes with a `GamesChanged`, which already rebuilds.
+            CoreEvent::ImagesChanged { .. }
+            | CoreEvent::GameError { .. }
             | CoreEvent::InstallFinished { .. }
             | CoreEvent::ScansQueued { .. }
             | CoreEvent::ScanStarted { .. }

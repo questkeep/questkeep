@@ -351,6 +351,10 @@ impl Library {
         )?;
         self.events
             .publish(CoreEvent::GamesChanged { ids: vec![id] });
+        if redo_images {
+            self.events
+                .publish(CoreEvent::ImagesChanged { ids: vec![id] });
+        }
         let game = self.db.get_game(id)?;
         let jobs = self.entry_jobs(&game);
         let (source, source_game_id) = self.store_target(id, game.source.clone(), None);

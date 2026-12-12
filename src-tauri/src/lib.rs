@@ -597,6 +597,7 @@ pub fn run() {
             commands::run_script_draft,
             commands::stop_script_run,
             commands::list_games,
+            commands::list_game_items,
             commands::account_warnings,
             commands::dismiss_account_warning,
             commands::list_backups,

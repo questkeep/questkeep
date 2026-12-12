@@ -258,6 +258,8 @@ impl Library {
         })?;
         self.events
             .publish(CoreEvent::GamesChanged { ids: vec![entry] });
+        self.events
+            .publish(CoreEvent::ImagesChanged { ids: vec![entry] });
         self.get_game(entry)
     }
 
@@ -280,6 +282,8 @@ impl Library {
         })?;
         self.events
             .publish(CoreEvent::GamesChanged { ids: vec![entry] });
+        self.events
+            .publish(CoreEvent::ImagesChanged { ids: vec![entry] });
         self.get_game(entry)
     }
 

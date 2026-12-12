@@ -611,11 +611,8 @@ pub fn all() -> Vec<Tool> {
 pub fn call(ctx: &mut Context, name: &str, args: &Value) -> Result<Value, Fail> {
     match name {
         "list_games" => {
-            let filters = filters(args)?;
-            let limit = limit(args)?;
-            let query = commands::query(ctx, &filters)?;
-            let games = ctx.call("games.list", json!({ "query": query }))?;
-            summaries(ctx, &games, limit)
+            let query = commands::query(ctx, &filters(args)?)?;
+            first_games(ctx, query, limit(args)?)
         }
         "count_games" => {
             let query = commands::query(ctx, &filters(args)?)?;
@@ -646,11 +643,13 @@ pub fn call(ctx: &mut Context, name: &str, args: &Value) -> Result<Value, Fail> 
         "list_exclusions" => Ok(json!({ "exclusions": ctx.call("exclusions.list", json!({}))? })),
         "list_views" => Ok(json!({ "sections": ctx.call("views.list", json!({}))? })),
         "view_games" => {
-            let games = ctx.call(
-                "views.games",
-                json!({ "view": text(args, "view")?, "search": optional(args, "search")? }),
-            )?;
-            summaries(ctx, &games, limit(args)?)
+            let filters = Filters {
+                view: Some(text(args, "view")?),
+                search: optional(args, "search")?,
+                ..Filters::default()
+            };
+            let query = commands::query(ctx, &filters)?;
+            first_games(ctx, query, limit(args)?)
         }
         "library_stats" => {
             let mut stats = ctx.call("stats", json!({}))?;
@@ -924,6 +923,26 @@ fn summaries(ctx: &mut Context, games: &Value, limit: usize) -> Result<Value, Fa
     let all = list(games);
     let shown: Vec<Value> = all.iter().take(limit).map(|g| summary(g, &names)).collect();
     Ok(json!({ "games": shown, "total": all.len(), "truncated": all.len() > shown.len() }))
+}
+
+/// The first `limit` games of `query` (only those are sent), with the number of all matches.
+fn first_games(ctx: &mut Context, mut query: Value, limit: usize) -> Result<Value, Fail> {
+    let total = ctx
+        .call("games.count", json!({ "query": query }))?
+        .as_u64()
+        .unwrap_or_default();
+    query["limit"] = json!(u32::try_from(limit).unwrap_or(u32::MAX));
+    let games = ctx.call("games.list", json!({ "query": query }))?;
+    let names = category_names(ctx)?;
+    let shown: Vec<Value> = list(&games)
+        .iter()
+        .take(limit)
+        .map(|g| summary(g, &names))
+        .collect();
+    let total = usize::try_from(total)
+        .unwrap_or(usize::MAX)
+        .max(shown.len());
+    Ok(json!({ "games": shown, "total": total, "truncated": total > shown.len() }))
 }
 
 fn one_summary(ctx: &mut Context, game: &Value) -> Result<Value, Fail> {

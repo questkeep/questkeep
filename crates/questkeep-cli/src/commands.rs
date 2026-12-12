@@ -100,7 +100,11 @@ fn game(ctx: &mut Context, command: GameCommand) -> Result<(), Fail> {
     match command {
         GameCommand::List(filters) => {
             let limit = filters.limit;
-            let query = query(ctx, &filters)?;
+            let mut query = query(ctx, &filters)?;
+            if let Some(limit) = limit {
+                // The app sends only that many; an older one ignores it (cut below).
+                query["limit"] = json!(u32::try_from(limit).unwrap_or(u32::MAX));
+            }
             let mut games = ctx.call("games.list", json!({ "query": query }))?;
             if let (Some(limit), Value::Array(list)) = (limit, &mut games) {
                 list.truncate(limit);
@@ -945,8 +949,22 @@ fn view(ctx: &mut Context, command: ViewCommand) -> Result<(), Fail> {
             }
             Ok(())
         }
-        ViewCommand::Games { view, search } => {
-            let games = ctx.call("views.games", json!({"view": view, "search": search}))?;
+        ViewCommand::Games {
+            view,
+            search,
+            limit,
+        } => {
+            let mut games = ctx.call(
+                "views.games",
+                json!({
+                    "view": view,
+                    "search": search,
+                    "limit": limit.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
+                }),
+            )?;
+            if let (Some(limit), Value::Array(list)) = (limit, &mut games) {
+                list.truncate(limit);
+            }
             if !ctx.printed_json(&games) {
                 game_table(&games);
             }
