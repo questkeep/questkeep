@@ -84,6 +84,11 @@ impl SteamProvider {
 }
 
 impl LibraryProvider for SteamProvider {
+    /// Steam's own links (`steam://rungameid/<id>`, `install`, the shop, ...).
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["steam".into()]
+    }
+
     fn settings(&self) -> StoreSettings {
         // The Steam Web API key: the alternative to signing in.
         StoreSettings {
@@ -297,7 +302,8 @@ impl LibraryProvider for SteamProvider {
                     "https://steamcdn-a.akamaihd.net/steam/apps/{app_id}/library_600x900_2x.jpg"
                 ),
             ]
-            .map(ImageCandidate::Url),
+            .into_iter()
+            .filter_map(ImageCandidate::url),
         );
         candidates
     }
@@ -322,7 +328,7 @@ impl LibraryProvider for SteamProvider {
             local.into_iter().map(ImageCandidate::File).collect();
         if self.store_icons && candidates.is_empty() {
             match web::fetch_icon_urls(app_id) {
-                Ok(urls) => candidates.extend(urls.into_iter().map(ImageCandidate::Url)),
+                Ok(urls) => candidates.extend(urls.into_iter().filter_map(ImageCandidate::url)),
                 Err(err) => tracing::debug!("Steam icon lookup for {app_id} failed: {err}"),
             }
         }
@@ -343,7 +349,8 @@ impl LibraryProvider for SteamProvider {
                 ),
                 format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{app_id}/header.jpg"),
             ]
-            .map(ImageCandidate::Url),
+            .into_iter()
+            .filter_map(ImageCandidate::url),
         );
         candidates
     }
@@ -361,7 +368,8 @@ impl LibraryProvider for SteamProvider {
                 ),
                 format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{app_id}/logo.png"),
             ]
-            .map(ImageCandidate::Url),
+            .into_iter()
+            .filter_map(ImageCandidate::url),
         );
         candidates
     }
@@ -1186,5 +1194,14 @@ mod tests {
             );
         }
         println!("installed: {}, with playtime: {with_playtime}", games.len());
+    }
+
+    #[test]
+    fn every_uri_uses_its_own_schemes() {
+        use questkeep_store_api::testing::{assert_uri_schemes, provider_uris};
+        let l = layout(LIBRARYFOLDERS);
+        let p = SteamProvider::with_roots(vec![l.root.clone()]);
+        let uris = provider_uris(&p, &["620", "440"]);
+        assert!(assert_uri_schemes(&p, &uris) >= 4, "{uris:?}");
     }
 }

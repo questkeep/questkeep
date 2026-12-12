@@ -381,6 +381,11 @@ fn read_db<T>(
 }
 
 impl LibraryProvider for LutrisProvider {
+    /// Lutris's `lutris:rungame/<slug>`.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["lutris".into()]
+    }
+
     fn id(&self) -> &str {
         LUTRIS_SOURCE
     }
@@ -636,6 +641,10 @@ mod tests {
         assert_eq!(action.target, "lutris:rungame/hades");
         assert_eq!(action.tracking, TrackingMode::Directory);
         assert_eq!(action.tracking_path, hades.install_dir);
+
+        let p = env.provider();
+        let uris = questkeep_store_api::testing::provider_uris(&p, &["hades"]);
+        assert!(questkeep_store_api::testing::assert_uri_schemes(&p, &uris) >= 2);
 
         let native = &games[0];
         assert!(native.install_dir.is_none());

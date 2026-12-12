@@ -27,7 +27,7 @@ use questkeep_store_api::{AddGameOption, ImageCandidate, LibraryProvider, Provid
 const SHOP: ShopPages = ShopPages::web("https://gaming.amazon.com/");
 use questkeep_store_heroic::{self as heroic, HeroicPaths};
 
-pub use account::{AmazonAccount, CODE_PARAM, LOGIN_RETURN_PREFIX};
+pub use account::{AmazonAccount, CODE_PARAM, LOGIN_RETURN_HOST};
 pub use app::AmazonAppPaths;
 
 pub const AMAZON_SOURCE: &str = "amazon";
@@ -89,6 +89,11 @@ impl AmazonProvider {
 }
 
 impl LibraryProvider for AmazonProvider {
+    /// The Amazon Games app (`amazon-games://play/<id>`, `install`), and Heroic on Linux.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["amazon-games".into(), "heroic".into()]
+    }
+
     fn id(&self) -> &str {
         AMAZON_SOURCE
     }
@@ -192,8 +197,7 @@ impl LibraryProvider for AmazonProvider {
             .into_iter()
             .find(|e| e.id == source_game_id)
             .and_then(|e| e.cover)
-            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
-            .map(ImageCandidate::Url)
+            .and_then(ImageCandidate::url)
             .into_iter()
             .collect()
     }
@@ -204,7 +208,7 @@ impl LibraryProvider for AmazonProvider {
             .as_ref()
             .and_then(|a| a.product_art(source_game_id).background)
             .or_else(|| self.account.as_ref()?.art(source_game_id).background)
-            .map(ImageCandidate::Url)
+            .and_then(ImageCandidate::url)
             .into_iter()
             .collect()
     }
@@ -214,7 +218,7 @@ impl LibraryProvider for AmazonProvider {
             .as_ref()
             .and_then(|a| a.product_art(source_game_id).icon)
             .or_else(|| self.account.as_ref()?.art(source_game_id).icon)
-            .map(ImageCandidate::Url)
+            .and_then(ImageCandidate::url)
             .into_iter()
             .collect()
     }
@@ -348,6 +352,8 @@ mod tests {
             p.install_action("abc").unwrap().target,
             "amazon-games://install/abc"
         );
+        let uris = questkeep_store_api::testing::provider_uris(&p, &["abc"]);
+        assert!(questkeep_store_api::testing::assert_uri_schemes(&p, &uris) >= 1);
         assert!(
             p.uninstall_action("abc")
                 .unwrap()

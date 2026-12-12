@@ -162,11 +162,10 @@ impl CatalogItem {
         let mut out: Vec<String> = Vec::new();
         for kind in kinds {
             for image in images.iter().filter(|i| i.kind == *kind) {
-                let url = image.url.trim();
-                if (url.starts_with("https://") || url.starts_with("http://"))
-                    && !out.iter().any(|u| u == url)
+                if let Some(url) = questkeep_store_api::image_url(&image.url)
+                    && !out.contains(&url)
                 {
-                    out.push(url.to_string());
+                    out.push(url);
                 }
             }
         }

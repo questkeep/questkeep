@@ -134,6 +134,16 @@ impl XboxProvider {
 }
 
 impl LibraryProvider for XboxProvider {
+    /// Apps start as `shell:AppsFolder\<family>!<app>`, the Microsoft Store page installs, and the
+    /// system's "Installed apps" page (`ms-settings:appsfeatures`) uninstalls.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec![
+            "shell".into(),
+            "ms-windows-store".into(),
+            "ms-settings".into(),
+        ]
+    }
+
     fn settings(&self) -> StoreSettings {
         StoreSettings {
             options: vec![StoreOption {
@@ -580,5 +590,13 @@ mod tests {
             }
             Err(e) => println!("error: {e}"),
         }
+    }
+
+    #[test]
+    fn every_uri_uses_its_own_schemes() {
+        use questkeep_store_api::testing::{assert_uri_schemes, provider_uris};
+        let p = provider(fixture_packages);
+        let uris = provider_uris(&p, &["Contoso.Racer_8wekyb3d8bbwe"]);
+        assert_uri_schemes(&p, &uris);
     }
 }

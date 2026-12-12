@@ -40,13 +40,18 @@ impl HeroicSideloadProvider {
 /// Heroic's `art_cover` is a URL or a local path, with or without `file://`.
 fn cover_candidate(cover: &str) -> Option<ImageCandidate> {
     if cover.starts_with("https://") || cover.starts_with("http://") {
-        return Some(ImageCandidate::Url(cover.to_string()));
+        return ImageCandidate::url(cover);
     }
     let path = PathBuf::from(cover.strip_prefix("file://").unwrap_or(cover));
     (path.is_absolute() && path.is_file()).then_some(ImageCandidate::File(path))
 }
 
 impl LibraryProvider for HeroicSideloadProvider {
+    /// Heroic's `heroic://launch/sideload/<app>`.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["heroic".into()]
+    }
+
     fn id(&self) -> &str {
         HEROIC_SOURCE
     }
@@ -122,6 +127,11 @@ mod tests {
         assert_eq!((p.id(), p.name()), ("heroic", "Heroic (sideloaded)"));
         assert!(!p.can_scan_owned());
         assert_eq!(p.scan_installed().unwrap().len(), 3);
+        let uris = questkeep_store_api::testing::provider_uris(&p, &["a", "b"]);
+        assert_eq!(
+            questkeep_store_api::testing::assert_uri_schemes(&p, &uris),
+            3
+        );
         assert_eq!(
             p.cover_candidates("a"),
             vec![ImageCandidate::File(cover.clone())]

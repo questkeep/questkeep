@@ -161,7 +161,8 @@ pub struct LegendaryInstall {
 }
 
 /// Parses Legendary's `installed.json` (an object keyed by app name). Entries without an app
-/// name or install path are dropped.
+/// name or install path are dropped, and so are app names that are not plain ids
+/// (`[A-Za-z0-9_-]`): they end up in launch URIs and on Legendary's command line.
 pub fn parse_legendary_installed(json: &str) -> Result<Vec<LegendaryInstall>, String> {
     let value: Value =
         serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
@@ -174,6 +175,13 @@ pub fn parse_legendary_installed(json: &str) -> Result<Vec<LegendaryInstall>, St
         let Some(install_path) = str_field(entry, "install_path") else {
             continue;
         };
+        if !questkeep_store_api::is_plain_id(app_name) {
+            tracing::warn!(
+                app_name,
+                "skipping a Legendary game whose app name is not a plain id"
+            );
+            continue;
+        }
         out.push(LegendaryInstall {
             app_name: app_name.to_string(),
             title: str_field(entry, "title").map(str::to_string),
@@ -936,6 +944,16 @@ mod tests {
         .unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].app_name, "K");
+        // App names that are not plain ids never reach a launch.
+        let list = parse_legendary_installed(
+            r#"{"a": {"app_name": "Sugar & calc", "install_path": "/x"},
+                "b": {"app_name": "-flag", "install_path": "/x"},
+                "c": {"app_name": "x/../y", "install_path": "/x"},
+                "d": {"app_name": "Fine_one-2", "install_path": "/x"}}"#,
+        )
+        .unwrap();
+        let names: Vec<_> = list.iter().map(|i| i.app_name.as_str()).collect();
+        assert_eq!(names, ["Fine_one-2"]);
         assert!(parse_legendary_installed("[]").is_err());
         assert!(parse_legendary_installed("{ nope").is_err());
     }

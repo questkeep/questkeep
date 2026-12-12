@@ -3,7 +3,8 @@
 //! and parsing are separate so the parsers are tested with fixtures and never touch the network.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use chrono::DateTime;
 use serde_json::Value;
@@ -29,7 +30,7 @@ pub(crate) fn http_get_final(
     secret: Option<&str>,
 ) -> Result<(String, String), HttpFailure> {
     use ureq::ResponseExt;
-    let http = questkeep_store_api::http_agent();
+    let http = questkeep_store_api::shared_http_agent();
     let mut response = http.get(url).call().map_err(|e| match e {
         ureq::Error::StatusCode(code) => HttpFailure::Status(code),
         other => HttpFailure::Other(redact(&other.to_string(), secret)),
@@ -203,29 +204,47 @@ const APP_TYPES: [u64; 5] = [3, 6, 7, 11, 13];
 const TYPE_BATCH: usize = 100;
 
 /// Whether an app id is an app (software, tool) rather than a game, cached per process: an
-/// app's type doesn't change. Ids the store doesn't list are left out.
-static APP_KINDS: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+/// app's type doesn't change. `None`: the store did not list the id in an answer, so it is not
+/// asked for again either.
+static APP_KINDS: Mutex<Option<HashMap<String, Option<bool>>>> = Mutex::new(None);
 
 /// Sets `app` on every scanned game the Steam store knows (one request per hundred unknown ids).
-/// A failed request leaves those games as they are.
+/// A failed request leaves those games as they are. The cache lock is never held while asking.
 pub fn mark_apps(games: &mut [ImportedGame]) {
-    let Ok(mut cache) = APP_KINDS.lock() else {
-        return;
+    mark_apps_with(games, &fetch_app_kinds);
+}
+
+/// Asks the store for the kinds of a batch of app ids: id and "is an app" for those it lists.
+type FetchKinds<'a> = &'a dyn Fn(&[&str]) -> Result<Vec<(String, bool)>, ProviderError>;
+
+fn mark_apps_with(games: &mut [ImportedGame], fetch: FetchKinds<'_>) {
+    let kinds = || APP_KINDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let missing: Vec<&str> = {
+        let mut cache = kinds();
+        let known = cache.get_or_insert_with(HashMap::new);
+        games
+            .iter()
+            .map(|g| g.source_game_id.as_str())
+            .filter(|id| !known.contains_key(*id) && id.parse::<u32>().is_ok())
+            .collect()
     };
-    let known = cache.get_or_insert_with(HashMap::new);
-    let missing: Vec<&str> = games
-        .iter()
-        .map(|g| g.source_game_id.as_str())
-        .filter(|id| !known.contains_key(*id) && id.parse::<u32>().is_ok())
-        .collect();
     for batch in missing.chunks(TYPE_BATCH) {
-        match fetch_app_kinds(batch) {
-            Ok(kinds) => known.extend(kinds),
+        match fetch(batch) {
+            Ok(found) => {
+                let found: HashMap<String, bool> = found.into_iter().collect();
+                let mut cache = kinds();
+                let known = cache.get_or_insert_with(HashMap::new);
+                for id in batch {
+                    known.insert((*id).to_string(), found.get(*id).copied());
+                }
+            }
             Err(err) => tracing::debug!("Steam app types unavailable: {err}"),
         }
     }
+    let mut cache = kinds();
+    let known = cache.get_or_insert_with(HashMap::new);
     for game in games.iter_mut() {
-        game.app = known.get(&game.source_game_id).copied();
+        game.app = known.get(&game.source_game_id).copied().flatten();
     }
 }
 
@@ -273,34 +292,69 @@ pub fn parse_app_kinds(body: &str) -> Vec<(String, bool)> {
         .unwrap_or_default()
 }
 
-/// Tag id to name, fetched once per process (it only changes when Steam adds tags).
-static TAG_NAMES: Mutex<Option<HashMap<u32, String>>> = Mutex::new(None);
+/// The tag list, fetched once per process (it only changes when Steam adds tags).
+#[derive(Default)]
+struct TagNames {
+    names: Option<Arc<HashMap<u32, String>>>,
+    /// When the last fetch failed: no new try for [`TAG_RETRY`], so a Steam outage doesn't cost
+    /// a request per game.
+    failed_at: Option<Instant>,
+}
+
+static TAG_NAMES: Mutex<TagNames> = Mutex::new(TagNames {
+    names: None,
+    failed_at: None,
+});
+const TAG_RETRY: Duration = Duration::from_secs(10 * 60);
 
 fn tag_names(ids: &[u32]) -> Vec<String> {
-    let Ok(mut cache) = TAG_NAMES.lock() else {
-        return Vec::new();
+    tag_names_with(ids, &fetch_tag_list)
+}
+
+/// The lock is never held while asking Steam.
+fn tag_names_with(ids: &[u32], fetch: &dyn Fn() -> Option<HashMap<u32, String>>) -> Vec<String> {
+    let lock = || TAG_NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let names = {
+        let state = lock();
+        match (&state.names, state.failed_at) {
+            (Some(names), _) => Some(names.clone()),
+            (None, Some(at)) if at.elapsed() < TAG_RETRY => return Vec::new(),
+            (None, _) => None,
+        }
     };
-    if cache.is_none() {
-        let url = "https://api.steampowered.com/IStoreService/GetTagList/v1/?language=english";
-        match http_get(url, None) {
-            Ok(body) => {
-                let names = parse_tag_list(&body);
-                if !names.is_empty() {
-                    *cache = Some(names);
+    let names = match names {
+        Some(names) => names,
+        None => {
+            let fetched = fetch().filter(|names| !names.is_empty()).map(Arc::new);
+            let mut state = lock();
+            match fetched {
+                Some(names) => {
+                    state.names = Some(names.clone());
+                    names
+                }
+                None => {
+                    state.failed_at = Some(Instant::now());
+                    return Vec::new();
                 }
             }
-            Err(HttpFailure::Status(code)) => {
-                tracing::debug!("Steam tag list returned HTTP {code}");
-            }
-            Err(HttpFailure::Other(message)) => {
-                tracing::debug!("Steam tag list unavailable: {message}");
-            }
+        }
+    };
+    resolve_tags(ids, &names)
+}
+
+fn fetch_tag_list() -> Option<HashMap<u32, String>> {
+    let url = "https://api.steampowered.com/IStoreService/GetTagList/v1/?language=english";
+    match http_get(url, None) {
+        Ok(body) => Some(parse_tag_list(&body)),
+        Err(HttpFailure::Status(code)) => {
+            tracing::debug!("Steam tag list returned HTTP {code}");
+            None
+        }
+        Err(HttpFailure::Other(message)) => {
+            tracing::debug!("Steam tag list unavailable: {message}");
+            None
         }
     }
-    cache
-        .as_ref()
-        .map(|names| resolve_tags(ids, names))
-        .unwrap_or_default()
 }
 
 /// Tag names for ids, in order; unknown ids are skipped.
@@ -1158,5 +1212,65 @@ mod tests {
         );
         assert_eq!(redact("x", None), "x");
         assert_eq!(encode("a b&c=d"), "a%20b%26c%3Dd");
+    }
+
+    #[test]
+    fn app_kinds_remember_misses_and_ask_without_holding_the_cache() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let calls = AtomicUsize::new(0);
+        let fetch = |ids: &[&str]| -> Result<Vec<(String, bool)>, ProviderError> {
+            calls.fetch_add(1, Ordering::SeqCst);
+            // Other scans can use the cache meanwhile.
+            assert!(APP_KINDS.try_lock().is_ok());
+            assert_eq!(ids, ["900000001", "900000002"]);
+            Ok(vec![("900000001".into(), true)])
+        };
+        let mut games = vec![
+            ImportedGame::installed("900000001", "Tool"),
+            ImportedGame::installed("900000002", "Unknown to the store"),
+        ];
+        mark_apps_with(&mut games, &fetch);
+        assert_eq!((games[0].app, games[1].app), (Some(true), None));
+        // Both are known now, the miss too: no second request.
+        mark_apps_with(&mut games, &fetch);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        // A failed request is not remembered.
+        let mut other = vec![ImportedGame::installed("900000003", "X")];
+        let failing = |_: &[&str]| -> Result<Vec<(String, bool)>, ProviderError> {
+            Err(ProviderError::Network("offline".into()))
+        };
+        mark_apps_with(&mut other, &failing);
+        assert!(
+            !APP_KINDS
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .contains_key("900000003")
+        );
+    }
+
+    #[test]
+    fn a_failed_tag_list_is_not_asked_again_right_away() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        *TAG_NAMES.lock().unwrap() = TagNames::default();
+        let calls = AtomicUsize::new(0);
+        let failing = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            assert!(TAG_NAMES.try_lock().is_ok());
+            None
+        };
+        assert!(tag_names_with(&[1], &failing).is_empty());
+        assert!(tag_names_with(&[1], &failing).is_empty());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        // After the pause it is asked again, and then kept.
+        TAG_NAMES.lock().unwrap().failed_at = Instant::now().checked_sub(TAG_RETRY);
+        let working = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Some(HashMap::from([(1, "Puzzle".to_string())]))
+        };
+        assert_eq!(tag_names_with(&[1, 2], &working), ["Puzzle"]);
+        assert_eq!(tag_names_with(&[1], &working), ["Puzzle"]);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 }

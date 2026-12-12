@@ -254,18 +254,9 @@ fn image_urls<const N: usize>(hrefs: [Option<&Href>; N]) -> Vec<String> {
     out
 }
 
-/// GOG sometimes returns scheme-less `//host/path` URLs.
+/// GOG sometimes returns scheme-less `//host/path` URLs; those and `http://` become https.
 pub fn normalize_url(url: &str) -> Option<String> {
-    let url = url.trim();
-    if url.is_empty() {
-        None
-    } else if let Some(rest) = url.strip_prefix("//") {
-        Some(format!("https://{rest}"))
-    } else if url.starts_with("https://") || url.starts_with("http://") {
-        Some(url.to_string())
-    } else {
-        None
-    }
+    questkeep_store_api::image_url(url)
 }
 
 /// `2007-10-26T00:00:00+02:00` -> `2007-10-26`; anything that does not start with a date is
@@ -334,7 +325,7 @@ pub fn parse_catalog_search(body: &str) -> Result<Vec<CatalogHit>, ProviderError
                 detail: None,
                 image: text(product, "coverVertical")
                     .or_else(|| text(product, "coverHorizontal"))
-                    .filter(|u| u.starts_with("https://")),
+                    .and_then(|u| questkeep_store_api::image_url(&u)),
             })
         })
         .collect())
@@ -681,7 +672,7 @@ mod tests {
              "coverVertical":"https://images.gog-statics.com/a.jpg"},
             {"id":"x1","title":"Bad id"},
             {"id":"12","title":"","releaseDate":"2001.01.01"},
-            {"id":"13","title":"No date","coverHorizontal":"http://insecure"}
+            {"id":"13","title":"No date","coverHorizontal":"http://images.gog-statics.com/b.jpg"}
         ]}"#;
         let hits = parse_catalog_search(body).unwrap();
         assert_eq!(hits.len(), 2);
@@ -693,7 +684,11 @@ mod tests {
             Some("https://images.gog-statics.com/a.jpg")
         );
         assert_eq!(hits[1].release_year, None);
-        assert_eq!(hits[1].image, None);
+        // Plain http is upgraded.
+        assert_eq!(
+            hits[1].image.as_deref(),
+            Some("https://images.gog-statics.com/b.jpg")
+        );
         assert!(parse_catalog_search("{}").unwrap().is_empty());
     }
 }

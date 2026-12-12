@@ -164,13 +164,25 @@ pub struct ProductInstall {
     pub installed: bool,
 }
 
+/// The scheme of every URI Battle.net actions open.
+const URI_SCHEME: &str = "battlenet";
+
+/// `battlenet://game/<code>` for a product code made of `[a-z0-9_]` (the client takes them in
+/// lowercase, as `aggregate.json` lists them); `None` for anything else.
+fn game_uri(code: &str) -> Option<String> {
+    let plain = !code.is_empty()
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    plain.then(|| format!("{URI_SCHEME}://game/{code}"))
+}
+
 /// One entry of `aggregate.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct AggregateGame {
     pub product_id: String,
     pub name: Option<String>,
-    pub launch_uri: Option<String>,
     pub box_art_uri: Option<String>,
     /// The executable the Battle.net app takes the game's icon from.
     pub icon_path: Option<String>,
@@ -215,19 +227,34 @@ pub fn parse_aggregate(text: &str) -> Result<Vec<AggregateGame>, ProviderError> 
         .map_err(|e| ProviderError::Parse(format!("aggregate.json: {e}")))
 }
 
-/// Reads a file the agent may be replacing right now (locked, or briefly missing while it is
-/// renamed into place): a few tries, 100 ms apart, as long as the folder exists.
+/// Reads a file the agent may be writing right now: while it is locked, a few tries 100 ms
+/// apart. Any other error (a missing file above all) is returned at once.
 fn read_busy(path: &Path) -> std::io::Result<Vec<u8>> {
     let mut tries = 0;
     loop {
         match std::fs::read(path) {
-            Err(_) if tries < 5 && path.parent().is_some_and(Path::is_dir) => {
+            Err(e) if tries < 5 && is_locked(&e) => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(100));
             }
             other => return other,
         }
     }
+}
+
+/// Whether a read failed because another program holds the file (Windows sharing and lock
+/// violations, which std reports as these kinds or only by their codes).
+fn is_locked(e: &std::io::Error) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy
+    ) || (cfg!(windows)
+        && matches!(
+            e.raw_os_error(),
+            Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+        ))
 }
 
 /// `%ProgramData%\Battle.net\Agent`.
@@ -407,17 +434,22 @@ impl LibraryProvider for BattleNetProvider {
         let mut games: Vec<ImportedGame> = self
             .game_installs()?
             .into_iter()
-            .map(|install| {
+            .filter_map(|install| {
                 let code = install.product_code.to_lowercase();
+                // Built from the checked code, never from aggregate.json's `launch_uri`.
+                let Some(uri) = game_uri(&code) else {
+                    tracing::warn!(
+                        code = install.product_code,
+                        "skipping a Battle.net game whose product code is not plain"
+                    );
+                    return None;
+                };
                 let info = aggregate.get(&code);
                 let name = info
                     .and_then(|i| i.name.clone())
                     .filter(|n| !n.trim().is_empty())
                     .unwrap_or_else(|| install.product_code.clone());
-                let uri = info
-                    .and_then(|i| i.launch_uri.clone())
-                    .unwrap_or_else(|| format!("battlenet://game/{code}"));
-                ImportedGame {
+                Some(ImportedGame {
                     install_dir: install.install_path.map(|p| p.replace('/', "\\")),
                     play_action: Some(PlayAction::uri(uri)),
                     last_played: info
@@ -425,7 +457,7 @@ impl LibraryProvider for BattleNetProvider {
                         .filter(|&t| t > 0)
                         .and_then(|t| DateTime::from_timestamp(t, 0)),
                     ..ImportedGame::installed(code, name)
-                }
+                })
             })
             .collect();
         games.sort_by_cached_key(|g| (g.name.to_lowercase(), g.source_game_id.clone()));
@@ -476,8 +508,13 @@ impl LibraryProvider for BattleNetProvider {
 
     /// Opens the game's page in Battle.net, which offers the install.
     fn install_action(&self, source_game_id: &str) -> Option<PlayAction> {
-        (self.agent_dir.is_some() && source_game_id.chars().all(|c| c.is_ascii_alphanumeric()))
-            .then(|| PlayAction::uri(format!("battlenet://game/{source_game_id}")))
+        self.agent_dir.as_ref()?;
+        game_uri(source_game_id).map(PlayAction::uri)
+    }
+
+    /// Only `battlenet://game/<code>`.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec![URI_SCHEME.into()]
     }
 
     fn can_uninstall(&self) -> bool {
@@ -499,8 +536,7 @@ impl LibraryProvider for BattleNetProvider {
         self.aggregate()
             .remove(&source_game_id.to_lowercase())
             .and_then(|g| g.box_art_uri)
-            .filter(|uri| uri.starts_with("https://"))
-            .map(ImageCandidate::Url)
+            .and_then(ImageCandidate::url)
             .into_iter()
             .collect()
     }
@@ -812,5 +848,48 @@ mod tests {
         let page = window.web_session.unwrap();
         assert!(page.script(true).contains("var reportSignedOut = true;"));
         assert!(page.script.contains(CAPTURE_PREFIX));
+    }
+
+    #[test]
+    fn uris_are_built_from_checked_codes_with_its_own_scheme() {
+        use questkeep_store_api::testing::{assert_uri_schemes, provider_uris};
+        let (tmp, provider) = provider(true);
+        // A planted launch_uri in aggregate.json is never used.
+        std::fs::write(
+            tmp.path().join("aggregate.json"),
+            AGGREGATE.replace("battlenet://game/hsb", "file:///C:/evil.exe"),
+        )
+        .unwrap();
+        let games = provider.scan_installed().unwrap();
+        assert_eq!(
+            games[0].play_action.as_ref().unwrap().target,
+            "battlenet://game/hsb"
+        );
+        let uris = provider_uris(&provider, &["hsb", "d3"]);
+        assert!(assert_uri_schemes(&provider, &uris) >= 3, "{uris:?}");
+        for code in ["", "d3/../x", "D3", "a b", "x:y"] {
+            assert!(game_uri(code).is_none(), "{code}");
+        }
+        assert_eq!(
+            game_uri("wow_classic").as_deref(),
+            Some("battlenet://game/wow_classic")
+        );
+    }
+
+    #[test]
+    fn a_missing_file_is_not_retried() {
+        let tmp = tempfile::tempdir().unwrap();
+        let started = std::time::Instant::now();
+        let err = read_busy(&tmp.path().join("product.db")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        assert!(started.elapsed() < Duration::from_millis(100));
+        assert!(!is_locked(&err));
+        assert_eq!(
+            is_locked(&std::io::Error::from_raw_os_error(32)),
+            cfg!(windows)
+        );
+        assert!(is_locked(&std::io::Error::from(
+            std::io::ErrorKind::PermissionDenied
+        )));
     }
 }

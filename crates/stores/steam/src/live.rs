@@ -150,7 +150,7 @@ fn first_image(contents: &str) -> Option<String> {
         Some(rest) => format!("{CLAN_IMAGE_BASE}{}", rest.trim_start_matches('/')),
         None => url,
     };
-    http_url(&url)
+    questkeep_store_api::image_url(&http_url(&url)?)
 }
 
 /// BBCode tags that are removed (see [`strip_markup`]); an unknown `[word]` stays as text.
@@ -857,9 +857,10 @@ mod tests {
             first_image(r#"<p>Hi <img class="c" src="https://x/h.jpg" width="1"> x"#).as_deref(),
             Some("https://x/h.jpg")
         );
+        // Plain http becomes https.
         assert_eq!(
             first_image("<img src='http://x/s.jpg'>").as_deref(),
-            Some("http://x/s.jpg")
+            Some("https://x/s.jpg")
         );
         assert_eq!(
             first_image("[img]{STEAM_CLAN_IMAGE}/3904/abc.png[/img]").as_deref(),

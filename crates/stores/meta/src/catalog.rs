@@ -134,8 +134,7 @@ fn clean_name(name: &str) -> String {
 fn image(o: &Object, field: &str) -> Option<String> {
     o.object(field)?
         .str("uri")
-        .filter(|u| u.starts_with("https://"))
-        .map(str::to_string)
+        .and_then(questkeep_store_api::image_url)
 }
 
 fn read_app(o: &Object) -> Option<App> {

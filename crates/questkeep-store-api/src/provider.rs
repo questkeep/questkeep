@@ -263,3 +263,11 @@ pub enum ImageCandidate {
     File(std::path::PathBuf),
     Url(String),
 }
+
+impl ImageCandidate {
+    /// A download, through [`crate::image_url`]: http is upgraded to https, other schemes are
+    /// dropped (`None`). Stores build their URL candidates with this.
+    pub fn url(url: impl AsRef<str>) -> Option<Self> {
+        crate::image_url(url.as_ref()).map(Self::Url)
+    }
+}

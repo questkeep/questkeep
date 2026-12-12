@@ -258,13 +258,18 @@ impl MetaProvider {
             .ok()
             .and_then(|c| c.apps.get(app_id).and_then(|a| url(&a.images).cloned()))
         {
-            out.push(ImageCandidate::Url(link));
+            out.extend(ImageCandidate::url(link));
         }
         out
     }
 }
 
 impl LibraryProvider for MetaProvider {
+    /// The Meta app's store pages (`oculus://view/app/<id>`).
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["oculus".into()]
+    }
+
     fn id(&self) -> &str {
         META_SOURCE
     }
@@ -708,5 +713,14 @@ mod tests {
     fn genre_names_are_readable() {
         assert_eq!(genre_name("ROLE_PLAYING"), "Role Playing");
         assert_eq!(genre_name("ACTION"), "Action");
+    }
+
+    #[test]
+    fn every_uri_uses_its_own_schemes() {
+        use questkeep_store_api::testing::{assert_uri_schemes, provider_uris};
+        let tmp = tempfile::tempdir().unwrap();
+        let p = provider_with_cache(tmp.path());
+        let uris = provider_uris(&p, &["2000000000000002", "2000000000000003"]);
+        assert_uri_schemes(&p, &uris);
     }
 }

@@ -212,6 +212,11 @@ fn system_installs() -> Result<(Vec<InstallRecord>, Option<PathBuf>), ProviderEr
 }
 
 impl LibraryProvider for GogProvider {
+    /// GOG Galaxy's game and install pages, and Heroic on Linux.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["goggalaxy".into(), "heroic".into()]
+    }
+
     fn settings(&self) -> StoreSettings {
         StoreSettings {
             options: vec![StoreOption {
@@ -437,7 +442,7 @@ impl LibraryProvider for GogProvider {
             Ok(None) => {}
             Err(err) => tracing::debug!("GOG cover lookup for {source_game_id} failed: {err}"),
         }
-        urls.into_iter().map(ImageCandidate::Url).collect()
+        urls.into_iter().filter_map(ImageCandidate::url).collect()
     }
 
     /// The store icon, from the same (cached) catalogue entry as the cover.
@@ -446,7 +451,7 @@ impl LibraryProvider for GogProvider {
             Ok(Some(game)) => game
                 .icon_urls()
                 .into_iter()
-                .map(ImageCandidate::Url)
+                .filter_map(ImageCandidate::url)
                 .collect(),
             Ok(None) => Vec::new(),
             Err(err) => {
@@ -461,7 +466,7 @@ impl LibraryProvider for GogProvider {
             Ok(Some(game)) => game
                 .background_urls()
                 .into_iter()
-                .map(ImageCandidate::Url)
+                .filter_map(ImageCandidate::url)
                 .collect(),
             Ok(None) => Vec::new(),
             Err(err) => {
@@ -730,5 +735,29 @@ mod tests {
         let games = p.scan_installed().unwrap();
         assert_eq!(games[0].source_game_id, "123");
         assert_eq!(games[0].name, "Cyber");
+    }
+
+    #[test]
+    fn every_uri_uses_its_own_schemes() {
+        use questkeep_store_api::testing::{assert_uri_schemes, provider_uris};
+        let tmp = tempfile::tempdir().unwrap();
+        let client = tmp.path().join("GalaxyClient.exe");
+        fs::write(&client, "x").unwrap();
+        let game = tmp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(
+            game.join("goggame-8.info"),
+            r#"{"gameId":"8","name":"Web","playTasks":[{"isPrimary":true,"type":"URLTask","link":"file:///C:/x.exe"}]}"#,
+        )
+        .unwrap();
+        let record = install::InstallRecord {
+            id: "8".into(),
+            game_name: Some("Web".into()),
+            path: Some(game.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let p = GogProvider::with_records(vec![record], Some(client));
+        let uris = provider_uris(&p, &["8"]);
+        assert!(assert_uri_schemes(&p, &uris) >= 3, "{uris:?}");
     }
 }

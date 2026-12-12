@@ -388,7 +388,7 @@ impl EpicProvider {
                 Ok(Some(item)) => {
                     let urls = pick(&item);
                     if !urls.is_empty() {
-                        return urls.into_iter().map(ImageCandidate::Url).collect();
+                        return urls.into_iter().filter_map(ImageCandidate::url).collect();
                     }
                 }
                 Ok(None) => {}
@@ -401,7 +401,10 @@ impl EpicProvider {
             return Vec::new();
         };
         match self.public.item(&namespace, &item_id) {
-            Ok(Some(item)) => pick(&item).into_iter().map(ImageCandidate::Url).collect(),
+            Ok(Some(item)) => pick(&item)
+                .into_iter()
+                .filter_map(ImageCandidate::url)
+                .collect(),
             Ok(None) => Vec::new(),
             Err(err) => {
                 tracing::debug!(game = source_game_id, %err, "Epic public image lookup failed");
@@ -515,6 +518,11 @@ fn legendary_ids(paths: &HeroicPaths, app_name: &str) -> Option<CatalogIds> {
 }
 
 impl LibraryProvider for EpicProvider {
+    /// The Epic Games Launcher's links, and Heroic on Linux.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["com.epicgames.launcher".into(), "heroic".into()]
+    }
+
     fn id(&self) -> &str {
         EPIC_SOURCE
     }
@@ -619,6 +627,13 @@ impl LibraryProvider for EpicProvider {
             let Some(app_name) = non_empty(&manifest.app_name) else {
                 continue;
             };
+            if !questkeep_store_api::is_plain_id(app_name) {
+                tracing::warn!(
+                    app_name,
+                    "skipping an Epic game whose app name is not a plain id"
+                );
+                continue;
+            }
             if is_not_a_game(&manifest, app_name) {
                 continue;
             }
@@ -802,12 +817,7 @@ impl LibraryProvider for EpicProvider {
 fn legendary_uninstall_action(paths: &HeroicPaths, app_name: &str) -> Option<PlayAction> {
     let bin = paths.legendary_bin.as_ref()?;
     // The name ends up on a command line, so only plain Legendary ids are accepted.
-    let plain = !app_name.is_empty()
-        && app_name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        && !app_name.starts_with('-');
-    if !plain {
+    if !questkeep_store_api::is_plain_id(app_name) {
         return None;
     }
     let installed_in = |via_heroic: bool| {
@@ -925,6 +935,18 @@ mod tests {
             action.target,
             "com.epicgames.launcher://apps/ns1%3Aitem1%3ASugar?action=launch&silent=true"
         );
+    }
+
+    #[test]
+    fn app_names_that_are_not_plain_ids_are_skipped() {
+        let env = Env::new();
+        let dir = env.game_dir("Sugar");
+        env.manifest("a.item", &item("Sugar\" & calc", "Bad", &dir, none()));
+        env.manifest("b.item", &item("-x", "Flag", &dir, none()));
+        env.manifest("c.item", &item("Sugar", "Sugar Game", &dir, none()));
+        let games = env.scan();
+        let ids: Vec<_> = games.iter().map(|g| g.source_game_id.as_str()).collect();
+        assert_eq!(ids, ["Sugar"]);
     }
 
     /// The install helper's records, with titles from the catalog cache; seen with a launcher
@@ -1129,6 +1151,8 @@ mod tests {
             "heroic://launch/legendary/Sugar"
         );
         assert!(p.install_action("Sugar").is_none());
+        let uris = questkeep_store_api::testing::provider_uris(&p, &["Sugar"]);
+        assert!(questkeep_store_api::testing::assert_uri_schemes(&p, &uris) >= 1);
         let empty = tempfile::tempdir().unwrap();
         let none = EpicProvider::with_heroic(HeroicPaths::discover(empty.path(), None, None));
         assert!(matches!(
@@ -1513,5 +1537,16 @@ mod tests {
             install_uri("ns 1", "item1", "Sugar"),
             "com.epicgames.launcher://apps/ns%201%3Aitem1%3ASugar?action=install"
         );
+    }
+
+    #[test]
+    fn every_uri_uses_its_own_schemes() {
+        use questkeep_store_api::testing::{assert_uri_schemes, provider_uris};
+        let env = Env::new();
+        let dir = env.game_dir("Sugar");
+        env.manifest("a.item", &item("Sugar", "Sugar Game", &dir, none()));
+        let p = EpicProvider::with_data_root(env.root());
+        let uris = provider_uris(&p, &["Sugar"]);
+        assert!(assert_uri_schemes(&p, &uris) >= 3, "{uris:?}");
     }
 }

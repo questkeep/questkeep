@@ -220,9 +220,7 @@ fn art_for(rows: &[(String, String)], id: &str) -> ProductArt {
         let url = |field: &str| {
             doc.get(field)
                 .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
-                .map(str::to_string)
+                .and_then(questkeep_store_api::image_url)
         };
         // Several locales: the first one that has a value wins.
         art.icon = art.icon.or_else(|| url("ProductIconUrl"));

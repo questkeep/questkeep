@@ -176,15 +176,9 @@ impl CatalogProduct {
     }
 }
 
-/// `//host/path` becomes `https://host/path`; anything that is not https afterwards is dropped.
+/// `//host/path` and `http://` become https; anything else is dropped.
 fn absolute_url(uri: &str) -> Option<String> {
-    let uri = uri.trim();
-    let url = if let Some(rest) = uri.strip_prefix("//") {
-        format!("https://{rest}")
-    } else {
-        uri.to_string()
-    };
-    url.starts_with("https://").then_some(url)
+    questkeep_store_api::image_url(uri)
 }
 
 fn clean(value: &Option<String>) -> Option<String> {
@@ -425,7 +419,7 @@ impl Catalog {
         match self.product(pfn) {
             Ok(Some(product)) => pick(&product)
                 .into_iter()
-                .map(ImageCandidate::Url)
+                .filter_map(ImageCandidate::url)
                 .collect(),
             Ok(None) => Vec::new(),
             Err(err) => {

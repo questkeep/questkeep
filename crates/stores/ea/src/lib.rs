@@ -312,6 +312,11 @@ impl EaProvider {
 }
 
 impl LibraryProvider for EaProvider {
+    /// The EA app's install link (`origin2://game/launch`).
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["origin2".into()]
+    }
+
     fn id(&self) -> &str {
         EA_SOURCE
     }
@@ -722,6 +727,9 @@ mod tests {
                 r#""C:\other\EAInstaller\x\Cleanup.exe""#,
             ),
         ]);
+        let uris =
+            questkeep_store_api::testing::provider_uris(&provider, &["Origin.OFR.50.0001", "MEA"]);
+        questkeep_store_api::testing::assert_uri_schemes(&provider, &uris);
 
         let games = provider.scan_installed().unwrap();
         let ids: Vec<_> = games

@@ -164,6 +164,11 @@ impl UbisoftProvider {
 }
 
 impl LibraryProvider for UbisoftProvider {
+    /// Ubisoft Connect's `uplay://launch|install|uninstall/<id>`.
+    fn uri_schemes(&self) -> Vec<String> {
+        vec!["uplay".into()]
+    }
+
     fn settings(&self) -> StoreSettings {
         StoreSettings {
             options: vec![StoreOption {
@@ -310,7 +315,7 @@ impl LibraryProvider for UbisoftProvider {
 }
 
 fn url_candidate(url: Option<String>) -> Vec<ImageCandidate> {
-    url.map(ImageCandidate::Url).into_iter().collect()
+    url.and_then(ImageCandidate::url).into_iter().collect()
 }
 
 #[cfg(test)]
@@ -381,6 +386,8 @@ mod tests {
             games[0].play_action.as_ref().unwrap().target,
             "uplay://launch/5595/0"
         );
+        let uris = questkeep_store_api::testing::provider_uris(&p, &["5595", "26"]);
+        assert!(questkeep_store_api::testing::assert_uri_schemes(&p, &uris) >= 1);
     }
 
     #[test]

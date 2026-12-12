@@ -18,6 +18,7 @@ tracing = "0.1.44"
 winreg = "0.56.0"
 
 [dev-dependencies]
+questkeep-store-api = { path = "../../questkeep-store-api", features = ["testing"] }
 tempfile = "3.27.0"
 
 [lints]

@@ -191,6 +191,12 @@ fn non_empty(value: &Option<String>) -> Option<&str> {
     value.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// `goggalaxy://openGameView/<id>` for a numeric GOG id; `None` for anything else.
+pub(super) fn game_view_uri(id: &str) -> Option<String> {
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("goggalaxy://openGameView/{id}"))
+}
+
 /// Builds the Galaxy launch action. `/launchViaAutostart` starts the game without bringing the
 /// Galaxy window to the front; Galaxy exits again when it was not running before.
 fn galaxy_action(client: &Path, id: &str, dir: &Path) -> PlayAction {
@@ -209,9 +215,10 @@ fn galaxy_action(client: &Path, id: &str, dir: &Path) -> PlayAction {
 }
 
 /// The direct launch action from the manifest's primary task, or from registry data when the
-/// manifest is unusable.
+/// manifest is unusable. `id` is the game's checked (numeric) GOG id.
 fn direct_action(
     record: &InstallRecord,
+    id: &str,
     dir: &Path,
     info: Option<&GameInfo>,
 ) -> Option<PlayAction> {
@@ -220,7 +227,9 @@ fn direct_action(
             if task.link.trim().is_empty() {
                 return None;
             }
-            return Some(PlayAction::uri(task.link.trim()));
+            // The link itself comes from a file in the game folder and is never opened: GOG
+            // Galaxy's page of the game runs its task instead.
+            return Some(PlayAction::uri(game_view_uri(id)?));
         }
         let exe = join_relative(dir, &task.path)?;
         let working_dir = if task.working_dir.trim().is_empty() {
@@ -279,7 +288,7 @@ pub fn games_from_records(
                 continue;
             }
         }
-        let direct = direct_action(record, &dir, info.as_ref());
+        let direct = direct_action(record, id, &dir, info.as_ref());
         // No play task and no registry exe means an add-on (Playnite treats these as DLC too).
         if direct.is_none() {
             continue;
@@ -468,14 +477,23 @@ mod tests {
     }
 
     #[test]
-    fn url_task_becomes_uri_action_and_paths_cannot_escape() {
+    fn url_task_opens_the_galaxy_page_and_paths_cannot_escape() {
         let tmp = tempfile::tempdir().unwrap();
-        let info = r#"{"gameId":"8","name":"Web","playTasks":[{"isPrimary":true,"type":"URLTask","link":"https://example.com/play"}]}"#;
-        let dir = installed(tmp.path(), "8", Some(info));
-        let games = games_from_records(&[record("8", &dir)], None, true);
-        let action = games[0].play_action.as_ref().unwrap();
-        assert_eq!(action.kind, ActionKind::Uri);
-        assert_eq!(action.target, "https://example.com/play");
+        // The link from the game folder is never used as it is, whatever it points at.
+        for link in [
+            "https://example.com/play",
+            "file:///C:/Windows/System32/calc.exe",
+            "\\\\host\\share\\x.exe",
+        ] {
+            let info = serde_json::json!({"gameId": "8", "name": "Web",
+                "playTasks": [{"isPrimary": true, "type": "URLTask", "link": link}]})
+            .to_string();
+            let dir = installed(tmp.path(), "8", Some(&info));
+            let games = games_from_records(&[record("8", &dir)], None, true);
+            let action = games[0].play_action.as_ref().unwrap();
+            assert_eq!(action.kind, ActionKind::Uri);
+            assert_eq!(action.target, "goggalaxy://openGameView/8");
+        }
 
         let evil = r#"{"gameId":"9","name":"Evil","playTasks":[{"isPrimary":true,"type":"FileTask","path":"..\\..\\evil.exe"}]}"#;
         let dir = installed(tmp.path(), "9", Some(evil));

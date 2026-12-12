@@ -50,8 +50,7 @@ pub fn parse_trailers(app_id: &str, body: &str) -> Result<Vec<Trailer>, Provider
                     name,
                     thumbnail: movie["thumbnail"]
                         .as_str()
-                        .filter(|t| t.starts_with("https://"))
-                        .map(str::to_string),
+                        .and_then(questkeep_store_api::image_url),
                     video: Some(format!("{CDN}/{id}/movie480.mp4")),
                     video_hd: Some(format!("{CDN}/{id}/movie_max.mp4")),
                     youtube_id: None,
