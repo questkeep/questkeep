@@ -43,7 +43,7 @@ pub fn close_windows(pids: &[u32]) {
 pub fn terminate(pids: &[u32]) {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Foundation::CloseHandle;
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::System::Threading::{
             OpenProcess, PROCESS_TERMINATE, TerminateProcess,
         };
@@ -54,11 +54,10 @@ pub fn terminate(pids: &[u32]) {
                 tracing::debug!(pid, "could not open a process to end it");
                 continue;
             }
-            // SAFETY: a valid handle opened with PROCESS_TERMINATE, closed exactly once.
-            unsafe {
-                TerminateProcess(handle, 1);
-                CloseHandle(handle);
-            }
+            // SAFETY: a fresh, valid handle owned from here on; dropping it closes it.
+            let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+            // SAFETY: a valid handle opened with PROCESS_TERMINATE.
+            unsafe { TerminateProcess(handle.as_raw_handle(), 1) };
         }
     }
     #[cfg(not(windows))]

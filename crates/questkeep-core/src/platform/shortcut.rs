@@ -359,6 +359,10 @@ mod win {
     struct Com(bool);
 
     impl Com {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the guard that balances CoInitializeEx"
+        )]
         fn init() -> Self {
             // S_OK and S_FALSE both need a matching CoUninitialize; an error does not.
             // SAFETY: no reserved pointer; the guard balances a successful call on this thread.
@@ -400,6 +404,10 @@ mod win {
             .map_err(|e| CoreError::Invalid(format!("Could not create the shortcut: {e}")))
     }
 
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "COM method calls on one owned shell link, all under the same invariant"
+    )]
     fn save(path: &Path, spec: &ShortcutSpec) -> windows::core::Result<()> {
         // SAFETY: COM is initialized by the caller's `Com` guard, which outlives these objects;
         // every string is an HSTRING that lives until the call returns.
@@ -434,6 +442,10 @@ mod win {
         })
     }
 
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "COM method calls on one owned shell link, all under the same invariant"
+    )]
     fn read(path: &Path) -> windows::core::Result<(String, String)> {
         // SAFETY: COM is initialized by the caller's `Com` guard, which outlives these objects;
         // the out buffers are sized arrays the API fills up to their length.

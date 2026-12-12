@@ -179,8 +179,10 @@ impl Drop for SecurityDescriptor {
 /// The current user's SID as text (`S-1-5-21-...`).
 fn current_user_sid() -> io::Result<String> {
     let mut token: HANDLE = std::ptr::null_mut();
-    // SAFETY: the pseudo handle of the current process needs no closing; `token` is an out pointer.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+    // SAFETY: no arguments; the pseudo handle of the current process needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: the pseudo handle from above; `token` is an out pointer.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: a fresh token handle owned here.
@@ -218,11 +220,13 @@ fn current_user_sid() -> io::Result<String> {
     if unsafe { ConvertSidToStringSidW(user.User.Sid, &mut text) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: `text` is a NUL-terminated UTF-16 string allocated by the call.
-    let sid = unsafe {
-        let len = (0..).take_while(|&i| *text.add(i) != 0).count();
-        String::from_utf16_lossy(std::slice::from_raw_parts(text, len))
-    };
+    // SAFETY: `text` is a NUL-terminated UTF-16 string allocated by the call; reading stops at
+    // the NUL, inside it.
+    let len = (0..)
+        .take_while(|&i| unsafe { *text.wrapping_add(i) } != 0)
+        .count();
+    // SAFETY: the `len` characters before the NUL, counted above.
+    let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
     // SAFETY: allocated with LocalAlloc by ConvertSidToStringSidW.
     unsafe { LocalFree(text.cast()) };
     Ok(sid)

@@ -338,6 +338,7 @@ fn hdr_enabled(path: &DISPLAYCONFIG_PATH_INFO) -> Option<bool> {
 struct Handle(HANDLE);
 
 impl Drop for Handle {
+    #[expect(clippy::disallowed_methods, reason = "the guard that owns the handle")]
     fn drop(&mut self) {
         // SAFETY: a valid handle from `CreateFileW`, closed once.
         unsafe { CloseHandle(self.0) };

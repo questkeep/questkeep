@@ -207,21 +207,22 @@ fn register_class() -> Result<()> {
     if CLASS_REGISTERED.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
+    // SAFETY: the handle of this executable; no name pointer.
+    let instance = unsafe { GetModuleHandleW(None) }?;
+    // SAFETY: a system cursor, no module.
+    let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }?;
+    let class = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(wndproc),
+        hInstance: instance.into(),
+        hCursor: cursor,
+        lpszClassName: CLASS_NAME,
+        ..Default::default()
+    };
     // SAFETY: registering a window class with a static name and a valid window procedure.
-    unsafe {
-        let instance = GetModuleHandleW(None)?;
-        let class = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(wndproc),
-            hInstance: instance.into(),
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            lpszClassName: CLASS_NAME,
-            ..Default::default()
-        };
-        if RegisterClassExW(&class) == 0 {
-            CLASS_REGISTERED.store(false, Ordering::SeqCst);
-            return Err(windows::core::Error::from_thread());
-        }
+    if unsafe { RegisterClassExW(&class) } == 0 {
+        CLASS_REGISTERED.store(false, Ordering::SeqCst);
+        return Err(windows::core::Error::from_thread());
     }
     Ok(())
 }
@@ -232,35 +233,36 @@ fn monitor_for(anchor: ScreenRect) -> (ScreenRect, f32) {
         x: anchor.x + anchor.w / 2,
         y: anchor.y + anchor.h / 2,
     };
-    // SAFETY: querying monitor information into owned structs.
-    unsafe {
-        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        let work = if GetMonitorInfoW(monitor, &mut info).as_bool() {
-            let r = info.rcWork;
-            ScreenRect {
-                x: r.left,
-                y: r.top,
-                w: r.right - r.left,
-                h: r.bottom - r.top,
-            }
-        } else {
-            ScreenRect {
-                x: 0,
-                y: 0,
-                w: 1280,
-                h: 720,
-            }
-        };
-        let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
-        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_err() {
-            dpi_x = 96;
+    // SAFETY: a point by value; the nearest monitor always exists.
+    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: querying monitor information into an owned, sized struct.
+    let found = unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool();
+    let work = if found {
+        let r = info.rcWork;
+        ScreenRect {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
         }
-        (work, dpi_x as f32 / 96.0)
+    } else {
+        ScreenRect {
+            x: 0,
+            y: 0,
+            w: 1280,
+            h: 720,
+        }
+    };
+    let (mut dpi_x, mut dpi_y) = (96u32, 96u32);
+    // SAFETY: the monitor from above and two owned out values.
+    if unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) }.is_err() {
+        dpi_x = 96;
     }
+    (work, dpi_x as f32 / 96.0)
 }
 
 /// Creates the popup and runs its message loop until it closes; `on_created` gets the window
@@ -342,11 +344,12 @@ fn run_window(
         });
     });
 
-    // SAFETY: creating and showing a window owned by this thread; all pointers are valid for the
-    // calls; the message loop below runs until the window is destroyed.
-    unsafe {
-        let instance = GetModuleHandleW(None)?;
-        let hwnd = CreateWindowExW(
+    // SAFETY: the handle of this executable; no name pointer.
+    let instance = unsafe { GetModuleHandleW(None) }?;
+    // SAFETY: creating a window of the registered class, owned by this thread; the strings are
+    // static. The message loop below runs until it is destroyed.
+    let hwnd = unsafe {
+        CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             CLASS_NAME,
             w!("Questkeep"),
@@ -359,55 +362,62 @@ fn run_window(
             None,
             Some(instance.into()),
             None,
-        )?;
-        style_window(hwnd, light);
-        // Must exist before the first WM_GETOBJECT (screen readers ask as soon as it shows).
-        STATE.with(|s| {
-            if let Some(state) = s.borrow_mut().as_mut() {
-                state.adapter = Some(Adapter::new(
-                    // AccessKit still builds on an older `windows`: same layout, other crate.
-                    accesskit_windows::HWND(hwnd.0),
-                    visible,
-                    ActionForwarder(hwnd.0 as isize),
-                ));
-            }
-        });
-        *OPEN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Slot::Open(hwnd.0 as isize);
-        let window_ms = lap();
-        if visible {
-            // The first frame takes a moment; shown right away the popup would flash as an empty
-            // frame. So it is shown cloaked (DWM composes it but nothing appears), painted, and
-            // uncloaked once DWM has that frame.
-            set_cloaked(hwnd, true);
-            let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = UpdateWindow(hwnd);
-            let paint_ms = lap();
-            let _ = DwmFlush();
-            let flush_ms = lap();
-            set_cloaked(hwnd, false);
-            // The shell lets the tray icon's process take the foreground after a click on its
-            // icon; without activation the popup could not notice clicks elsewhere.
-            let _ = SetForegroundWindow(hwnd);
-            tracing::debug!(
-                renderer_ms,
-                layout_ms,
-                images_ms,
-                window_ms,
-                paint_ms,
-                flush_ms,
-                total_ms = started.elapsed().as_millis() as u64,
-                "tray popup: opened"
-            );
+        )
+    }?;
+    style_window(hwnd, light);
+    // Must exist before the first WM_GETOBJECT (screen readers ask as soon as it shows).
+    STATE.with(|s| {
+        if let Some(state) = s.borrow_mut().as_mut() {
+            state.adapter = Some(Adapter::new(
+                // AccessKit still builds on an older `windows`: same layout, other crate.
+                accesskit_windows::HWND(hwnd.0),
+                visible,
+                ActionForwarder(hwnd.0 as isize),
+            ));
         }
-        on_created(hwnd);
+    });
+    *OPEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Slot::Open(hwnd.0 as isize);
+    let window_ms = lap();
+    if visible {
+        // The first frame takes a moment; shown right away the popup would flash as an empty
+        // frame. So it is shown cloaked (DWM composes it but nothing appears), painted, and
+        // uncloaked once DWM has that frame.
+        set_cloaked(hwnd, true);
+        // SAFETY: our own window, on its thread.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+        // SAFETY: as above; paints it right away.
+        let _ = unsafe { UpdateWindow(hwnd) };
+        let paint_ms = lap();
+        // SAFETY: no arguments; waits for DWM's next frame.
+        let _ = unsafe { DwmFlush() };
+        let flush_ms = lap();
+        set_cloaked(hwnd, false);
+        // The shell lets the tray icon's process take the foreground after a click on its
+        // icon; without activation the popup could not notice clicks elsewhere.
+        // SAFETY: our own window.
+        let _ = unsafe { SetForegroundWindow(hwnd) };
+        tracing::debug!(
+            renderer_ms,
+            layout_ms,
+            images_ms,
+            window_ms,
+            paint_ms,
+            flush_ms,
+            total_ms = started.elapsed().as_millis() as u64,
+            "tray popup: opened"
+        );
+    }
+    on_created(hwnd);
 
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
+    let mut msg = MSG::default();
+    // SAFETY: an owned message struct, for any window of this thread.
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+        // SAFETY: the message just received.
+        let _ = unsafe { TranslateMessage(&msg) };
+        // SAFETY: as above; calls the window procedure.
+        unsafe { DispatchMessageW(&msg) };
     }
     Ok(())
 }
@@ -428,26 +438,32 @@ fn style_window(hwnd: HWND, light: bool) {
     let dark = i32::from(!light);
     let border = COLORREF(border_colorref(light));
     // SAFETY: each attribute gets a pointer to a value of the documented type and size.
-    unsafe {
-        let _ = DwmSetWindowAttribute(
+    let _ = unsafe {
+        DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
             (&corner as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
             std::mem::size_of_val(&corner) as u32,
-        );
-        let _ = DwmSetWindowAttribute(
+        )
+    };
+    // SAFETY: as above.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             (&dark as *const i32).cast(),
             4,
-        );
-        let _ = DwmSetWindowAttribute(
+        )
+    };
+    // SAFETY: as above.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
             hwnd,
             DWMWA_BORDER_COLOR,
             (&border as *const COLORREF).cast(),
             4,
-        );
-    }
+        )
+    };
 }
 
 /// What a message handler wants done after the state borrow is released (destroying the window
@@ -494,10 +510,12 @@ fn update_hover(state: &mut State, x: f32, y: f32) -> Effect {
 fn hover_at_cursor(hwnd: HWND, state: &mut State) -> Effect {
     let mut p = POINT::default();
     // SAFETY: reading the cursor position into an owned struct.
-    unsafe {
-        if GetCursorPos(&mut p).is_err() || !ScreenToClient(hwnd, &mut p).as_bool() {
-            return Effect::None;
-        }
+    if unsafe { GetCursorPos(&mut p) }.is_err() {
+        return Effect::None;
+    }
+    // SAFETY: converting an owned point for our own window.
+    if !unsafe { ScreenToClient(hwnd, &mut p) }.as_bool() {
+        return Effect::None;
     }
     update_hover(state, p.x as f32 / state.scale, p.y as f32 / state.scale)
 }
@@ -545,9 +563,9 @@ fn paint(hwnd: HWND, state: &mut State) -> Result<()> {
     };
     let target_ms = created_at.map(|t| t.elapsed().as_secs_f32() * 1000.0);
     let draw_started = Instant::now();
-    // SAFETY: drawing between BeginDraw and EndDraw on this thread's target.
-    let result = unsafe {
-        target.BeginDraw();
+    // SAFETY: starts drawing on this thread's target; EndDraw follows below.
+    unsafe { target.BeginDraw() };
+    let result = {
         let frame = Frame {
             layout: &state.layout,
             data: &state.data,
@@ -557,7 +575,8 @@ fn paint(hwnd: HWND, state: &mut State) -> Result<()> {
         };
         let drawn = state.renderer.draw(&target, &frame, &mut state.bitmaps);
         let draw_ms = draw_started.elapsed().as_secs_f32() * 1000.0;
-        let ended = target.EndDraw(None, None);
+        // SAFETY: ends the drawing begun above.
+        let ended = unsafe { target.EndDraw(None, None) };
         if let Some(target_ms) = target_ms {
             tracing::debug!(
                 target_ms,
@@ -970,16 +989,17 @@ unsafe fn handle_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
         }
         Effect::ContextMenu { index, keyboard } => {
-            // SAFETY: posting to our own window; the focus ring may have moved, so it repaints.
-            unsafe {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-                let _ = PostMessageW(
+            // SAFETY: repainting our own window: the focus ring may have moved.
+            let _ = unsafe { InvalidateRect(Some(hwnd), None, false) };
+            // SAFETY: posting to our own window.
+            let _ = unsafe {
+                PostMessageW(
                     Some(hwnd),
                     WM_OPEN_CONTEXT_MENU,
                     WPARAM(index),
                     LPARAM(isize::from(keyboard)),
-                );
-            }
+                )
+            };
             sync_a11y();
         }
     }
@@ -1006,51 +1026,56 @@ fn track_menu(
     light: bool,
     keyboard: bool,
 ) -> Option<usize> {
-    // SAFETY: creating, showing and destroying a menu owned by this thread's window; every
-    // pointer passed is valid for its call (the menu copies the strings).
-    unsafe {
-        let menu = CreatePopupMenu().ok()?;
-        // The menu would follow the system theme; show it in the popup's.
-        let previous_mode = set_menu_mode(light);
-        for (n, entry) in entries.iter().enumerate() {
-            let mut info = MENUITEMINFOW {
-                cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
-                fMask: MIIM_ID | MIIM_FTYPE,
-                fType: MFT_SEPARATOR,
-                wID: n as u32 + 1,
-                ..Default::default()
-            };
-            let text;
-            if let Some(item) = entry {
-                text = HSTRING::from(item.text.as_str());
-                info.fMask |= MIIM_STRING | MIIM_STATE;
-                info.fType = MFT_STRING;
-                info.dwTypeData = windows::core::PWSTR(text.as_ptr().cast_mut());
-                let mut state = MENU_ITEM_STATE(0);
-                if !item.enabled {
-                    state |= MFS_DISABLED;
-                }
-                if item.default {
-                    state |= MFS_DEFAULT;
-                }
-                info.fState = state;
-                if let Some(bitmap) = item.bitmap {
-                    info.fMask |= MIIM_BITMAP;
-                    info.hbmpItem = bitmap;
-                }
+    // SAFETY: no arguments; the menu is destroyed below.
+    let menu = unsafe { CreatePopupMenu() }.ok()?;
+    // The menu would follow the system theme; show it in the popup's.
+    let previous_mode = set_menu_mode(light);
+    for (n, entry) in entries.iter().enumerate() {
+        let mut info = MENUITEMINFOW {
+            cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_ID | MIIM_FTYPE,
+            fType: MFT_SEPARATOR,
+            wID: n as u32 + 1,
+            ..Default::default()
+        };
+        let text;
+        if let Some(item) = entry {
+            text = HSTRING::from(item.text.as_str());
+            info.fMask |= MIIM_STRING | MIIM_STATE;
+            info.fType = MFT_STRING;
+            info.dwTypeData = windows::core::PWSTR(text.as_ptr().cast_mut());
+            let mut state = MENU_ITEM_STATE(0);
+            if !item.enabled {
+                state |= MFS_DISABLED;
             }
-            let _ = InsertMenuItemW(menu, n as u32, true, &info);
+            if item.default {
+                state |= MFS_DEFAULT;
+            }
+            info.fState = state;
+            if let Some(bitmap) = item.bitmap {
+                info.fMask |= MIIM_BITMAP;
+                info.hbmpItem = bitmap;
+            }
         }
-        if keyboard {
-            // The menu's loop takes this key press from the queue and selects the first entry.
-            let _ = PostMessageW(
+        // SAFETY: the menu from above; `info` and the string it points to live until the call
+        // returns (the menu copies the string).
+        let _ = unsafe { InsertMenuItemW(menu, n as u32, true, &info) };
+    }
+    if keyboard {
+        // The menu's loop takes this key press from the queue and selects the first entry.
+        // SAFETY: posting to our own window.
+        let _ = unsafe {
+            PostMessageW(
                 Some(hwnd),
                 WM_KEYDOWN,
                 WPARAM(usize::from(VK_DOWN.0)),
                 LPARAM(0),
-            );
-        }
-        let command = TrackPopupMenu(
+            )
+        };
+    }
+    // SAFETY: shows the menu from above for our own window and waits for the choice.
+    let command = unsafe {
+        TrackPopupMenu(
             menu,
             TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN,
             at.x,
@@ -1059,11 +1084,12 @@ fn track_menu(
             hwnd,
             None,
         )
-        .0;
-        let _ = DestroyMenu(menu);
-        restore_menu_mode(previous_mode);
-        usize::try_from(command).ok().and_then(|c| c.checked_sub(1))
     }
+    .0;
+    // SAFETY: the menu from above, no longer shown.
+    let _ = unsafe { DestroyMenu(menu) };
+    restore_menu_mode(previous_mode);
+    usize::try_from(command).ok().and_then(|c| c.checked_sub(1))
 }
 
 /// The bottom-left corner of a layout rectangle in screen pixels.
@@ -1316,17 +1342,18 @@ fn menu_bitmap(pixels: &[u8], side: i32) -> Option<HBITMAP> {
         ..Default::default()
     };
     let mut bits = std::ptr::null_mut();
+    // SAFETY: an owned header describing `side` x `side` 32-bit pixels; `bits` is an out pointer.
+    let bitmap =
+        unsafe { CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) }.ok()?;
+    if bits.is_null() {
+        // SAFETY: the bitmap created above, used nowhere else.
+        let _ = unsafe { DeleteObject(bitmap.into()) };
+        return None;
+    }
     // SAFETY: the DIB section owns `len` bytes at `bits` (checked above to match the source);
     // the pointer is only written through right here.
-    unsafe {
-        let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        if bits.is_null() {
-            let _ = DeleteObject(bitmap.into());
-            return None;
-        }
-        std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), len);
-        Some(bitmap)
-    }
+    unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), len) };
+    Some(bitmap)
 }
 
 #[cfg(test)]
@@ -1378,13 +1405,13 @@ mod tests {
         let (px, py) = ((x * scale) as isize, (y * scale) as isize);
         let at = LPARAM((py << 16) | px);
         // SAFETY: posting to a window of the test's other thread.
-        unsafe {
-            PostMessageW(Some(hwnd), down, WPARAM(modifiers), at).unwrap();
-            PostMessageW(Some(hwnd), up, WPARAM(modifiers), at).unwrap();
-            // When nothing was chosen the popup is still open: closed like Escape does. (When
-            // something was, the window may already be gone and this fails.)
-            let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
-        }
+        unsafe { PostMessageW(Some(hwnd), down, WPARAM(modifiers), at) }.unwrap();
+        // SAFETY: as above.
+        unsafe { PostMessageW(Some(hwnd), up, WPARAM(modifiers), at) }.unwrap();
+        // When nothing was chosen the popup is still open: closed like Escape does. (When
+        // something was, the window may already be gone and this fails.)
+        // SAFETY: as above.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
         window.join().unwrap()
     }
 
@@ -1445,6 +1472,10 @@ mod tests {
     /// The popup as a screen reader sees it, through the real UI Automation client API, on a
     /// window that is never shown: every item is a named button, and invoking one runs it.
     #[test]
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "UI Automation client calls on owned COM objects, all under one invariant"
+    )]
     fn screen_readers_see_and_invoke_the_items() {
         let data = PopupData {
             light: false,

@@ -538,9 +538,9 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("big.png");
-        std::fs::write(&path, &one_bit_png(300, 300)).unwrap();
+        std::fs::write(&path, one_bit_png(300, 300)).unwrap();
         assert!(load_icon_rgba(&path).is_none(), "stored icons are small");
-        std::fs::write(&path, &one_bit_png(256, 256)).unwrap();
+        std::fs::write(&path, one_bit_png(256, 256)).unwrap();
         assert!(load_icon_rgba(&path).is_some());
     }
 

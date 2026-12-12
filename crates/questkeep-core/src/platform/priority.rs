@@ -14,9 +14,10 @@ pub struct BackgroundPriority {
 
 impl BackgroundPriority {
     pub fn begin() -> Self {
-        // SAFETY: GetCurrentThread returns a pseudo handle valid for this thread.
-        let active =
-            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } != 0;
+        // SAFETY: no arguments; returns a pseudo handle valid for this thread.
+        let thread = unsafe { GetCurrentThread() };
+        // SAFETY: the pseudo handle of this thread, which needs no closing.
+        let active = unsafe { SetThreadPriority(thread, THREAD_MODE_BACKGROUND_BEGIN) } != 0;
         if !active {
             tracing::debug!("could not enter background priority");
         }
@@ -27,8 +28,10 @@ impl BackgroundPriority {
 impl Drop for BackgroundPriority {
     fn drop(&mut self) {
         if self.active {
+            // SAFETY: as in `begin`.
+            let thread = unsafe { GetCurrentThread() };
             // SAFETY: as in `begin`; ends the mode this thread entered.
-            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
+            unsafe { SetThreadPriority(thread, THREAD_MODE_BACKGROUND_END) };
         }
     }
 }

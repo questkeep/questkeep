@@ -228,6 +228,10 @@ pub struct Renderer {
 }
 
 impl Renderer {
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     pub fn new() -> Result<Self> {
         // SAFETY: plain factory creation; the returned COM objects manage their own lifetime.
         let (factory, dwrite) = unsafe {
@@ -296,6 +300,10 @@ impl Renderer {
 
     /// An SVG logo as premultiplied BGRA pixels (`side` x `side`) in the text color of the
     /// popup's scheme (the native overflow menu follows it).
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     pub fn menu_icon(&self, markup: &str, side: u32, light: bool) -> Option<Vec<u8>> {
         let tone = palette(light).text;
         let markup = markup.replace("currentColor", &format!("#{tone:06x}"));
@@ -351,6 +359,10 @@ impl Renderer {
     }
 
     /// Width of a button or pill label in logical pixels.
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     pub fn measure(&self, text: &str) -> f32 {
         let text = wide(text);
         // SAFETY: the layout only reads `text` during the call.
@@ -398,6 +410,10 @@ impl Painter<'_> {
         Ok(brush.into())
     }
 
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     fn fill(&self, r: Rect, radius: f32, brush: &ID2D1Brush) {
         // SAFETY: drawing calls on a target inside BeginDraw/EndDraw.
         unsafe {
@@ -472,6 +488,10 @@ impl Painter<'_> {
 
     /// Fills `r` (pixel-snapped, the bitmap's exact size) with the bitmap, clipped to rounded
     /// corners.
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     fn fill_bitmap(&self, r: Rect, radius: f32, bitmap: &ID2D1Bitmap) -> Result<()> {
         // SAFETY: as above; the brush transform only moves the bitmap to the rectangle.
         unsafe {
@@ -484,6 +504,10 @@ impl Painter<'_> {
         Ok(())
     }
 
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     fn gradient(
         &self,
         r: Rect,
@@ -534,6 +558,10 @@ impl Painter<'_> {
         )
     }
 
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     fn draw(
         &self,
         layout: &Layout,
@@ -803,6 +831,10 @@ impl Painter<'_> {
 
     /// Draws SVG markup (a store logo) into `r`, with `currentColor` as `color`. Needs Direct2D
     /// SVG support (Windows 10 1703+); the caller draws a fallback on error.
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     fn svg(&self, markup: &str, r: Rect, color: u32) -> Result<()> {
         let markup = markup.replace("currentColor", &format!("#{color:06x}"));
         let context: ID2D1DeviceContext5 = self.target.cast()?;
@@ -1016,6 +1048,10 @@ mod tests {
 
     /// Renders the popup into a bitmap. Set `QUESTKEEP_POPUP_PREVIEW` to a file path to also save
     /// it as PNG (a way to look at the popup without opening a window).
+    #[expect(
+        clippy::multiple_unsafe_ops_per_block,
+        reason = "Direct2D, DirectWrite and WIC method calls on owned COM objects, all under one invariant"
+    )]
     #[test]
     fn renders_offscreen() {
         // SAFETY: COM setup and WIC/D2D calls on owned objects; buffers are sized to the bitmap.

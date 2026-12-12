@@ -30,7 +30,8 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// A black 8192 x 8192 1-bit PNG: about 25 KB on disk, 256 MiB as RGBA.
+/// A black 8192 x 8192 1-bit PNG: a few KB on disk, 256 MiB as RGBA.
+#[expect(clippy::unwrap_used, reason = "test fixture")]
 fn bomb() -> Vec<u8> {
     let (width, height) = (8192u32, 8192u32);
     let mut out = Vec::new();

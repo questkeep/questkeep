@@ -2,4 +2,12 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 disallowed-methods = [
     { path = "ureq::Agent::config_builder", reason = "stores use questkeep_store_api::http_agent() or UreqHttp; another agent needs a reason (docs/CONVENTIONS.md, rule 14)" },
+    { path = "windows::Win32::System::Com::CoInitializeEx", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "windows_sys::Win32::System::Com::CoInitializeEx", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "windows::Win32::System::LibraryLoader::LoadLibraryW", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "windows::Win32::System::LibraryLoader::LoadLibraryExW", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "windows_sys::Win32::System::LibraryLoader::LoadLibraryW", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "windows_sys::Win32::System::LibraryLoader::LoadLibraryExW", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "windows::Win32::Foundation::CloseHandle", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
+    { path = "windows_sys::Win32::Foundation::CloseHandle", reason = "raw init/teardown pairs live only in their RAII guards (docs/CONVENTIONS.md, rule 12)", allow-invalid = true },
 ]

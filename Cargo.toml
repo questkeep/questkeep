@@ -25,6 +25,8 @@ print_stdout = "warn"
 print_stderr = "warn"
 # docs/CONVENTIONS.md, rule 12: every unsafe block says why it is sound.
 undocumented_unsafe_blocks = "warn"
+# Rule 12 too: one unsafe operation per block, each with its own SAFETY comment.
+multiple_unsafe_ops_per_block = "warn"
 
 # Debug builds: file/line backtraces for our crates, no debug info for dependencies. Full debug
 # info made target/ grow by hundreds of GB on Windows (PDBs, incremental caches).

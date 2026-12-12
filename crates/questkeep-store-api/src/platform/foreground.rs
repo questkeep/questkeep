@@ -21,7 +21,7 @@ pub(super) fn allow_foreground_handoff() {
 
 /// The foreground window's title and the file name of its process.
 fn foreground_window() -> Option<(String, String)> {
-    use windows_sys::Win32::Foundation::CloseHandle;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW,
@@ -29,34 +29,42 @@ fn foreground_window() -> Option<(String, String)> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
     };
-    // SAFETY: every buffer is local and its length is passed along; the process handle is
-    // closed before returning.
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() {
-            return None;
-        }
-        let mut title = [0u16; 512];
-        let len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-        let title = String::from_utf16_lossy(&title[..usize::try_from(len).ok()?]);
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process.is_null() {
-            return None;
-        }
-        let mut path = [0u16; 1024];
-        let mut size = path.len() as u32;
-        let ok =
-            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut size);
-        CloseHandle(process);
-        if ok == 0 {
-            return None;
-        }
-        let path = String::from_utf16_lossy(&path[..size as usize]);
-        let exe = path.rsplit('\\').next().unwrap_or_default().to_string();
-        Some((title, exe))
+    // SAFETY: no arguments.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.is_null() {
+        return None;
     }
+    let mut title = [0u16; 512];
+    // SAFETY: a window handle (a stale one just fails) and a local buffer with its length.
+    let len = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) };
+    let title = String::from_utf16_lossy(&title[..usize::try_from(len).ok()?]);
+    let mut pid = 0u32;
+    // SAFETY: as above, with a local out parameter.
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    // SAFETY: opening a process by id; checked below.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        return None;
+    }
+    // SAFETY: a fresh, valid handle owned from here on; dropping it closes it.
+    let process = unsafe { OwnedHandle::from_raw_handle(process) };
+    let mut path = [0u16; 1024];
+    let mut size = path.len() as u32;
+    // SAFETY: an open process handle and a local buffer with its length.
+    let ok = unsafe {
+        QueryFullProcessImageNameW(
+            process.as_raw_handle(),
+            PROCESS_NAME_WIN32,
+            path.as_mut_ptr(),
+            &mut size,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let path = String::from_utf16_lossy(&path[..size as usize]);
+    let exe = path.rsplit('\\').next().unwrap_or_default().to_string();
+    Some((title, exe))
 }
 
 /// The Windows virtual-key code of `key` and whether it is an extended key.

@@ -49,6 +49,10 @@ impl ProcessRef {
 
 #[cfg(windows)]
 impl Drop for ProcessRef {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the guard that owns the process handle"
+    )]
     fn drop(&mut self) {
         if self.handle != 0 {
             // SAFETY: the handle is owned by `self` and closed exactly once.
@@ -95,30 +99,34 @@ pub fn open_process(pid: u32) -> (Vec<String>, ProcessRef) {
         OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
         QueryFullProcessImageNameW,
     };
-    // SAFETY: the buffer is local and its length is passed along; the handle is owned by the
-    // returned `ProcessRef`, which closes it.
-    unsafe {
-        let handle = OpenProcess(
+    // SAFETY: opening a process by id; the handle is owned by the returned `ProcessRef`, which
+    // closes it.
+    let handle = unsafe {
+        OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
             0,
             pid,
-        );
-        if handle.is_null() {
-            return (Vec::new(), ProcessRef::none());
-        }
-        let process = ProcessRef {
-            handle: handle as isize,
-        };
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        if QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) == 0 {
-            return (Vec::new(), process);
-        }
-        let len = (len as usize).min(buf.len());
-        let mut paths = vec![String::from_utf16_lossy(&buf[..len])];
-        paths.extend(working_dir(pid));
-        (paths, process)
+        )
+    };
+    if handle.is_null() {
+        return (Vec::new(), ProcessRef::none());
     }
+    let process = ProcessRef {
+        handle: handle as isize,
+    };
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: the buffer is local and its length is passed along; the handle is open.
+    let ok = unsafe {
+        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len)
+    };
+    if ok == 0 {
+        return (Vec::new(), process);
+    }
+    let len = (len as usize).min(buf.len());
+    let mut paths = vec![String::from_utf16_lossy(&buf[..len])];
+    paths.extend(working_dir(pid));
+    (paths, process)
 }
 
 /// The working directory of a process, read from its process parameters (Windows keeps no other
@@ -139,6 +147,7 @@ fn working_dir(pid: u32) -> Option<String> {
     /// Closes the handle when dropped.
     struct Handle(windows_sys::Win32::Foundation::HANDLE);
     impl Drop for Handle {
+        #[expect(clippy::disallowed_methods, reason = "the guard that owns the handle")]
         fn drop(&mut self) {
             // SAFETY: the handle was opened below and is closed exactly once.
             unsafe { CloseHandle(self.0) };
