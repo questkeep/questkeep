@@ -158,10 +158,17 @@ fn validate(theme: &UserTheme) -> Result<()> {
     Ok(())
 }
 
-/// The id of the plugin a user theme is exported as: its id without `user-`, plus `-theme`.
+/// The id of the plugin a user theme is exported as: its id without `user-` and without dashes
+/// at its ends, plus `-theme`; just `theme` when nothing is left (`user--`). Always a valid
+/// plugin id (`^[a-z0-9][a-z0-9-]{1,63}$`), so every saved theme can be exported.
 pub fn plugin_id(theme_id: &str) -> String {
     let stem = theme_id.strip_prefix(USER_THEME_PREFIX).unwrap_or(theme_id);
-    format!("{stem}-theme")
+    let stem = stem.trim_matches('-');
+    if stem.is_empty() {
+        "theme".to_string()
+    } else {
+        format!("{stem}-theme")
+    }
 }
 
 /// The user's themes on disk.
@@ -558,5 +565,30 @@ mod tests {
         assert!(themes.export_plugin("user-neon", &target, &odd).is_err());
         assert!(!folder.exists());
         assert_eq!(plugin_id("user-my-theme"), "my-theme-theme");
+    }
+
+    #[test]
+    fn every_valid_theme_id_gives_a_valid_plugin_id() {
+        assert_eq!(plugin_id("user-x"), "x-theme");
+        assert_eq!(plugin_id("user--neon-"), "neon-theme");
+        assert_eq!(plugin_id("user--"), "theme");
+        assert_eq!(plugin_id("user-a--b"), "a--b-theme");
+        let longest = format!("user-{}", "a".repeat(MAX_ID_SUFFIX));
+        for id in [
+            "user-x",
+            "user--neon-",
+            "user--",
+            "user---",
+            "user-9",
+            &longest,
+        ] {
+            assert!(validate_id(id).is_ok(), "{id}");
+            let plugin = plugin_id(id);
+            // The rule of plugin ids (questkeep-plugins, manifest.rs `is_valid_id`).
+            let bytes = plugin.as_bytes();
+            assert!((2..=64).contains(&bytes.len()), "{plugin}");
+            assert_ne!(bytes[0], b'-', "{plugin}");
+            assert!(plugin.chars().all(is_slug_char), "{plugin}");
+        }
     }
 }
