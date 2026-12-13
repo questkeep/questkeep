@@ -169,7 +169,7 @@ for L21 (also `qk`, MCP and the wiki).
   remote fetch);
 - a mockup was shown for H6's script editor note.
 
-**Status:** done. The link gate is on main: an app release waits for the 0.1.1 registry pull requests of CurseForge, Modrinth and RecompLauncher. Not tested in a real install: the NSIS PATH change (L28); the same-user pipe check against an elevated Questkeep (M4).
+**Status:** done. The 0.1.1 plugin releases are in the registry. The installer PATH change (L28) was tested in Windows Sandbox, which also showed that qk needed the VC++ runtime (fixed, `165369a`). Not tested yet: qk against an elevated Questkeep (M4).
 
 ### G. Stores
 
@@ -195,7 +195,7 @@ other with C).
 - the `multiple_unsafe_ops_per_block` and raw-call `disallowed-methods` lints are on;
 - the tray popup is checked in the visible test instance.
 
-**Status:** done. The tray popup still needs a check in a visible instance (double click, overflow menu, Narrator).
+**Status:** done, the tray popup checked in a visible instance.
 
 ### Already done
 
