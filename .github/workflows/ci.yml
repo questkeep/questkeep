@@ -231,3 +231,25 @@ jobs:
 
       - name: Check the changesets
         run: pnpm changeset check
+
+  # The one check the main ruleset requires from this workflow: it passes only when every job
+  # above succeeded, so adding or renaming a job needs no ruleset change, only an entry in `needs`.
+  # `always()` makes it run (and fail) when a job failed or was cancelled; without it the job would
+  # be skipped, and a skipped required check counts as passed.
+  ci-passed:
+    name: CI passed
+    needs: [windows, windows-build, linux, zizmor, changesets]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<< "$NEEDS")"
+          if [ -n "$failed" ]; then
+            echo "::error::Not every CI job succeeded:"
+            echo "$failed"
+            exit 1
+          fi
+          echo "All CI jobs succeeded."

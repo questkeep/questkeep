@@ -167,7 +167,10 @@ it.
 5. Repository Settings, Rules, Rulesets, **New branch ruleset** `main`, Active, targeting the
    default branch: bypass list the app (**Always allow**); rules **Restrict deletions**, **Block
    force pushes**, **Require a pull request before merging** with 0 required approvals (you cannot
-   approve your own), and optionally **Require status checks to pass** with the CI jobs.
+   approve your own), and **Require status checks to pass** with two checks: **CI passed** (the
+   `ci-passed` job of `ci.yml`, which fails unless every other CI job succeeded) and **Changeset
+   required** (`changeset.yml`). They only show up in the picker after they ran once. A new CI job
+   goes into `ci-passed`'s `needs`, not into the ruleset.
 
 The job asks for a token with only `contents: write` on this repository, so even a leaked token of
 a run cannot change workflows or other repositories, and it expires after an hour.

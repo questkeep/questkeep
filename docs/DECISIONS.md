@@ -36,6 +36,10 @@ Short log of choices made while building. Newest at the bottom of each section.
   `mise upgrade --bump` ignores LTS, jdx/mise#4051), keeping the 2-day minimum age used for npm and
   Cargo. GITHUB_TOKEN pull requests do not start CI, so reopen the PR to run the checks.
 - **Debug builds let go of a console made just for them** (`console.rs`): they are console programs so `pnpm dev` shows the logs, but a shortcut or link that starts the debug exe would leave a console window open. If no other process shares the console (`GetConsoleProcessList` = 1), `FreeConsole` closes it; release builds have no console at all.
+- **The `main` ruleset requires one check per workflow, not every job**: `CI passed` (a job that
+  needs all other CI jobs and fails unless each succeeded) and `Changeset required`. Listing every
+  job in the ruleset would break merging whenever a job is added or renamed. The summary job runs
+  with `always()`, because a skipped required check counts as passed.
 
 ## Architecture
 
