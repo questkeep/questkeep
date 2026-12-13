@@ -169,7 +169,7 @@ for L21 (also `qk`, MCP and the wiki).
   remote fetch);
 - a mockup was shown for H6's script editor note.
 
-**Status:** done. The 0.1.1 plugin releases are in the registry. The installer PATH change (L28) was tested in Windows Sandbox, which also showed that qk needed the VC++ runtime (fixed, `165369a`). Not tested yet: qk against an elevated Questkeep (M4).
+**Status:** done. The 0.1.1 plugin releases are in the registry. The installer PATH change (L28) was tested in Windows Sandbox, which also showed that qk needed the VC++ runtime (fixed, `165369a`). qk against an elevated Questkeep (M4) works in both directions, tested in the Sandbox with UAC on.
 
 ### G. Stores
 
