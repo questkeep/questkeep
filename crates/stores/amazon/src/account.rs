@@ -307,6 +307,8 @@ fn device_serial() -> String {
 
 /// `SHA-256("questkeep-amazon" + machine_guid)`, the first 32 hex digits (uppercase, the shape
 /// of the launcher's own serials).
+// Only Windows has a MachineGuid to hash; elsewhere just the tests use it.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn serial_of(machine_guid: &str) -> String {
     let digest = Sha256::digest(format!("questkeep-amazon{machine_guid}").as_bytes());
     digest
