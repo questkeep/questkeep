@@ -854,8 +854,8 @@ impl crate::auth::AccountAuth for SignInStore {
     }
     fn login_window(&self) -> crate::auth::LoginWindow {
         crate::auth::LoginWindow {
-            title: "Sign in to Account",
-            domains: &[],
+            title: "Sign in to Account".into(),
+            domains: Default::default(),
             rule: None,
             user_agent: None,
             script: None,

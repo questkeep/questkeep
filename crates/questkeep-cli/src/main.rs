@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::cli::Cli;
 
-/// Exit codes (documented in `qk --help` and the wiki).
+/// Exit codes (documented in `qk --help` and the manual).
 pub mod exit {
     pub const FAILED: u8 = 1;
     pub const USAGE: u8 = 2;

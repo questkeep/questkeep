@@ -11,6 +11,7 @@
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -22,7 +23,7 @@ use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountStatus, AuthError, Clock, LoginWindow, REFRESH_MARGIN_SECS, TokenCookie,
     TokenStore, WebAccount, WebAccountSpec, WebCapture, WebSession, WebSessionPage, capture_whole,
-    query_param, system_clock, url_decode,
+    lit, query_param, system_clock, url_decode,
 };
 
 /// The page the login window opens; Steam returns to the store front page after signing in.
@@ -38,19 +39,19 @@ pub const CAPTURE_PREFIX: &str = "https://questkeep.invalid/steam-session";
 /// `application_config` element. In the hidden window it also reports a signed-out session,
 /// after a moment, because Steam may still be renewing the session through a redirect.
 pub const LOGIN_WINDOW: LoginWindow = LoginWindow {
-    title: "Sign in to Steam",
-    domains: &[],
+    title: lit("Sign in to Steam"),
+    domains: Cow::Borrowed(&[]),
     rule: None,
     user_agent: None,
     script: None,
     web_session: Some(WebSessionPage {
-        store_name: "The Steam store",
-        url: SESSION_URL,
-        script: include_str!("session.js"),
+        store_name: lit("The Steam store"),
+        url: lit(SESSION_URL),
+        script: lit(include_str!("session.js")),
         renew_url: None,
         token_cookie: Some(TokenCookie {
-            url: "https://steamcommunity.com/",
-            name: "steamLoginSecure",
+            url: lit("https://steamcommunity.com/"),
+            name: lit("steamLoginSecure"),
             build: capture_from_cookie,
         }),
     }),

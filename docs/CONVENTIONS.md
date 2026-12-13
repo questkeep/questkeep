@@ -232,7 +232,7 @@ Turning on the checks fails `pnpm check` until the existing breaks are fixed. Or
 2. **Next, with the matching fixes:**
    - `disallowed-methods` for the opener, `raw_arg`, `mpsc::channel` and `Box::leak`. **Done**
      (package F: the URI gate and `open.rs`, H6, L11; the fetchers' work queues carry an
-     `#[expect]`; package C: `Box::leak` only for the interned plugin login texts, L18);
+     `#[expect]`; L18: plugin login texts are owned now, no `Box::leak` left for them);
    - `multiple_unsafe_ops_per_block`, with `disallowed-methods` for raw `CoInitializeEx`,
      `LoadLibrary(Ex)W` and `CloseHandle` outside their guards. **Done** (package H);
    - moving the updater signing key out of the build (H3; zizmor does not catch it). **Done:**

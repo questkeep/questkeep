@@ -673,7 +673,12 @@ impl host::Host for HostState {
 
     fn session_renew(&mut self) -> std::result::Result<Option<String>, String> {
         let (login, web, store) = self.web_session()?;
-        let Some(url) = login.window.web_session.and_then(|page| page.renew_url) else {
+        let Some(url) = login
+            .window
+            .web_session
+            .as_ref()
+            .and_then(|page| page.renew_url.as_deref())
+        else {
             return Ok(None);
         };
         web.renew(store, &login.window, url)
@@ -1504,11 +1509,11 @@ impl AccountAuth for WasmProvider {
         self.sandbox
             .login
             .as_ref()
-            .map(|login| login.window)
+            .map(|login| login.window.clone())
             .unwrap_or(LoginWindow {
-                title: "",
+                title: Default::default(),
                 // No login permission: a window that can go nowhere.
-                domains: &["invalid"],
+                domains: vec!["invalid".into()].into(),
                 rule: None,
                 user_agent: None,
                 script: None,

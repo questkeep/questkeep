@@ -95,7 +95,7 @@ struct State {
 }
 
 /// The parts that differ per store.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct WebAccountSpec {
     /// Provider id, e.g. `battlenet`.
     pub provider: &'static str,
@@ -362,7 +362,13 @@ impl WebAccount {
         if first.is_some() {
             return Ok(first);
         }
-        let Some(renew_url) = self.spec.window.web_session.and_then(|p| p.renew_url) else {
+        let Some(renew_url) = self
+            .spec
+            .window
+            .web_session
+            .as_ref()
+            .and_then(|p| p.renew_url.as_deref())
+        else {
             return Ok(None);
         };
         if !self.renewed(web.renew(self.spec.provider, &self.spec.window, renew_url)) {
@@ -410,7 +416,7 @@ impl AccountAuth for WebAccount {
     }
 
     fn login_window(&self) -> LoginWindow {
-        self.spec.window
+        self.spec.window.clone()
     }
 
     /// `input` is what the login window caught: a capture address, or (when the login ends on a
@@ -468,15 +474,15 @@ mod tests {
         login_url: "https://store.test/login",
         capture_prefix: PREFIX,
         window: LoginWindow {
-            title: "Sign in to Test Store",
-            domains: &[],
+            title: crate::auth::lit("Sign in to Test Store"),
+            domains: std::borrow::Cow::Borrowed(&[]),
             rule: None,
             user_agent: None,
             script: None,
             web_session: Some(super::super::WebSessionPage {
-                store_name: "Test Store",
-                url: "https://store.test/",
-                script: "",
+                store_name: crate::auth::lit("Test Store"),
+                url: crate::auth::lit("https://store.test/"),
+                script: crate::auth::lit(""),
                 renew_url: None,
                 token_cookie: None,
             }),
@@ -485,19 +491,13 @@ mod tests {
     };
 
     /// A store whose session page needs a renewal after the browser ended.
-    const RENEWING: WebAccountSpec = WebAccountSpec {
-        window: LoginWindow {
-            web_session: Some(super::super::WebSessionPage {
-                store_name: "Test Store",
-                url: "https://store.test/",
-                script: "",
-                renew_url: Some("https://store.test/login"),
-                token_cookie: None,
-            }),
-            ..SPEC.window
-        },
-        ..SPEC
-    };
+    fn renewing() -> WebAccountSpec {
+        let mut spec = SPEC;
+        if let Some(page) = spec.window.web_session.as_mut() {
+            page.renew_url = Some(crate::auth::lit("https://store.test/login"));
+        }
+        spec
+    }
 
     struct FakeWeb {
         next: Mutex<Vec<Result<Option<String>, String>>>,
@@ -661,7 +661,7 @@ mod tests {
             // No remembered login: the login page asked for the password.
             Ok(Some(format!("{PREFIX}?signedout=1"))),
         ];
-        let (account, now, _) = account_for(RENEWING, web.clone());
+        let (account, now, _) = account_for(renewing(), web.clone());
         account
             .sign_in_with_code(&format!("{PREFIX}?name=Ann"))
             .unwrap();

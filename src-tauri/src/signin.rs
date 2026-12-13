@@ -64,12 +64,13 @@ pub async fn run(
 
     let (tx, mut rx) = tauri::async_runtime::channel::<Outcome>(4);
     let nav_tx = tx.clone();
+    let navigating = window.clone();
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url))
-        .title(window.title)
+        .title(&*window.title)
         .inner_size(500.0, 700.0)
         .center()
         .incognito(window.web_session.is_none())
-        .on_navigation(move |url| match window.navigation(url.as_str()) {
+        .on_navigation(move |url| match navigating.navigation(url.as_str()) {
             Navigation::Allow => {
                 tracing::debug!(
                     host = url.host_str().unwrap_or(""),
@@ -84,13 +85,13 @@ pub async fn run(
                 false
             }
         });
-    if let Some(script) = window.script {
-        builder = builder.initialization_script(script);
+    if let Some(script) = &window.script {
+        builder = builder.initialization_script(&**script);
     }
-    if let Some(user_agent) = window.user_agent {
+    if let Some(user_agent) = &window.user_agent {
         builder = builder.user_agent(user_agent);
     }
-    if let Some(page) = window.web_session {
+    if let Some(page) = &window.web_session {
         builder = builder
             .data_directory(profile)
             .initialization_script(page.script(false));
@@ -106,8 +107,8 @@ pub async fn run(
     });
 
     let mut outcome = rx.recv().await.unwrap_or(Outcome::Closed);
-    if let (Outcome::Code(code), Some(page)) = (&mut outcome, window.web_session) {
-        *code = with_token_cookie(&webview, &page, std::mem::take(code));
+    if let (Outcome::Code(code), Some(page)) = (&mut outcome, &window.web_session) {
+        *code = with_token_cookie(&webview, page, std::mem::take(code));
     }
     if matches!(outcome, Outcome::Code(_)) {
         if window.web_session.is_some() {
@@ -125,7 +126,7 @@ fn with_token_cookie(
     page: &questkeep_core::auth::WebSessionPage,
     capture: String,
 ) -> String {
-    let Some(spec) = page.token_cookie else {
+    let Some(spec) = &page.token_cookie else {
         return capture;
     };
     let Ok(url) = spec.url.parse::<Url>() else {
@@ -202,7 +203,10 @@ impl ShellWebSession {
     /// Loads `url` in a hidden window on the store's profile and waits for the capture its
     /// pages end in.
     fn load(&self, provider: &str, window: &LoginWindow, url: &str) -> Result<String, String> {
-        let store_name = window.web_session.map_or(window.title, |p| p.store_name);
+        let store_name = window
+            .web_session
+            .as_ref()
+            .map_or(&window.title, |p| &p.store_name);
         let _busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
         if !window.domains.is_empty() && !matches!(window.navigation(url), Navigation::Allow) {
             return Err("The store address is not allowed for this store.".into());
@@ -214,8 +218,8 @@ impl ShellWebSession {
         let hidden = self.hidden_window(provider, Some(window), url, Some(tx))?;
         let result = rx
             .recv_timeout(SESSION_TIMEOUT)
-            .map(|code| match window.web_session {
-                Some(page) => with_token_cookie(&hidden, &page, code),
+            .map(|code| match &window.web_session {
+                Some(page) => with_token_cookie(&hidden, page, code),
                 None => code,
             });
         if result.is_ok() {
@@ -242,7 +246,7 @@ impl ShellWebSession {
             "session-{provider}-{}",
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
-        let title = window.map_or("Questkeep", |w| w.title);
+        let title = window.map_or("Questkeep", |w| &*w.title);
         let mut builder = WebviewWindowBuilder::new(&self.app, &label, WebviewUrl::External(url))
             .title(title)
             .visible(false)
@@ -251,14 +255,14 @@ impl ShellWebSession {
             // Hidden pages are throttled otherwise, which stalls the stores' session renewal.
             .background_throttling(BackgroundThrottlingPolicy::Disabled)
             .data_directory(self.profile(provider));
-        if let Some(page) = window.and_then(|w| w.web_session) {
+        if let Some(page) = window.and_then(|w| w.web_session.as_ref()) {
             builder = builder.initialization_script(page.script(true));
         }
         // Clearing the session loads nothing but about:blank.
-        let window = window.copied();
+        let window = window.cloned();
         builder
             .on_navigation(
-                move |url| match window.map(|w| w.navigation(url.as_str())) {
+                move |url| match window.as_ref().map(|w| w.navigation(url.as_str())) {
                     None => url.as_str() == "about:blank",
                     Some(Navigation::Allow) => true,
                     Some(Navigation::Block) => false,
@@ -281,10 +285,10 @@ impl ShellWebSession {
 
 impl WebSession for ShellWebSession {
     fn refresh(&self, provider: &str, window: &LoginWindow) -> Result<Option<String>, String> {
-        let Some(page) = window.web_session else {
+        let Some(page) = &window.web_session else {
             return Err("This store has no web session.".into());
         };
-        self.load(provider, window, page.url).map(Some)
+        self.load(provider, window, &page.url).map(Some)
     }
 
     fn renew(

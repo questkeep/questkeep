@@ -3,12 +3,11 @@
 //! windows. The manifest declares each part (`permissions.filesystem`, `registry`, `login`,
 //! `launcher`); everything here only runs when it did.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 
 use questkeep_store_api::auth::{
-    CAPTURE_PREFIX, CaptureRule, KeyringTokenStore, LoginWindow, TokenStore, WebSession,
+    CAPTURE_PREFIX, CaptureRule, KeyringTokenStore, LoginWindow, Text, TokenStore, WebSession,
     WebSessionPage,
 };
 use questkeep_store_api::model::{
@@ -87,13 +86,12 @@ pub struct LoginSetup {
 
 impl LoginSetup {
     /// Builds the window from `permissions.login`, reading its scripts from the plugin folder.
-    /// [`LoginWindow`] holds `&'static str`, so the texts are interned (see [`leak`]): loading
-    /// the same plugin again reuses them.
+    /// The window owns its texts, so they go with the plugin when it unloads.
     pub fn new(manifest: &PluginManifest, dir: &Path) -> Result<Option<Self>> {
         let Some(login) = &manifest.permissions.login else {
             return Ok(None);
         };
-        let script = |name: &str| -> Result<&'static str> {
+        let script = |name: &str| -> Result<Text> {
             let file = dir.join(name);
             let meta = std::fs::metadata(&file).map_err(|e| PluginError::io(&file, e))?;
             if !meta.is_file() || meta.len() > MAX_SCRIPT_BYTES {
@@ -103,7 +101,7 @@ impl LoginSetup {
                 )));
             }
             let text = std::fs::read_to_string(&file).map_err(|e| PluginError::io(&file, e))?;
-            Ok(leak(text))
+            Ok(text.into())
         };
         Ok(Some(Self {
             url: login.url.clone(),
@@ -115,104 +113,40 @@ impl LoginSetup {
 fn window_for(
     login: &LoginPermission,
     store_name: &str,
-    script: impl Fn(&str) -> Result<&'static str>,
+    script: impl Fn(&str) -> Result<Text>,
 ) -> Result<LoginWindow> {
-    let domains: Vec<&'static str> = login
+    let domains: Vec<Text> = login
         .domains
         .iter()
-        .map(|d| leak(d.to_ascii_lowercase()))
+        .map(|d| d.to_ascii_lowercase().into())
         .collect();
     let session = login
         .session
         .as_ref()
         .map(|session| -> Result<WebSessionPage> {
             Ok(WebSessionPage {
-                store_name: leak(store_name.to_string()),
-                url: leak(session.url.clone()),
+                store_name: store_name.to_string().into(),
+                url: session.url.clone().into(),
                 script: script(&session.script)?,
-                renew_url: session.renew_url.clone().map(leak),
+                renew_url: session.renew_url.clone().map(Text::from),
                 token_cookie: None,
             })
         })
         .transpose()?;
-    let rule = login
-        .capture
-        .as_ref()
-        .map(|capture| leak_rule(capture.url_prefix.clone(), capture.param.clone()));
+    let rule = login.capture.as_ref().map(|capture| CaptureRule {
+        prefix: capture.url_prefix.clone().into(),
+        param: capture.param.clone().into(),
+    });
     Ok(LoginWindow {
-        title: leak(login.title.clone()),
-        domains: leak_domains(domains),
+        title: login.title.clone().into(),
+        domains: domains.into(),
         rule,
-        user_agent: login.user_agent.clone().map(leak),
+        user_agent: login.user_agent.clone().map(Text::from),
         script: login.script.as_deref().map(script).transpose()?,
         web_session: session,
         // Page scripts report by navigating to an address below `questkeep.invalid`.
         capture: |url| url.starts_with(CAPTURE_PREFIX).then(|| url.to_string()),
     })
-}
-
-/// The text as `&'static str` for [`LoginWindow`], whose fields are static because the built-in
-/// stores write them as literals. Interned: each distinct text is kept once for the rest of the
-/// run, so loading, reloading or watching a plugin again costs nothing more; only a changed
-/// script adds its new text.
-fn leak(text: String) -> &'static str {
-    static TEXTS: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
-    let mut texts = TEXTS
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(known) = texts.get(text.as_str()).copied() {
-        return known;
-    }
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "interned once per distinct text: LoginWindow holds &'static str"
-    )]
-    let kept: &'static str = Box::leak(text.into_boxed_str());
-    texts.insert(kept);
-    kept
-}
-
-/// [`CaptureRule`]s, interned like [`leak`] does texts.
-fn leak_rule(prefix: String, param: String) -> &'static CaptureRule {
-    static RULES: OnceLock<Mutex<Vec<&'static CaptureRule>>> = OnceLock::new();
-    let rule = CaptureRule {
-        prefix: leak(prefix),
-        param: leak(param),
-    };
-    let mut rules = RULES
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(known) = rules.iter().copied().find(|known| **known == rule) {
-        return known;
-    }
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "interned once per distinct rule: LoginWindow holds &'static CaptureRule"
-    )]
-    let kept: &'static CaptureRule = Box::leak(Box::new(rule));
-    rules.push(kept);
-    kept
-}
-
-/// A domain list, interned like [`leak`] does texts.
-fn leak_domains(domains: Vec<&'static str>) -> &'static [&'static str] {
-    static LISTS: OnceLock<Mutex<Vec<&'static [&'static str]>>> = OnceLock::new();
-    let mut lists = LISTS
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(known) = lists.iter().copied().find(|known| **known == domains[..]) {
-        return known;
-    }
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "interned once per distinct list: LoginWindow holds &'static [&'static str]"
-    )]
-    let kept: &'static [&'static str] = Box::leak(domains.into_boxed_slice());
-    lists.push(kept);
-    kept
 }
 
 /// The store's id once the plugin has said it: browser profiles and the website session are
@@ -540,9 +474,9 @@ mod tests {
         assert_eq!(setup.url, "https://auth.example.com/");
         let window = setup.window;
         assert_eq!(window.title, "Sign in");
-        assert_eq!(window.domains, ["example.com"]);
-        assert_eq!(window.script, Some("var a = 1;"));
-        assert_eq!(window.web_session.unwrap().store_name, "Example");
+        assert_eq!(*window.domains, ["example.com"]);
+        assert_eq!(window.script.as_deref(), Some("var a = 1;"));
+        assert_eq!(window.web_session.as_ref().unwrap().store_name, "Example");
         // Domain lock, parameter capture and the questkeep.invalid report address.
         use questkeep_store_api::auth::Navigation;
         assert_eq!(
@@ -559,25 +493,25 @@ mod tests {
             window.navigation(report),
             Navigation::Capture(report.into())
         );
-        // Loading the plugin again keeps nothing new: the same texts are reused.
-        let again = LoginSetup::new(&manifest, tmp.path())
-            .unwrap()
-            .unwrap()
-            .window;
-        assert!(std::ptr::eq(again.script.unwrap(), window.script.unwrap()));
-        assert!(std::ptr::eq(again.domains, window.domains));
-        assert!(std::ptr::eq(again.rule.unwrap(), window.rule.unwrap()));
-        assert!(std::ptr::eq(
-            again.web_session.unwrap().script,
-            window.web_session.unwrap().script
-        ));
-        // A changed script is new text.
+        // The window owns every text, so they are freed with the plugin (review L18): nothing is
+        // kept for the rest of the run, however often the plugin loads.
+        use std::borrow::Cow;
+        let owned = |text: &Cow<'static, str>| matches!(text, Cow::Owned(_));
+        assert!(owned(&window.title));
+        assert!(matches!(window.domains, Cow::Owned(_)));
+        assert!(window.domains.iter().all(owned));
+        assert!(owned(window.script.as_ref().unwrap()));
+        let rule = window.rule.as_ref().unwrap();
+        assert!(owned(&rule.prefix) && owned(&rule.param));
+        let page = window.web_session.as_ref().unwrap();
+        assert!(owned(&page.store_name) && owned(&page.url) && owned(&page.script));
+        // A changed script is read again.
         std::fs::write(tmp.path().join("login.js"), "var a = 2;").unwrap();
         let changed = LoginSetup::new(&manifest, tmp.path())
             .unwrap()
             .unwrap()
             .window;
-        assert_eq!(changed.script, Some("var a = 2;"));
+        assert_eq!(changed.script.as_deref(), Some("var a = 2;"));
         // No login permission, no window.
         let plain = PluginManifest::parse(r#"{"id":"ex","name":"E","version":"1","apiVersion":1}"#)
             .unwrap();

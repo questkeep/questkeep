@@ -18,6 +18,7 @@
 //! asking and ends on `login_check`; then the token page is read again. A login form that stays
 //! for a few seconds means the account is really signed out.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
@@ -25,7 +26,7 @@ use serde_json::{Value, json};
 
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
-    Http, HttpRequest, LoginWindow, WebAccountSpec, WebSessionPage, is_capture,
+    Http, HttpRequest, LoginWindow, WebAccountSpec, WebSessionPage, is_capture, lit,
 };
 
 use super::EA_SOURCE;
@@ -55,18 +56,18 @@ pub const ACCOUNT_SPEC: WebAccountSpec = WebAccountSpec {
     // answers with JSON) it reports the access token, or in the hidden window a signed-out
     // session. The website login itself ends on `login_check`; the session is then read anew.
     window: LoginWindow {
-        title: "Sign in to EA",
-        domains: &[],
+        title: lit("Sign in to EA"),
+        domains: Cow::Borrowed(&[]),
         rule: None,
         user_agent: None,
         script: None,
         web_session: Some(WebSessionPage {
-            store_name: "EA",
-            url: SESSION_URL,
-            script: include_str!("session.js"),
+            store_name: lit("EA"),
+            url: lit(SESSION_URL),
+            script: lit(include_str!("session.js")),
             // The token page needs EA's session cookie, which ends with the browser; the
             // website login signs in again from the "remember me" cookie without asking.
-            renew_url: Some(LOGIN_URL),
+            renew_url: Some(lit(LOGIN_URL)),
             token_cookie: None,
         }),
         capture: |url| {

@@ -7,6 +7,7 @@
 //!
 //! Fetching and parsing are separate, so every parser is tested with fixtures.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -16,7 +17,7 @@ use super::GOG_SOURCE;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountSession, AccountStatus, AuthError, Http, HttpRequest, HttpResponse,
-    LoginWindow, TokenSet, TokenStore, UreqHttp, capture_param, plausible_code, query_param,
+    LoginWindow, TokenSet, TokenStore, UreqHttp, capture_param, lit, plausible_code, query_param,
     system_clock, url_encode,
 };
 use questkeep_store_api::model::ImportedGame;
@@ -34,8 +35,8 @@ const MAX_PAGES: u32 = 200;
 
 /// The in-app login window: GOG ends the login on the success redirect with the code.
 pub const LOGIN_WINDOW: LoginWindow = LoginWindow {
-    title: "Sign in to GOG",
-    domains: &[],
+    title: lit("Sign in to GOG"),
+    domains: Cow::Borrowed(&[]),
     rule: None,
     user_agent: None,
     script: None,

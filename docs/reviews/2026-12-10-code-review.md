@@ -124,7 +124,7 @@ Moves only, no behaviour change. The four parts touch different files.
 - all five store plugins load and scan in the hidden app;
 - mockups were shown for the M12 and M13 dialog texts.
 
-**Status:** done. L18 interns the login texts instead of an `Arc`, because `LoginWindow` holds `&'static str`; owning them in store-api is a follow-up.
+**Status:** done. For L18 the login window types own their texts (`Cow<'static, str>`), so a plugin's texts are freed when it unloads.
 
 ### D. Core speed and data safety
 

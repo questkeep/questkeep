@@ -9,27 +9,38 @@
 //! ([`WebSessionPage`]): a script on the store's pages reports what Questkeep needs by navigating
 //! to a capture address below [`CAPTURE_PREFIX`].
 
+use std::borrow::Cow;
+
+/// A text of a store window: a literal for the built-in stores, owned for plugin stores (freed
+/// with the plugin).
+pub type Text = Cow<'static, str>;
+
+/// For the built-in stores' `const` windows.
+pub const fn lit(text: &'static str) -> Text {
+    Cow::Borrowed(text)
+}
+
 /// Addresses page scripts navigate to in order to hand something over. Never loaded.
 pub const CAPTURE_PREFIX: &str = "https://questkeep.invalid/";
 
 /// The placeholder in [`WebSessionPage::script`] replaced by `true` in the hidden window.
 const REPORT_SIGNED_OUT: &str = "REPORT_SIGNED_OUT";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct LoginWindow {
     /// Window title, e.g. `Sign in to GOG`.
-    pub title: &'static str,
+    pub title: Text,
     /// Host names the window may visit (each also covers its subdomains). Empty: any https page,
     /// which is what the built-in stores use; plugins always list their domains.
-    pub domains: &'static [&'static str],
+    pub domains: Cow<'static, [Text]>,
     /// A capture rule on top of [`capture`](Self::capture): a navigation to an address starting
     /// with the rule's prefix hands over one of its query parameters. Plugins use it; the
     /// built-in stores write a `capture` function instead.
-    pub rule: Option<&'static CaptureRule>,
+    pub rule: Option<CaptureRule>,
     /// The window's user agent; `None` keeps the webview's own.
-    pub user_agent: Option<&'static str>,
+    pub user_agent: Option<Text>,
     /// Runs on every page of the login window.
-    pub script: Option<&'static str>,
+    pub script: Option<Text>,
     /// Set for stores signed in through their website session, which is kept in a persistent
     /// browser profile. Otherwise the window uses a private profile that ends with the sign-in.
     pub web_session: Option<WebSessionPage>,
@@ -42,36 +53,36 @@ pub struct LoginWindow {
 /// holds `param`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaptureRule {
-    pub prefix: &'static str,
-    pub param: &'static str,
+    pub prefix: Text,
+    pub param: Text,
 }
 
 /// A store website session: the page that renews it and the script that reports it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct WebSessionPage {
     /// The store in messages, e.g. `The Steam store` (`… did not answer in time`).
-    pub store_name: &'static str,
+    pub store_name: Text,
     /// The page a hidden window loads to read the session.
-    pub url: &'static str,
+    pub url: Text,
     /// Runs on every page of the store's windows. `var reportSignedOut = REPORT_SIGNED_OUT;`
     /// becomes `true` in the hidden window, which must also learn about a signed-out session.
-    pub script: &'static str,
+    pub script: Text,
     /// A page that signs the remembered login in again when the session page reports a
     /// signed-out session (a store whose session cookie ends with the browser, while a longer
     /// "remember me" cookie stays). It ends in a capture of the login window, or the script
     /// reports a signed-out session on it.
-    pub renew_url: Option<&'static str>,
+    pub renew_url: Option<Text>,
     /// A session cookie the page cannot read (HttpOnly) that holds what the store hands over.
     pub token_cookie: Option<TokenCookie>,
 }
 
 /// A cookie the shell reads out of the store's profile once a page has reported a capture.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct TokenCookie {
     /// The address whose cookies are read.
-    pub url: &'static str,
+    pub url: Text,
     /// The cookie's name.
-    pub name: &'static str,
+    pub name: Text,
     /// Makes the final capture address from the page's capture (`capture`) and the cookie's
     /// value; `None` keeps the page's capture as it is (a capture that needs no cookie).
     pub build: fn(capture: &str, value: &str) -> Option<String>,
@@ -100,7 +111,8 @@ impl LoginWindow {
     pub fn navigation(&self, url: &str) -> Navigation {
         let captured = self
             .rule
-            .and_then(|rule| capture_param(url, url.starts_with(rule.prefix), rule.param))
+            .as_ref()
+            .and_then(|rule| capture_param(url, url.starts_with(&*rule.prefix), &rule.param))
             .or_else(|| (self.capture)(url));
         if let Some(value) = captured {
             return if value.is_empty() {
@@ -171,8 +183,8 @@ mod tests {
 
     fn window(capture: fn(&str) -> Option<String>) -> LoginWindow {
         LoginWindow {
-            title: "Sign in",
-            domains: &[],
+            title: lit("Sign in"),
+            domains: Cow::Borrowed(&[]),
             rule: None,
             user_agent: None,
             script: None,
@@ -207,7 +219,7 @@ mod tests {
     #[test]
     fn a_window_with_domains_visits_only_those_and_their_subdomains() {
         let w = LoginWindow {
-            domains: &["gog.com"],
+            domains: vec![lit("gog.com")].into(),
             ..window(|_| None)
         };
         for url in [
@@ -232,13 +244,12 @@ mod tests {
 
     #[test]
     fn a_capture_rule_hands_a_parameter_over() {
-        static RULE: CaptureRule = CaptureRule {
-            prefix: "https://embed.gog.com/ok",
-            param: "code",
-        };
         let w = LoginWindow {
-            domains: &["gog.com"],
-            rule: Some(&RULE),
+            domains: vec![lit("gog.com")].into(),
+            rule: Some(CaptureRule {
+                prefix: lit("https://embed.gog.com/ok"),
+                param: lit("code"),
+            }),
             ..window(|_| None)
         };
         assert_eq!(
@@ -273,9 +284,9 @@ mod tests {
     #[test]
     fn session_scripts_report_signed_out_only_when_hidden() {
         let page = WebSessionPage {
-            store_name: "Store",
-            url: "https://a.test/",
-            script: "var reportSignedOut = REPORT_SIGNED_OUT;",
+            store_name: lit("Store"),
+            url: lit("https://a.test/"),
+            script: lit("var reportSignedOut = REPORT_SIGNED_OUT;"),
             renew_url: None,
             token_cookie: None,
         };
