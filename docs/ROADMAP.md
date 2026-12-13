@@ -146,7 +146,9 @@ popup's More menu, and hidden games in Explore.
   checks, link schemes, local-network rules, resource limits, dialogs themes cannot restyle, a
   warning when a local plugin replaces a registry one); faster edits and cover jobs on large
   libraries; a second start of a running game is refused; crash-safe backup restore; safer store
-  links and sign-outs; image decoding within a memory budget; one tray popup per double click.
+  links and sign-outs; image decoding within a memory budget; one tray popup per double click;
+  links open only through one check, script placeholders stay one argument each; the library view
+  updates only the games that changed; pages and dialogs that can't load show an error with Retry.
 
 ## Next
 

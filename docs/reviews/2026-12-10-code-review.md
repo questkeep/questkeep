@@ -152,7 +152,7 @@ for L21 (also `qk`, MCP and the wiki).
 - IPC payload sizes and refresh counts while covers download are measured on the demo library;
 - a mockup was shown for M27's error view.
 
-**Status:** open.
+**Status:** done. A whole view is 5.9 MB instead of 14.4 MB over IPC, without a file check per image; 100 arriving covers now read 100 single games (117 KB) instead of 100 whole views (about 1.4 GB).
 
 ### F. Entry points
 
@@ -169,7 +169,7 @@ for L21 (also `qk`, MCP and the wiki).
   remote fetch);
 - a mockup was shown for H6's script editor note.
 
-**Status:** open.
+**Status:** done. The link gate is on main: an app release waits for the 0.1.1 registry pull requests of CurseForge, Modrinth and RecompLauncher. Not tested in a real install: the NSIS PATH change (L28); the same-user pipe check against an elevated Questkeep (M4).
 
 ### G. Stores
 

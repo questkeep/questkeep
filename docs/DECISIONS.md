@@ -117,6 +117,17 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **The action row is planned from measured widths** (`planActionRow`): the tool buttons are measured named and as icons in a hidden copy, then the page picks, best first, one line with names, one line with icons, one line with Favorite/Hide/Edit folded, else Play's group on its own line with names, icons, or as many icons as fit plus "…". Measuring both forms up front avoids the flicker of trying a form and checking whether it wrapped.
 - **Shortcuts start Questkeep, not the game:** `questkeep.exe --start <id>` keeps tracking, scripts and the store launch path in one place, and the shortcut keeps working when the game moves between stores. Questkeep records each file it writes (`game_shortcuts`) and deletes only files that still point at `--start <that id>`, so a shortcut the user renamed, moved or re-targeted is never touched. The icon is the game's own executable when it starts one, else its icon PNG wrapped in an .ico (PNG-in-ICO) under `<data>/shortcut-icons`. The COM calls (IShellLinkW) need `unsafe`; the module allows it like the other platform helpers.
 - **"Newly installed" means installed by this sync, not added by it:** a store's first sync brings every installed game at once; counting those would put hundreds of shortcuts on the desktop. New entries count only when the store had been synced before; games that were already installed get shortcuts through multi-select instead. Automatic shortcuts go away when the game is uninstalled; ones the user asked for stay until the game is removed.
+- **Links open through one gate with a policy per caller** (`platform::check_uri`, review M1):
+  dangerous kinds (`file:`, script schemes, `search-ms:`, network and file paths) are refused for
+  everyone, `shell:` only as an `AppsFolder` entry; a store game opens its store's `uri_schemes()`
+  and https, links the user typed any scheme but Windows pages (`ms-…`), and web places (manuals,
+  releases) http(s) only. A refusal names the reason, so a store that emits a new kind shows up as
+  an error instead of silently opening something.
+- **Script placeholders are one argument each** (review H6): the template is split by the Windows
+  rules first and each placeholder filled inside its own argument, so a value with spaces or quotes
+  can't add arguments. `cmd.exe` re-parses its command line, so values with its special characters
+  are refused there and the error points to `%QK_…%`; code strings (`powershell -Command`) stay a
+  known gap, which the hint covers by pointing to the `QK_` variables.
 - **A game that is starting or running is not started again:** the launcher reserves the game in
   its `active` map under the lock before anything runs, so a second Play (a double click, the tray,
   `qk play`) is refused with "<name> is already running." instead of replacing the first session
@@ -842,6 +853,12 @@ Short log of choices made while building. Newest at the bottom of each section.
   4,700 entries, now under 1 ms). The auto-category worker returns before taking a recording turn
   when no category has an automatic filter. A test checks that a partial snapshot equals the same
   part of the whole one, so the log stays the same.
+- **The UI holds slim list entries and patches changed games in place** (review H5): views list
+  `GameListItem`s (no long texts, image paths without a file check); the details panel and the
+  Edit dialog load the whole game. Up to 100 changed ids are read by id and patched in; a game that
+  joins the view or moves in its sort order reloads the view. Pictures reload only on
+  `imagesChanged`. Extensions keep whole games from `games.get()`/`games.list()`; their selection
+  and menu contexts get list entries.
 - **Settings are read once and changed through `SettingsStore::update`:** reads and writes from
   several threads used to read, change and write the file each time, and two at once could lose
   one change. Hand edits of `settings.json` while Questkeep runs are overwritten; quit it first.
