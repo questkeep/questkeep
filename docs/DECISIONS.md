@@ -1034,3 +1034,23 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   came from.
 - **Plugins get the same hook** (`can_write_categories` / `write_categories`) plus a `write` flag on
   `permissions.folders`, the only way a plugin gets a read-write mount besides `/data`.
+
+## The manual
+
+- **The manual is in the repository and published to GitHub Pages, not a GitHub wiki.** A wiki
+  takes no pull requests (outsiders can only edit live, unreviewed, or not at all), has no
+  versions, and can't change in the same pull request as the code it describes.
+- **VitePress**: it runs on the Node toolchain the repository already has and checks links to
+  missing pages; `scripts/docs/check-anchors.mjs` adds the anchors. Docusaurus copies the whole
+  docs tree into the repository per version; MkDocs Material needs Python and is in maintenance
+  mode.
+- **One folder per minor version on the site, built from its tag, plus `/main/`** (like `mike`),
+  in the separate repository `questkeep.github.io`: old versions are built once and kept, so a
+  tool update can't break them, and the site sits at the organization's root without an orphan
+  branch in this repository. A version-less path forwards to the latest release (`404.html`), so
+  links from outside need no version.
+- **The docs app pushes, not the release app**: it can write to the site repository only, so the
+  key used on every push to `main` can't bypass the `main` ruleset. The release tag starts the
+  publish (pushed by an app, it starts workflows), so the Release workflow needs no docs step.
+- **Heading ids are made like GitHub's** (custom slugify), so anchors from the wiki days and in
+  issues keep working.

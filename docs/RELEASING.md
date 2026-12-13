@@ -175,6 +175,35 @@ it.
 The job asks for a token with only `contents: write` on this repository, so even a leaked token of
 a run cannot change workflows or other repositories, and it expires after an hour.
 
+## The manual on questkeep.github.io
+
+The manual (`docs/manual`, VitePress) is published to https://questkeep.github.io by
+`.github/workflows/docs.yml`, one folder per version in the
+[questkeep/questkeep.github.io](https://github.com/questkeep/questkeep.github.io) repository:
+
+- every push to `main` rebuilds `/main/`, marked as unreleased;
+- the release tag `vX.Y.Z` builds `/vX.Y/` and makes it the latest. The Release workflow needs no
+  step for it: the release app pushes the tag, and a push by an app starts workflows. A patch
+  release replaces its minor version's folder; an older patch (a re-run after a newer one) is
+  skipped;
+- **Run workflow** on Docs with a tag or `main` rebuilds that version, e.g. after fixing a page of
+  the latest release on a branch from its tag.
+
+`scripts/docs/publish.mjs` copies the build into its folder and writes `versions.json` (the
+version selector reads it), `index.html` (forwards to the latest release, or `/main/` before the
+first one) and `404.html`, which sends a path without a version (`/user/Stores`) to the same page
+of the latest release. Links from outside (README, issue forms, release notes) use those
+version-less paths.
+
+The build job has no key. The publish job runs in the `docs` Environment and pushes as the docs
+GitHub App, which can write to the site repository only. Setup (one time):
+
+1. Create the app under the organization (like the release app): Webhook inactive, **Contents:
+   Read and write** only, installed **only on `questkeep/questkeep.github.io`**.
+2. Create the `docs` Environment: deployment branches and tags `main` (branch) and `v*` (tag);
+   variable `DOCS_APP_ID` (Client ID or App ID), secret `DOCS_APP_PRIVATE_KEY` (the `.pem`).
+3. In `questkeep.github.io`, Settings, Pages: deploy from the branch `main`, folder `/`.
+
 ## Builds without the key
 
 `bundle.createUpdaterArtifacts` is `false` in `tauri.conf.json`, so `pnpm build`, CI and the

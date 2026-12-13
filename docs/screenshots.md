@@ -1,7 +1,7 @@
-# Screenshots for the wiki
+# Screenshots for the manual
 
-The wiki's screenshots show a made-up library, never a real one: no account names, real games,
-or local paths with user names. To get that library:
+The manual's screenshots (`docs/manual/images`) show a made-up library, never a real one: no
+account names, real games, or local paths with user names. To get that library:
 
 The hidden instance (`scripts/dev-hidden.ps1`) has its own build folder and library under
 `target\hidden`, separate from the user's own dev build in `target\debug` (see AGENTS.md); nothing

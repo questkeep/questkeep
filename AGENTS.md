@@ -17,10 +17,11 @@ Guide for humans and coding agents working on Questkeep.
 | Add a changeset (every user-visible PR) | `pnpm changeset add <major\|minor\|patch> <type> "summary" --slug <words>` (types and `--plugins`: `.changeset/README.md`) |
 | Show version, pending changesets, next version | `pnpm changeset status` |
 | Run the command line against a dev instance (`portable.txt` next to it: `target/debug/data`) | `cargo run -p questkeep-cli -- <args>` (or `target/debug/qk.exe`); `qk where` shows which Questkeep it reaches |
+| Preview the manual with live reload (`docs/manual`) | `pnpm --filter questkeep-manual dev` |
 | List installed Steam games (dev tool) | `cargo run -p questkeep-store-steam --example scan_steam` |
 | Build the example store plugin (needs `rustup target add wasm32-wasip2`) | `examples/plugins/example-store/build.ps1` |
 | List the programs Add game offers on this PC (dev tool) | `cargo run -p questkeep-core --example installed_programs` |
-| Made-up library for wiki screenshots (dev tool, see `docs/screenshots.md`) | `$env:CARGO_TARGET_DIR="target\hidden"; cargo run -p questkeep-core --example demo_library -- target\hidden\debug\data`, then `scripts/dev-hidden.ps1 -Demo` and `node scripts/demo-art.mjs target\hidden\debug\data` |
+| Made-up library for manual screenshots (dev tool, see `docs/screenshots.md`) | `$env:CARGO_TARGET_DIR="target\hidden"; cargo run -p questkeep-core --example demo_library -- target\hidden\debug\data`, then `scripts/dev-hidden.ps1 -Demo` and `node scripts/demo-art.mjs target\hidden\debug\data` |
 | Check executable icon extraction on real games (dev tool) | `cargo run -p questkeep-core --example exe_icons -- <out dir> <exe>...` |
 | Regenerate app icons from `assets/logo.svg` | `node scripts/make-icon.mjs && pnpm tauri icon assets/icon.svg -o src-tauri/icons` (tray glyphs: run `pnpm tauri icon assets/tray-dark.svg -o target/tray-dark`, same for `tray-light`, and copy `32x32.png`/`64x64.png` to `src-tauri/icons/tray-*.png`/`tray-*@2x.png`) |
 
@@ -239,8 +240,8 @@ the code review in `docs/reviews/`. In short:
   (calls the same `Library` function as the Tauri command), a `qk` command (`cli.rs`, `commands.rs`),
   an MCP tool in `crates/questkeep-cli/src/mcp/tools.rs` (`read` for read-only ones, `destroy` for
   ones that remove things; say in the description when it opens something on the user's PC, like
-  play/install do), and the wiki's `Command-Line-qk` page. App-only things (layout, themes,
-  settings, windows) stay out. The pipe protocol is internal; `qk --json` output and the MCP tools
+  play/install do), and the manual's `docs/manual/user/Command-Line-qk.md` page. App-only things
+  (layout, themes, settings, windows) stay out. The pipe protocol is internal; `qk --json` output and the MCP tools
   are contracts: add fields, don't rename or remove them.
 - **Command contract:** change Rust types, run `cargo test` to regenerate `ui/src/bindings`, commit
   both. Commands stay thin; logic goes into core with tests.
@@ -267,28 +268,34 @@ the code review in `docs/reviews/`. In short:
   missing) and drop finished items from Next/Later. Never write a version number there: the
   release workflow renames the heading to `## Done in vX.Y`.
 
-## Wiki
+## Manual
 
-The wiki (user manual, developer manual, plugin tutorials and references) is a separate repo,
-cloned next to this one as `../questkeep.wiki` (https://github.com/questkeep/questkeep.wiki.git).
-Read it for context on how features are meant to work and how they are explained to users.
+The manual (user manual, developer manual, plugin tutorials and references) lives in
+`docs/manual` and is published to https://questkeep.github.io by `.github/workflows/docs.yml`:
+`/main/` on every push to `main`, `/vX.Y/` for each release, with a version selector. Read it for
+context on how features are meant to work and how they are explained to users. It replaced the
+GitHub wiki, which only points there now.
 
-- **Keep it current.** A change that alters something the wiki describes (UI labels, settings,
+- **Keep it current.** A change that alters something the manual describes (UI labels, settings,
   shortcuts, behavior, the plugin API, `plugin.json`, theme variables, build steps) updates the
-  matching pages in the same piece of work. New user-visible features get documented.
-- **Layout.** `user/` and `developer/` hold the pages; GitHub flattens folders, so links are by
-  page name (`[Stores](Stores)`, `[Parameters](Theme-Reference#parameters)`). Every page must
-  be listed in `_Sidebar.md` and in its manual's `_Sidebar.md`. Images live in `images/` and are
-  embedded as `https://raw.githubusercontent.com/wiki/questkeep/questkeep/images/<name>.png`.
+  matching pages in the same pull request. New user-visible features get documented.
+- **Layout.** `user/` and `developer/` hold the pages, `images/` the screenshots. Links are
+  relative to the file (`[Stores](./Stores.md#steam)`, `![…](../images/<name>.png)`); heading ids
+  are made the way GitHub makes them. Every page must be in the sidebar in
+  `docs/manual/.vitepress/config.mts`. In page text, write placeholders as `&lt;name&gt;` or in
+  backticks: a bare `<name>` is read as an HTML tag and breaks the build.
+- **Check it:** `pnpm --filter questkeep-manual build` (fails on links to missing pages), then
+  `node scripts/docs/check-anchors.mjs` (links to missing anchors); `pnpm check` runs both.
+  `pnpm --filter questkeep-manual dev` serves it with live reload.
 - **Code in tutorials** must build and run against the current API; test it before changing it.
 - **Screenshots.** Take them yourself from the hidden test instance with the demo library
-  (`docs/screenshots.md`), without being asked: whenever a change alters something a wiki
-  screenshot shows, or adds a feature the wiki describes that can be shown, add or update the image
-  in the same piece of work (they usually fall out of the UI check above). Only when they show no personal data: no account names, real library, local
-  paths with user names, or keys. Otherwise don't take them: add a placeholder
-  `<!-- SCREENSHOT: images/<name>.png — what it must show -->` above the image link and tell the
-  user which screenshots are needed. Updating a screenshot that a change made outdated counts too.
-- The wiki is its own git repo: commit and push it only when asked, like this one.
+  (`docs/screenshots.md`), without being asked: whenever a change alters something a manual
+  screenshot shows, or adds a feature the manual describes that can be shown, add or update the
+  image in the same piece of work (they usually fall out of the UI check above). Only when they show
+  no personal data: no account names, real library, local paths with user names, or keys.
+  Otherwise don't take them: add a placeholder `<!-- SCREENSHOT: images/<name>.png — what it must
+  show -->` where the image goes and tell the user which screenshots are needed. Updating a
+  screenshot that a change made outdated counts too.
 
 ## Sub-agent policy
 
