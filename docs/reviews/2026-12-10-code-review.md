@@ -97,7 +97,7 @@ Moves only, no behaviour change. The four parts touch different files.
 - the README explains the SmartScreen warning;
 - a dry run on GitHub passes (dispatched only with the user's OK).
 
-**Status:** done (`329a403`, `85474ec`, `1b20597`); the dry run waits for the `release` Environment setup.
+**Status:** done (`f737cc4`, `44b9c3f`, `e6bebdf`); the dry run waits for the `release` Environment setup.
 
 ### B. Plugin repositories
 
@@ -124,7 +124,7 @@ Moves only, no behaviour change. The four parts touch different files.
 - all five store plugins load and scan in the hidden app;
 - mockups were shown for the M12 and M13 dialog texts.
 
-**Status:** done (`65c3141`…`c4bab46` on main as cherry-picks). L18 interns the login texts instead of an `Arc`, because `LoginWindow` holds `&'static str`; owning them in store-api is a follow-up.
+**Status:** done. L18 interns the login texts instead of an `Arc`, because `LoginWindow` holds `&'static str`; owning them in store-api is a follow-up.
 
 ### D. Core speed and data safety
 
