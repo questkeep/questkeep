@@ -20,8 +20,12 @@ pnpm changeset status                                 # current version, pending
 ```
 
 - Add one per user-visible change, written as `.changeset/README.md` describes (wording, and
-  updating pending changesets a later change makes outdated). Docs/CI-only changes need none. CI posts a warning (never a
-  failure) on pull requests that change code without adding one.
+  updating pending changesets a later change makes outdated). Docs/CI-only changes need none.
+- The **Changeset required** check (`changeset.yml`) fails a pull request that changes code without
+  adding or editing a changeset. Not needed for changes to `docs/`, `.github/`, markdown files or
+  `mise.toml` only, for Dependabot's pull requests (dependency updates stay out of the notes),
+  and for pull requests with the `no changeset` label (refactoring, tests, build scripts: nothing
+  users notice). Setting the label re-runs only that check.
 - **Release notes**: the changes for players grouped by `type` (breaking, security, features,
   improvements, performance, fixes), then "🧩 For plugin authors" with the changesets that have
   `plugins`, grouped the same way and tagged `[Store]`, `[Extension]`, `[Theme]`. The tool

@@ -1,0 +1,72 @@
+name: Changeset
+
+# Fails a pull request that changes code without adding (or editing) a changeset, so it shows as a
+# red check on the pull request. Its own workflow: adding or removing a label re-runs only this
+# check, not the whole CI. Whether the existing changesets are well formed is checked by CI's
+# "Changeset files" job.
+#
+# No changeset is needed when:
+# - only docs/, .github/, markdown files or mise.toml changed (the toolchain pull requests),
+# - Dependabot opened the pull request (dependency updates are not in the release notes),
+# - the pull request has the "no changeset" label (a code change nobody notices: refactoring,
+#   tests, build scripts). Only people with triage access can set labels.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: changeset-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changeset:
+    name: Changeset required
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Every label change re-runs the whole check (no job-level `if` on the label's name): a
+      # skipped run would count as passing for any label.
+      - name: Code changes come with a changeset
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          NO_CHANGESET_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'no changeset') }}
+        run: |
+          pass() {
+            echo "$1"
+            echo "$1" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+
+          if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+            pass "Dependency update by Dependabot: no changeset needed."
+          fi
+          if [ "$NO_CHANGESET_LABEL" = "true" ]; then
+            pass "Labeled \"no changeset\": no changeset needed."
+          fi
+
+          # Added, changed or renamed files; a deleted changeset doesn't count as one.
+          changed="$(git diff --name-only --diff-filter=d "origin/${BASE_REF}...HEAD")"
+          code="$(printf '%s\n' "$changed" | grep -Ev '^$|^docs/|^\.github/|\.md$|^mise\.toml$' || true)"
+          if [ -z "$code" ]; then
+            pass "Only docs, workflow, markdown or toolchain files changed: no changeset needed."
+          fi
+          if printf '%s\n' "$changed" | grep -v '^\.changeset/README\.md$' | grep -Eq '^\.changeset/[^/]+\.md$'; then
+            pass "Changeset found."
+          fi
+
+          message="This pull request changes code but adds or edits no changeset. If the change is user-visible, run 'pnpm changeset add <major|minor|patch> <type> \"summary\" --slug <words>' (see .changeset/README.md). If it isn't (refactoring, tests, build scripts), add the \"no changeset\" label."
+          echo "::error title=No changeset::${message}"
+          {
+            echo "### No changeset"
+            echo
+            echo "$message"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1

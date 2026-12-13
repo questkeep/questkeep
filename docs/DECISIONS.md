@@ -263,6 +263,10 @@ Short log of choices made while building. Newest at the bottom of each section.
   each file's history (`git log --follow`) and asks GitHub's GraphQL API for the commits' pull
   requests and logins, so nobody writes them by hand and renames or later edits count too. Commits
   without a changeset are not listed: the changesets are the notes.
+- **A missing changeset fails its own workflow, with a `no changeset` label to opt out.** A warning
+  annotation went unseen on the pull request. Its own workflow (`changeset.yml`) so a label change
+  re-runs only that check; it re-runs on every label change, since a skipped run would pass for
+  any label. Dependabot needs none: dependency updates stay out of the release notes.
 
 ## Linux stores
 

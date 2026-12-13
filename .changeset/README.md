@@ -46,7 +46,9 @@ Add Epic, GOG and Xbox providers.
   pnpm changeset status
   ```
 
-Docs-only, CI-only and refactoring changes need no changeset. See `docs/RELEASING.md`.
+Docs-only, CI-only, refactoring changes and dependency updates need no changeset. A pull request
+that changes code without one fails the "Changeset required" check; give it the `no changeset` label when
+nothing changes for users. See `docs/RELEASING.md`.
 
 ## Writing the text
 

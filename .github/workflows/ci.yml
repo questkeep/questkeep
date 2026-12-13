@@ -60,10 +60,6 @@ jobs:
           node --test scripts/check-patterns.test.mjs
           node scripts/check-patterns.mjs
 
-      - name: Changesets
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: pnpm changeset check
-
       - name: rustfmt
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: cargo fmt --all --check
@@ -180,9 +176,6 @@ jobs:
           node --test scripts/check-patterns.test.mjs
           node scripts/check-patterns.mjs
 
-      - name: Changesets
-        run: pnpm changeset check
-
       - name: clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
@@ -218,27 +211,23 @@ jobs:
           # permission).
           advanced-security: false
 
-  changeset:
-    name: Changeset reminder
-    if: github.event_name == 'pull_request'
+  # The pending changesets are well formed: file names, headers, .changeset/config.json. Whether a
+  # pull request needs one is the "Changeset required" check (changeset.yml).
+  changesets:
+    name: Changeset files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
 
-      # Informational only: never fails the build.
-      - name: Warn when a code change has no changeset
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-          code="$(printf '%s\n' "$changed" | grep -Ev '^$|^docs/|^\.github/|\.md$' || true)"
-          if [ -z "$code" ]; then
-            echo "Only docs, workflow or markdown files changed: no changeset needed."
-          elif printf '%s\n' "$changed" | grep -Eq '^\.changeset/.+\.md$'; then
-            echo "Changeset found."
-          else
-            echo "::warning title=No changeset::This pull request changes code but adds no changeset. If the change is user-visible, run 'pnpm changeset add <major|minor|patch> \"summary\" --slug <words>' (see .changeset/README.md)."
-          fi
+      # Node and pnpm for the changeset command (@questkeep/changeset, a root dev dependency).
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: node pnpm
+
+      - name: Install the changeset tool
+        run: pnpm install --frozen-lockfile --filter questkeep-workspace
+
+      - name: Check the changesets
+        run: pnpm changeset check
