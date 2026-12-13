@@ -18,6 +18,7 @@ const steps = [
       ]
     : []),
   ["release scripts", "node", ["--test", "scripts/release/*.test.mjs"], root],
+  ["docs scripts", "node", ["--test", "scripts/docs/*.test.mjs"], root],
   [
     "conventions",
     "node",
@@ -36,6 +37,13 @@ const steps = [
   ["oxlint", "pnpm", ["lint", "--deny-warnings"], ui],
   ["tsc", "pnpm", ["typecheck"], ui],
   ["vitest", "pnpm", ["test"], ui],
+  // The manual (docs/manual): VitePress fails on links to missing pages, the script on anchors.
+  [
+    "manual",
+    "pnpm",
+    ["--filter", "questkeep-manual", "build", "&&", "node", "scripts/docs/check-anchors.mjs"],
+    root,
+  ],
 ];
 
 const failed = [];

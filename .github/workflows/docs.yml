@@ -1,0 +1,151 @@
+name: Docs
+
+# Publishes the manual (docs/manual) to https://questkeep.github.io. The site always holds the
+# latest release:
+# - a release tag vX.Y.Z (pushed by the Release workflow as the release app, so it starts this
+#   workflow) replaces the site with that release's pages;
+# - started by hand, it publishes the branch it runs on (main before the first release with a
+#   manual; release-docs with fixes for the released pages), or the ref given as input.
+# A tag older than the newest release is refused. Pull requests only build the manual: that is
+# CI's "Manual" job.
+#
+# The build runs VitePress and its dependencies without any key; only the publish job gets the
+# docs app's token, and that token can write to questkeep.github.io alone. The docs Environment
+# lets main, release-docs and v* tags publish.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag to publish (empty = the branch this runs on)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the manual
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Check the ref and find its release
+        id: version
+        env:
+          REF: ${{ inputs.ref || github.ref }}
+        run: |
+          if [ ! -f docs/manual/package.json ]; then
+            echo "::error::${REF} has no docs/manual (released before the manual moved out of the wiki)."
+            exit 1
+          fi
+          version="$(node scripts/docs/version.mjs "$REF")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Publishing ${REF} as ${version:-no release}."
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: node pnpm
+          # Its output is published: no tool cache another workflow could have filled.
+          cache: false
+
+      - name: Install VitePress
+        run: pnpm install --frozen-lockfile --filter questkeep-manual
+
+      - name: Build
+        env:
+          DOCS_VERSION: ${{ steps.version.outputs.version }}
+        run: pnpm --filter questkeep-manual build
+
+      - name: Check anchors
+        run: node scripts/docs/check-anchors.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manual
+          path: docs/manual/.vitepress/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Publish to questkeep.github.io
+    needs: build
+    runs-on: ubuntu-latest
+    # The docs app's key lives here (main, release-docs and v* tags only).
+    environment: docs
+    # One publish at a time, none cancelled: each one commits to the site.
+    concurrency:
+      group: docs-publish
+      cancel-in-progress: false
+    steps:
+      - name: Check the docs app is configured
+        env:
+          APP_ID: ${{ vars.DOCS_APP_ID }}
+          HAS_KEY: ${{ secrets.DOCS_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -z "$APP_ID" ] || [ "$HAS_KEY" != "true" ]; then
+            echo "::error::The docs Environment needs the variable DOCS_APP_ID and the secret DOCS_APP_PRIVATE_KEY (see docs/RELEASING.md)."
+            exit 1
+          fi
+
+      - name: Get a token of the docs app
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.DOCS_APP_ID }}
+          private-key: ${{ secrets.DOCS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: questkeep.github.io
+          permission-contents: write
+
+      # The publish script of the branch or tag this runs on, not of the published ref.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/docs
+          persist-credentials: false
+
+      # Keeps the checkout's credentials (the docs app's token): this job pushes to the site.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        with:
+          repository: ${{ github.repository_owner }}/questkeep.github.io
+          token: ${{ steps.app-token.outputs.token }}
+          path: site
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: manual
+          path: ${{ runner.temp }}/manual
+
+      - name: Replace the site with this manual
+        run: node scripts/docs/publish.mjs site "$RUNNER_TEMP/manual"
+
+      - name: Commit and push
+        working-directory: site
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SOURCE: ${{ inputs.ref || github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA: ${{ github.sha }}
+        run: |
+          bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git commit -m "docs: manual ${VERSION:-unreleased} from questkeep/questkeep ${SOURCE}" \
+            -m "Workflow commit: ${SHA}"
+          git push

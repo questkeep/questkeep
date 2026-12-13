@@ -194,6 +194,32 @@ jobs:
       - name: Build app (debug, no bundle)
         run: pnpm tauri build --debug --no-bundle
 
+  # The manual (docs/manual) builds, without links to missing pages or anchors. Publishing it to
+  # questkeep.github.io is docs.yml.
+  manual:
+    name: Manual
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: node pnpm
+
+      - name: Install VitePress
+        run: pnpm install --frozen-lockfile --filter questkeep-manual
+
+      - name: Docs scripts
+        run: node --test scripts/docs/*.test.mjs
+
+      - name: Build the manual
+        run: pnpm --filter questkeep-manual build
+
+      - name: Check anchors
+        run: node scripts/docs/check-anchors.mjs
+
   # Security audit of the workflows (docs/CONVENTIONS.md, rule 13): unpinned actions, secrets
   # passed too widely, template injection, credentials left in checkouts.
   zizmor:
@@ -238,7 +264,7 @@ jobs:
   # be skipped, and a skipped required check counts as passed.
   ci-passed:
     name: CI passed
-    needs: [windows, windows-build, linux, zizmor, changesets]
+    needs: [windows, windows-build, linux, manual, zizmor, changesets]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

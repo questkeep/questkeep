@@ -1,0 +1,15 @@
+/* Questkeep's accent (ui/src/theme.css: #7c9cff dark, #3d5fd9 light) as VitePress's brand. */
+:root {
+  --vp-c-brand-1: #3d5fd9;
+  --vp-c-brand-2: #3351c0;
+  --vp-c-brand-3: #2a45a8;
+  --vp-c-brand-soft: rgba(61, 95, 217, 0.14);
+  --vp-home-hero-name-color: #3d5fd9;
+}
+.dark {
+  --vp-c-brand-1: #7c9cff;
+  --vp-c-brand-2: #6a8cf5;
+  --vp-c-brand-3: #3d5fd9;
+  --vp-c-brand-soft: rgba(124, 156, 255, 0.16);
+  --vp-home-hero-name-color: #7c9cff;
+}

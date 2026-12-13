@@ -1034,3 +1034,26 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   came from.
 - **Plugins get the same hook** (`can_write_categories` / `write_categories`) plus a `write` flag on
   `permissions.folders`, the only way a plugin gets a read-write mount besides `/data`.
+
+## The manual
+
+- **The manual is in the repository and published to GitHub Pages, not a GitHub wiki.** A wiki
+  takes no pull requests (outsiders can only edit live, unreviewed, or not at all), shows
+  unreleased changes as soon as they are written, and can't change in the same pull request as
+  the code it describes.
+- **VitePress**: it runs on the Node toolchain the repository already has and checks links to
+  missing pages; `scripts/docs/check-anchors.mjs` adds the anchors. MkDocs Material needs Python
+  and is in maintenance mode.
+- **The site shows only the latest release, not a version per release or `main`.** Installed
+  copies update themselves, so readers run the latest release; pages say from which version
+  something changed, which serves plugin authors with `min_app` too. `main` has no installer,
+  and its pages are readable on GitHub. One version means stable root URLs, no version selector,
+  and fixes that never go into several versions. Fixes to the released pages go out from the
+  `release-docs` branch (made from the tag) or with the next release.
+- **The site is the separate repository `questkeep.github.io`**: it sits at the organization's
+  root, and this repository gets no orphan branch of build output.
+- **The docs app pushes, not the release app**: it can write to the site repository only, so its
+  key can't bypass the `main` ruleset. The release tag starts the publish (pushed by an app, it
+  starts workflows), so the Release workflow needs no docs step.
+- **Heading ids are made like GitHub's** (custom slugify), so anchors from the wiki days and in
+  issues keep working.

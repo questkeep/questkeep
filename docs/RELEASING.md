@@ -175,6 +175,36 @@ it.
 The job asks for a token with only `contents: write` on this repository, so even a leaked token of
 a run cannot change workflows or other repositories, and it expires after an hour.
 
+## The manual on questkeep.github.io
+
+The manual (`docs/manual`, VitePress) is published to https://questkeep.github.io by
+`.github/workflows/docs.yml` into the
+[questkeep/questkeep.github.io](https://github.com/questkeep/questkeep.github.io) repository. The
+site always shows the **latest release**, at the root (`/user/Stores`); the top bar names it. `main`
+is not published: its pages are readable in `docs/manual` on GitHub.
+
+- **A release** publishes itself: the release app pushes the tag `vX.Y.Z`, and a push by an app
+  starts workflows, so the Release workflow needs no docs step. A tag older than the newest release
+  is refused, so a re-run can't bring back older pages.
+- **A fix to the released pages** (a typo, a wrong setting name) waits for the next release, or:
+  create the branch `release-docs` from the release tag (`git switch -C release-docs vX.Y.Z`),
+  cherry-pick or make the fix, push it, then **Actions → Docs → Run workflow** with "Use workflow
+  from: release-docs". The top bar still names the release the branch was made from. Delete the
+  branch afterwards, or reset it the next time.
+- **Before the first release with a manual** (v0.9.0 has none), run the workflow once from `main`.
+
+`scripts/docs/publish.mjs` replaces everything in the site repository except its `README.md`,
+`.nojekyll` and `CNAME`.
+
+The build job has no key. The publish job runs in the `docs` Environment and pushes as the docs
+GitHub App, which can write to the site repository only. Setup (one time):
+
+1. Create the app under the organization (like the release app): Webhook inactive, **Contents:
+   Read and write** only, installed **only on `questkeep/questkeep.github.io`**.
+2. Create the `docs` Environment: deployment branches and tags `main` and `release-docs`
+   (branches) and `v*` (tag); variable `DOCS_APP_ID` (Client ID or App ID), secret `DOCS_APP_PRIVATE_KEY` (the `.pem`).
+3. In `questkeep.github.io`, Settings, Pages: deploy from the branch `main`, folder `/`.
+
 ## Builds without the key
 
 `bundle.createUpdaterArtifacts` is `false` in `tauri.conf.json`, so `pnpm build`, CI and the

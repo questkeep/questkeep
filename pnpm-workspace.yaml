@@ -1,8 +1,13 @@
 packages:
   - ui
+  - docs/manual
 
 # Supply-chain safety: only install package versions published at least 2 days ago (in minutes).
 minimumReleaseAge: 2880
 # Our own release tooling may be used as soon as it is published.
 minimumReleaseAgeExclude:
   - "@questkeep/changeset"
+# esbuild (VitePress's Vite 5) installs its binary as an optional dependency; its install script
+# only checks that binary, so it stays off.
+allowBuilds:
+  esbuild: false
