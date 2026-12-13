@@ -221,8 +221,10 @@ the code review in `docs/reviews/`. In short:
   `record_*` turn.
 - More than one write per user action runs in one transaction.
 
-- **Commits:** Conventional Commits (`feat(core): ...`, `fix(ui): ...`, `docs: ...`), small,
-  straight to `main` while bootstrapping. Keep `main` green.
+- **Commits:** Conventional Commits (`feat(core): ...`, `fix(ui): ...`, `docs: ...`), small.
+  `main` takes no direct pushes (ruleset): every change goes through a pull request, which needs
+  the checks **CI passed** and **Changeset required** (a code change without a user-visible effect
+  gets the `no changeset` label). Keep `main` green.
 - **Rust:** no `unwrap()`/`expect()` outside tests (clippy enforces it); errors are `CoreError`
   with user-readable messages. Log with `tracing`. Core stays sync (threads, not async).
 - **Ported logic:** re-implement, never copy C#. Mark files with
