@@ -57,6 +57,8 @@ jobs:
         if: steps.version.outputs.version != ''
         with:
           install_args: node pnpm
+          # Its output is published: no tool cache another workflow could have filled.
+          cache: false
 
       - name: Install VitePress
         if: steps.version.outputs.version != ''
