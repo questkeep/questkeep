@@ -26,6 +26,7 @@ pub const ICON: &str = include_str!("../icon.svg");
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,7 +36,7 @@ use chrono::DateTime;
 use serde::Deserialize;
 
 use questkeep_store_api::auth::{
-    AccountAuth, LoginWindow, WebAccount, WebAccountSpec, WebSessionPage, capture_whole,
+    AccountAuth, LoginWindow, WebAccount, WebAccountSpec, WebSessionPage, capture_whole, lit,
 };
 use questkeep_store_api::model::{ImportedGame, PlayAction};
 use questkeep_store_api::protobuf::{Field, bytes_field, fields, string_field, varint_field};
@@ -72,15 +73,15 @@ pub const ACCOUNT_SPEC: WebAccountSpec = WebAccountSpec {
     // session is still valid) it reads the owned games and the BattleTag with the page's own
     // session and reports them. On a login page the hidden window reports a signed-out session.
     window: LoginWindow {
-        title: "Sign in to Battle.net",
-        domains: &[],
+        title: lit("Sign in to Battle.net"),
+        domains: Cow::Borrowed(&[]),
         rule: None,
         user_agent: None,
         script: None,
         web_session: Some(WebSessionPage {
-            store_name: "Battle.net",
-            url: SESSION_URL,
-            script: include_str!("session.js"),
+            store_name: lit("Battle.net"),
+            url: lit(SESSION_URL),
+            script: lit(include_str!("session.js")),
             renew_url: None,
             token_cookie: None,
         }),

@@ -13,6 +13,7 @@
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -26,8 +27,8 @@ use super::AMAZON_SOURCE;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountSession, AccountStatus, AuthError, Clock, Http, HttpRequest, HttpResponse,
-    LoginWindow, REFRESH_MARGIN_SECS, TokenSet, TokenStore, UreqHttp, https_host, plausible_code,
-    query_param, system_clock,
+    LoginWindow, REFRESH_MARGIN_SECS, TokenSet, TokenStore, UreqHttp, https_host, lit,
+    plausible_code, query_param, system_clock,
 };
 use questkeep_store_api::model::ImportedGame;
 
@@ -54,12 +55,12 @@ const FUEL_PRODUCT_LINE: &str = "Twitch:FuelEntitlement";
 /// launcher's own browser, hence its user agent. The login returns to Amazon's front page with the
 /// code in the query; other amazon.com pages (the login itself) load normally.
 pub const LOGIN_WINDOW: LoginWindow = LoginWindow {
-    title: "Sign in to Amazon Games",
-    domains: &[],
+    title: lit("Sign in to Amazon Games"),
+    domains: Cow::Borrowed(&[]),
     rule: None,
-    user_agent: Some(
+    user_agent: Some(lit(
         "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) @amzn/aga-electron-platform/1.0.0 Chrome/78.0.3904.130 Electron/7.1.9 Safari/537.36",
-    ),
+    )),
     script: None,
     web_session: None,
     capture: |url| {

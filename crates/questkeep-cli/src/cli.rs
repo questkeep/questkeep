@@ -232,7 +232,7 @@ pub struct Filters {
     /// Start from a saved view's filters and sort (by name or id).
     #[arg(long)]
     pub view: Option<String>,
-    /// More filters as the library's filter group (JSON, see the wiki).
+    /// More filters as the library's filter group (JSON, see the manual).
     #[arg(long, value_name = "JSON")]
     pub filter: Option<String>,
     /// At most this many games.

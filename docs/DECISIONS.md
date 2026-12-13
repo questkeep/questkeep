@@ -950,8 +950,8 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   - The install, update and permission dialogs draw in a shadow root with the default theme
     (`TrustedSurface`), so theme or extension CSS cannot hide or restyle what a plugin asks for. Its
     host stops keys from reaching the app's shortcuts, so dialogs inside listen on their own element.
-  - Login window texts are interned (each distinct string kept once) instead of leaked per load:
-    `LoginWindow` holds `&'static str` across all stores; owning them in store-api is a follow-up.
+  - Login window texts are `Cow<'static, str>`: the built-in stores keep their literals in `const`
+    windows, plugin stores own theirs, so a plugin's texts go when it unloads (L18).
 
 ## Plugin registry
 

@@ -7,6 +7,7 @@
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -19,7 +20,7 @@ use super::web::{self, CatalogItem, LibraryRecord};
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountSession, AccountStatus, AuthError, Clock, Http, HttpRequest, HttpResponse,
-    LoginWindow, REFRESH_MARGIN_SECS, TokenSet, TokenStore, UreqHttp, capture_param,
+    LoginWindow, REFRESH_MARGIN_SECS, TokenSet, TokenStore, UreqHttp, capture_param, lit,
     plausible_code, system_clock, url_encode,
 };
 use questkeep_store_api::model::ImportedGame;
@@ -56,11 +57,11 @@ const CAPTURE_URL: &str = "https://questkeep.invalid/epic-auth";
 
 /// The in-app login window. `login.js` runs on every page but only acts on the redirect page.
 pub const LOGIN_WINDOW: LoginWindow = LoginWindow {
-    title: "Sign in to Epic Games",
-    domains: &[],
+    title: lit("Sign in to Epic Games"),
+    domains: Cow::Borrowed(&[]),
     rule: None,
     user_agent: None,
-    script: Some(include_str!("login.js")),
+    script: Some(lit(include_str!("login.js"))),
     web_session: None,
     capture: |url| {
         let matches = url.starts_with(CAPTURE_URL) || url.starts_with(LAUNCHER_REDIRECT);

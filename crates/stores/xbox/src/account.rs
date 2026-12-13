@@ -16,6 +16,7 @@
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -27,7 +28,7 @@ use super::XBOX_SOURCE;
 use questkeep_store_api::ProviderError;
 use questkeep_store_api::auth::{
     AccountAuth, AccountSession, AccountStatus, AuthError, Clock, Http, HttpRequest, HttpResponse,
-    LoginWindow, TokenSet, TokenStore, UreqHttp, capture_param, query_param, system_clock,
+    LoginWindow, TokenSet, TokenStore, UreqHttp, capture_param, lit, query_param, system_clock,
     url_encode,
 };
 use questkeep_store_api::model::{Achievement, Achievements, ImportedGame};
@@ -52,8 +53,8 @@ const XSTS_MARGIN_SECS: i64 = 5 * 60;
 /// The in-app login window: Microsoft ends the login on a blank page at
 /// `oauth20_desktop.srf?code=...`.
 pub const LOGIN_WINDOW: LoginWindow = LoginWindow {
-    title: "Sign in to Xbox",
-    domains: &[],
+    title: lit("Sign in to Xbox"),
+    domains: Cow::Borrowed(&[]),
     rule: None,
     user_agent: None,
     script: None,
