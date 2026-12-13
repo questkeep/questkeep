@@ -428,7 +428,7 @@ pub fn all() -> Vec<Tool> {
                 starts_programs: true,
             },
         ),
-        change(
+        tool(
             "write_store_categories",
             "Write categories to a store",
             "Gives a store the user's categories of its games (Steam collections, GOG Galaxy tags) and backs up the store's file first. Does nothing and answers status clientRunning while the store's client is running: ask the user to close it, then call again.",
@@ -438,6 +438,11 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["store"],
             ),
+            // Changes the store's own files, outside the library.
+            Hints {
+                open_world: true,
+                ..Hints::CHANGE
+            },
         ),
         tool(
             "restore_store_categories",
@@ -449,10 +454,12 @@ pub fn all() -> Vec<Tool> {
                 }),
                 &["store"],
             ),
-            false,
-            true,
-            true,
-            false,
+            // Overwrites the store's own files (changes made there since are lost).
+            Hints {
+                destructive: true,
+                open_world: true,
+                ..Hints::CHANGE
+            },
         ),
         tool(
             "scan_stores",
