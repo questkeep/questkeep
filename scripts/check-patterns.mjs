@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Source checks that no linter covers: patterns docs/CONVENTIONS.md forbids. Each rule names its
-// convention; `allow` lists files where the pattern is the sanctioned use. Runs in `pnpm check`.
+// convention; `allow` lists files where the pattern is the sanctioned use. Runs in `pnpm check`
+// (and on its own: `node scripts/check-patterns.mjs`).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
