@@ -1,4 +1,5 @@
 ---
 bump: patch
+type: security
 ---
-Themes load images and fonts only from their own plugin or from data: URLs; plugin store icons are cleaned before they are shown.
+Themes can no longer load images or fonts from the web, and the icons of store plugins are cleaned before they are shown.

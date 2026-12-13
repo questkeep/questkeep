@@ -7,5 +7,6 @@
     { "path": "crates/questkeep-core/Cargo.toml", "type": "toml" },
     { "path": "Cargo.lock", "type": "cargo-lock" },
     { "path": "docs/ROADMAP.md", "type": "roadmap" }
-  ]
+  ],
+  "extensions": ["scripts/release/changeset-plugins.mjs"]
 }

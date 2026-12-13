@@ -158,20 +158,22 @@ pub fn show(app: &AppHandle) {
 
 /// Release notes of the pretend update: long enough to scroll, with the markdown real notes use.
 const FAKE_NOTES: &str = "A pretend update for testing (`QUESTKEEP_FAKE_UPDATE`).\n\n\
-### Minor changes\n\n\
-- Grouped views can list their groups beside the games: turn on **Show groups as a list** in the Group by menu.\n\
-- New Statistics page below Home: playtime over time, an activity calendar and fun facts.\n\
-- Stores can be put in your own order: drag them by their handle under Settings → Stores and accounts.\n\
-- Stores sync automatically every 15 minutes in the background.\n\
-- Installs started from Questkeep are watched until the store finishes them.\n\
-- Releases now include a portable Windows exe and an rpm package for Fedora.\n\n\
-### Patch changes\n\n\
-- Settings → General is grouped into Syncing, Playtime, Start page, Sorting and Window and tray.\n\
-- Completion statuses in Settings move by dragging their handle.\n\
+### ⚠️ Breaking changes\n\n\
+- Changes to settings.json made by hand while Questkeep runs no longer take effect. ([`1eb2be7`](https://github.com/questkeep/questkeep/commit/1eb2be7)) by @octocat\n\n\
+### ✨ New features\n\n\
+- Grouped views can list their groups beside the games: turn on **Show groups as a list** in the Group by menu. ([#12](https://github.com/questkeep/questkeep/pull/12)) by @octocat\n\
+- New Statistics page below Home: playtime over time, an activity calendar and fun facts. ([#13](https://github.com/questkeep/questkeep/pull/13)) by @octocat, @hubot\n\
+- Stores can be put in your own order: drag them by their handle under Settings > Stores and accounts.\n\
+- Stores sync automatically every 15 minutes in the background.\n\n\
+### 🐛 Bug fixes\n\n\
 - Fixed EA and Battle.net signing out.\n\
 - Games scrolling under a pinned group header fade out.\n\
-- Details from each site are downloaded once per game.\n\
-- See the [release page](https://github.com/questkeep/questkeep/releases) for more.\n";
+- Details from each site are downloaded once per game.\n\n\
+### 🧩 For plugin authors\n\n\
+#### ✨ New features\n\n\
+- [Extension] Plugins can listen for `imagesChanged`.\n\
+- [Store, Theme] Plugins can have an icon.\n\n\
+See the [release page](https://github.com/questkeep/questkeep/releases) for more.\n";
 
 /// Debug builds never see real updates; `QUESTKEEP_FAKE_UPDATE=<version>` pretends one exists, to
 /// try the title bar and tray entries (installing it does nothing).

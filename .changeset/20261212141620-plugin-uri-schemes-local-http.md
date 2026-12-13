@@ -1,4 +1,5 @@
 ---
 bump: minor
+type: security
 ---
-Store plugins declare the kinds of links they open in permissions.launcher.uriSchemes; Questkeep opens only those and https links for them. Plain http:// permissions are now only for this PC and the local network (with an optional port).
+Questkeep opens only the kinds of links a store plugin declares, and web links. Store plugins reach plain http:// addresses only on this PC and your local network.

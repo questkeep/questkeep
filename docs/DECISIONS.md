@@ -250,6 +250,19 @@ Short log of choices made while building. Newest at the bottom of each section.
   `.changeset/config.json`. npmjs rather than GitHub Packages because GitHub's npm registry needs
   a token even for public packages, which would hit every plugin author. Excluded from
   `minimumReleaseAge` so a new release of our own tool can be used at once.
+- **Release notes are grouped by a changeset's `type`, not its `bump`.** Below 1.0 the bump says
+  little (fixes shipped as `minor`, features as `patch`), and readers look for "what broke" and
+  "what's new". Changes for plugin authors carry `plugins: [store|extension|theme|all]` and get a
+  part of their own: one field instead of an audience plus a plugin kind that could disagree.
+  Both readers of one change get a changeset each, since each needs other words.
+- **`plugins` is an extension of the changeset tool, not part of it.** The tool is shared with
+  repositories that have no plugins, so it offers hooks (header keys, parts of the notes, bullet
+  text) and this repository defines `plugins` in `scripts/release/changeset-plugins.mjs`. The
+  module is typed by a type-only import of the package's declarations, so it loads without it.
+- **The notes name pull requests and authors from git, not from the changeset.** The tool follows
+  each file's history (`git log --follow`) and asks GitHub's GraphQL API for the commits' pull
+  requests and logins, so nobody writes them by hand and renames or later edits count too. Commits
+  without a changeset are not listed: the changesets are the notes.
 
 ## Linux stores
 

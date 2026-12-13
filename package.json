@@ -13,7 +13,7 @@
     "changeset": "questkeep-changeset"
   },
   "devDependencies": {
-    "@questkeep/changeset": "^1.0.0",
+    "@questkeep/changeset": "^2.0.0",
     "@tauri-apps/cli": "^2.0.0"
   }
 }

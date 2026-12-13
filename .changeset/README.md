@@ -7,19 +7,42 @@ tooling.
 ```md
 ---
 bump: minor   # major | minor | patch
+type: feat    # breaking | security | feat | improve | perf | fix
 ---
 Add Epic, GOG and Xbox providers.
 ```
 
 - `bump` is required. The release uses the highest bump of all pending files (major > minor > patch).
   Below 1.0 this is plain semver too: `major` on 0.x goes to 1.0.0.
-- The body is the release-note text (one bullet in the notes). Write it for players, not developers.
+- `type` is required and picks the section of the release notes, in this order:
+  - `breaking` (⚠️ Breaking changes): something works differently or is refused now, and people
+    may have to act (edit a file, sign in again, change a script or a plugin).
+  - `security` (🔒 Security): a hole closed, a check added, privacy protected.
+  - `feat` (✨ New features): something that could not be done before.
+  - `improve` (💎 Improvements): an existing feature works better or is clearer, without being a fix.
+  - `perf` (⚡ Performance): only faster or lighter.
+  - `fix` (🐛 Bug fixes): something was wrong and works as meant now.
+
+  A change that fits several takes the first in this order. **One type per file**: a change with
+  parts of different types (a feature and a fix of something else) is several changesets.
+- `plugins` (optional) marks a change for plugin authors: `plugins: [store]`, `[extension]`,
+  `[theme]`, several of them, or `[all]` for what every plugin shares (`plugin.json`, the
+  registry, installing). Those changes go under "🧩 For plugin authors" in the notes, tagged like
+  `[Store, Theme]`. A change both players and plugin authors notice gets two files, each worded
+  for its readers (for example `…-plugin-sandbox.md` and `…-plugin-sandbox-authors.md`).
+  `plugins` is this repository's own key: `scripts/release/changeset-plugins.mjs` defines it, an
+  extension of the changeset tool listed in `config.json`.
+- The body is the release-note text (one bullet in the notes). Write it for players, not developers
+  (or, with `plugins`, for plugin authors).
+- The notes name the pull requests (or commits) that added or changed each file, and their
+  authors; nothing to write for that.
 - The file name is `yyyyMMddHHmmss-<slug>.md` (UTC time, then a few lowercase words) and sets the
   order of the release notes. Create one with the command, which names it; `--slug` picks the
   words (default: the start of the summary):
 
   ```sh
-  pnpm changeset add minor "Add Epic, GOG and Xbox providers." --slug epic-gog-xbox
+  pnpm changeset add minor feat "Add Epic, GOG and Xbox providers." --slug epic-gog-xbox
+  pnpm changeset add minor breaking "Store plugins …" --plugins store --slug uri-schemes-authors
   pnpm changeset status
   ```
 
@@ -36,7 +59,7 @@ The pending files become one set of release notes, so they must read as one text
   `Settings > Stores and accounts`, `Edit > Metadata`. Keys as `Ctrl+K`, `Shift+click`.
 - **Mention what users will notice besides the feature itself**: a one-time notification, data
   that is fetched or migrated once, something that moved or was removed and what to do instead.
-- Changes only plugin authors see start with "Plugins can …" / "Store plugins can …".
+- Changes only plugin authors see get `plugins` and start with "Plugins can …" / "Store plugins can …".
 - `patch` for fixes and small adjustments, `minor` for new features and changed behavior
   (including removals, while below 1.0).
 
@@ -54,7 +77,7 @@ touch what an earlier changeset describes:
 
 ## Order
 
-The notes list changesets by file name within each bump section, so oldest timestamp first. When
+The notes list changesets by file name within each section, so oldest timestamp first. When
 you edit a pending changeset, decide whether it should move:
 
 - **Keep the name** for wording fixes and small additions: the entry stays where it is.

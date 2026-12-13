@@ -14,7 +14,7 @@ Guide for humans and coding agents working on Questkeep.
 | Auto-format, then check | `pnpm fix` |
 | Update the Rust lockfile (2-day min age) | `pnpm deps:rust` |
 | Remove stale build output from `target/` (needs `cargo install cargo-sweep`) | `pnpm clean:stale` |
-| Add a changeset (every user-visible PR) | `pnpm changeset add <major\|minor\|patch> "summary" --slug <words>` |
+| Add a changeset (every user-visible PR) | `pnpm changeset add <major\|minor\|patch> <type> "summary" --slug <words>` (types and `--plugins`: `.changeset/README.md`) |
 | Show version, pending changesets, next version | `pnpm changeset status` |
 | Run the command line against a dev instance (`portable.txt` next to it: `target/debug/data`) | `cargo run -p questkeep-cli -- <args>` (or `target/debug/qk.exe`); `qk where` shows which Questkeep it reaches |
 | List installed Steam games (dev tool) | `cargo run -p questkeep-store-steam --example scan_steam` |

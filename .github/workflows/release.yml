@@ -28,6 +28,10 @@ jobs:
   prepare:
     name: Plan release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The pull requests named in the release notes.
+      pull-requests: read
     outputs:
       has_release: ${{ steps.plan.outputs.has_release }}
       version: ${{ steps.plan.outputs.version }}
@@ -38,6 +42,7 @@ jobs:
           echo "::error::Real releases can only run from main (this run is on ${GITHUB_REF}). Use dry_run on other branches."
           exit 1
 
+      # The full history: the notes name the commits and pull requests of each changeset.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -54,6 +59,9 @@ jobs:
 
       - name: Compute version and notes
         id: plan
+        env:
+          # Read-only here: the pull requests and authors' logins of the changesets.
+          GITHUB_TOKEN: ${{ github.token }}
         run: pnpm exec questkeep-changeset plan --out-dir "$RUNNER_TEMP/release-meta" --github-output
 
       - name: Nothing to release

@@ -8,18 +8,30 @@ Releases are cut from a manual GitHub Actions run. Versions come from git tags a
 ```md
 ---
 bump: minor   # major | minor | patch
+type: feat    # breaking | security | feat | improve | perf | fix
+plugins: [store]   # optional: store, extension, theme or all; for plugin authors
 ---
 Add Epic, GOG and Xbox providers.
 ```
 
 ```sh
-pnpm changeset add <major|minor|patch> "<summary>" [--slug <words>]   # creates .changeset/<yyyyMMddHHmmss>-<slug>.md
+pnpm changeset add <major|minor|patch> <type> "<summary>" [--plugins <kinds>] [--slug <words>]   # creates .changeset/<yyyyMMddHHmmss>-<slug>.md
 pnpm changeset status                                 # current version, pending files, next version
 ```
 
 - Add one per user-visible change, written as `.changeset/README.md` describes (wording, and
   updating pending changesets a later change makes outdated). Docs/CI-only changes need none. CI posts a warning (never a
   failure) on pull requests that change code without adding one.
+- **Release notes**: the changes for players grouped by `type` (breaking, security, features,
+  improvements, performance, fixes), then "🧩 For plugin authors" with the changesets that have
+  `plugins`, grouped the same way and tagged `[Store]`, `[Extension]`, `[Theme]`. The tool
+  knows nothing of plugins: `plugins` and that part come from this repository's extension,
+  `scripts/release/changeset-plugins.mjs` (listed under `extensions` in `.changeset/config.json`,
+  tested by `scripts/release/changeset-plugins.test.mjs`). Each bullet
+  ends with the pull requests that added or changed its file (or the commit, outside a pull
+  request), following renames, and the authors' GitHub logins. The `prepare` job gets them from
+  the full git history and GitHub's API with the workflow token (`pull-requests: read`); a local
+  `pnpm changeset notes` without `GITHUB_TOKEN` names commits and git names instead.
 - **Current version** = the highest `vX.Y.Z` git tag (no tag means `0.0.0`).
 - **Next version** = current bumped by the highest pending bump. Pre-1.0 is plain semver: `major`
   on 0.x gives 1.0.0, `minor` gives 0.(x+1).0.
@@ -28,7 +40,7 @@ pnpm changeset status                                 # current version, pending
   package (a root dev dependency, shared with the plugins). `.changeset/config.json` lists the
   files `version --write` puts the version into: `tauri.conf.json`, `ui/package.json`, the Cargo
   manifests and lock file, and the `docs/ROADMAP.md` heading. `pnpm check` runs
-  `pnpm changeset check` (changeset names and the config). Changes to the tool itself go to that
+  `pnpm changeset check` (changeset names, headers including `type`, and the config). Changes to the tool itself go to that
   repository; update the dependency here to use a new release.
 - Because the repository has no tag yet, the very first release computes from `0.0.0`
   (`minor` gives 0.1.0, `patch` gives 0.0.1). To start somewhere else, push a tag first
