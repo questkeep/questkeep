@@ -271,9 +271,10 @@ the code review in `docs/reviews/`. In short:
 ## Manual
 
 The manual (user manual, developer manual, plugin tutorials and references) lives in
-`docs/manual` and is published to https://questkeep.github.io by `.github/workflows/docs.yml`:
-`/main/` on every push to `main`, `/vX.Y/` for each release, with a version selector. Read it for
-context on how features are meant to work and how they are explained to users. It replaced the
+`docs/manual` and is published to https://questkeep.github.io by `.github/workflows/docs.yml`
+when a release is tagged: the site always shows the latest release (fixes in between: the
+`release-docs` branch, see `docs/RELEASING.md`). Pages on `main` describe the next release. Read it
+for context on how features are meant to work and how they are explained to users. It replaced the
 GitHub wiki, which only points there now.
 
 - **Keep it current.** A change that alters something the manual describes (UI labels, settings,

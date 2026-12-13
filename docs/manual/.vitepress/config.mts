@@ -1,9 +1,8 @@
 import { defineConfig } from "vitepress";
 
-// Set by the docs workflow: the folder this version is served from on questkeep.github.io
-// ("/main/", "/v0.10/") and its name for the version selector. Local builds use "/" and "dev".
-const base = process.env.DOCS_BASE ?? "/";
-const version = process.env.DOCS_VERSION ?? "dev";
+// Set by the docs workflow: the release these pages describe ("v0.10.1"), shown in the top bar.
+// The site always holds the latest release; local builds have no version.
+const version = process.env.DOCS_VERSION;
 
 /**
  * Heading ids as GitHub makes them (lowercase, punctuation dropped, spaces to dashes), so anchors
@@ -22,26 +21,27 @@ export default defineConfig({
   title: "Questkeep",
   description: "User and developer manual of Questkeep, the game library manager and launcher.",
   lang: "en",
-  base,
   cleanUrls: true,
   lastUpdated: false,
-  head: [["link", { rel: "icon", type: "image/svg+xml", href: `${base}logo.svg` }]],
+  head: [["link", { rel: "icon", type: "image/svg+xml", href: "/logo.svg" }]],
   markdown: {
     anchor: { slugify },
-  },
-  vite: {
-    define: {
-      __DOCS_VERSION__: JSON.stringify(version),
-    },
   },
   themeConfig: {
     logo: "/logo.svg",
     search: { provider: "local" },
+    notFound: {
+      quote: "This page isn't in the manual, or not any more. Try the search at the top.",
+      linkText: "Go to the manual's start page",
+    },
     outline: { level: [2, 3] },
     nav: [
       { text: "User manual", link: "/user/User-Manual", activeMatch: "^/user/" },
       { text: "Developer manual", link: "/developer/Developer-Manual", activeMatch: "^/developer/" },
       { text: "Download", link: "https://github.com/questkeep/questkeep/releases/latest" },
+      ...(version
+        ? [{ text: version, link: `https://github.com/questkeep/questkeep/releases/tag/${version}` }]
+        : []),
     ],
     socialLinks: [{ icon: "github", link: "https://github.com/questkeep/questkeep" }],
     editLink: {

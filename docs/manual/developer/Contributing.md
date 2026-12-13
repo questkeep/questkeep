@@ -42,8 +42,9 @@ Ideas that are already planned are in
 This manual lives in [`docs/manual`](https://github.com/questkeep/questkeep/tree/main/docs/manual)
 in the repository, so a change and the pages that describe it go in the same pull request; every
 page has a **Suggest a change to this page** link at the bottom. Preview it with
-`pnpm --filter questkeep-manual dev`. After a merge, the version for `main` is updated within
-minutes; each release publishes its own version, which the version selector at the top offers.
+`pnpm --filter questkeep-manual dev`. The site shows the latest release: a merged change appears
+there with the next release, which also means pages on `main` describe what is coming, not what
+is out.
 
 ## Conventions
 
