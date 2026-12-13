@@ -1,13 +1,13 @@
 # Contributing to Questkeep
 
 Thanks for wanting to help! Bug reports, ideas and pull requests are welcome. The full guide is the
-wiki's [Contributing](https://github.com/questkeep/questkeep/wiki/Contributing) page; in short:
+manual's [Contributing](https://questkeep.github.io/developer/Contributing) page; in short:
 
 - **Bugs and ideas:** open an [issue](https://github.com/questkeep/questkeep/issues/new/choose).
   Questions and open-ended ideas fit [Discussions](https://github.com/questkeep/questkeep/discussions)
   better. Security problems go to a [private report](https://github.com/questkeep/questkeep/security/advisories/new),
   never a public issue (see [SECURITY.md](https://github.com/questkeep/.github/blob/main/SECURITY.md)).
-- **Set up:** [Building from source](https://github.com/questkeep/questkeep/wiki/Building-From-Source)
+- **Set up:** [Building from source](https://questkeep.github.io/developer/Building-From-Source)
   (`mise install`, `pnpm install`, `pnpm dev`).
 - **Every change goes through a pull request** to `main`, which needs two checks: **CI passed**
   (formatting, lints, tests and builds on Windows and Linux) and **Changeset required**.

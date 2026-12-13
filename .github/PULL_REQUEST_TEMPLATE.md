@@ -7,4 +7,4 @@
 - [ ] Changed Rust types the UI uses: `ui/src/bindings` regenerated (`cargo test`) and committed
 - [ ] A new library feature or option also works in `qk` and `qk mcp` (see AGENTS.md, "Command line and MCP")
 - [ ] UI changes checked in the running app, with a screenshot here
-- [ ] Wiki pages that describe what changed are updated (link the wiki commit)
+- [ ] Manual pages (`docs/manual`) that describe what changed are updated in this pull request
