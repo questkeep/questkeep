@@ -267,6 +267,13 @@ Short log of choices made while building. Newest at the bottom of each section.
   annotation went unseen on the pull request. Its own workflow (`changeset.yml`) so a label change
   re-runs only that check; it re-runs on every label change, since a skipped run would pass for
   any label. Dependabot needs none: dependency updates stay out of the release notes.
+- **The release commit is pushed by a GitHub App that bypasses the `main` ruleset.** `main`
+  requires pull requests, and `github-actions[bot]` (`GITHUB_TOKEN`) cannot be a bypass actor. An
+  org-owned app over a deploy key: its commits show as the app, and each run's token is limited to
+  `contents: write` on this repository and expires within the hour. Its key sits in the `release`
+  Environment, so only `main` can push. It also creates the GitHub release, so the job's own token
+  stays read-only and the release can start other workflows. A release PR would need no bypass but
+  splits every release into two steps.
 
 ## Linux stores
 

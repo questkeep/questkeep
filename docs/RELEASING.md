@@ -88,17 +88,22 @@ pnpm changeset status                                 # current version, pending
       `node scripts/build-cli.mjs` and add `--config src-tauri/tauri.cli-windows.conf.json`.
    4. `release` (not on dry runs) fails if `main` moved during the build, then commits
       `chore(release): vX.Y.Z` (version files, deleted changesets, and `docs/ROADMAP.md` with
-      "Done in the next release" renamed to "Done in vX.Y") as `github-actions[bot]`,
-      pushes it, pushes the annotated tag `vX.Y.Z`, and runs `gh release create` with the notes
-      and every asset: the bundles and PDBs from `build`, the `.sig` files and `latest.json` from
-      `sign`. Only that `gh` step gets `GH_TOKEN`.
+      "Done in the next release" renamed to "Done in vX.Y") as the release app's bot user,
+      pushes it and the annotated tag `vX.Y.Z` with the app's token, and runs `gh release create`
+      with the notes and every asset: the bundles and PDBs from `build`, the `.sig` files and
+      `latest.json` from `sign`, also as the app. The workflow token of this job is read-only;
+      only the commit step (to look up the bot user) and the `gh release` step get the app's
+      token as `GH_TOKEN`.
 4. Only one release runs at a time (`concurrency: release`). If the `release` job fails after the
    tag was pushed, re-run the failed job: it detects the existing tag and only publishes the
    release (uploading with `--clobber` if the release already exists).
 
-The release commit is pushed with `GITHUB_TOKEN`, so GitHub does not start CI on it (and nothing
-loops). If `main` has branch protection, allow `github-actions[bot]` to push, or the `release` job
-fails before anything is tagged or published.
+`main` requires pull requests; the release commit is the one direct push, made by the release
+GitHub App that the `main` ruleset lets bypass (setup below). Without the app configured, the
+`release` job fails at its first step, before anything is tagged or published. Because the push
+uses the app's token and not `GITHUB_TOKEN`, CI runs on the release commit, and the GitHub release
+starts workflows that listen to `release` events; nothing loops, as the Release workflow only
+starts by hand.
 
 ## Auto-update signing setup (one time)
 
@@ -141,6 +146,31 @@ the JS packages; none of them should be able to read the key. The `sign` job ins
 root package (the Tauri CLI) from the lockfile, without cache, and passes the key to the one step
 that runs `tauri signer sign`. A dry run from a branch cannot get the key: the job is skipped, and
 a branch that edits the workflow to run it anyway fails on the Environment's branch rule.
+
+## Release app and main ruleset (one time)
+
+The `release` job pushes to `main` as a GitHub App, the only actor allowed past the ruleset that
+requires pull requests. Its key lives in the `release` Environment, so only a job on `main` can use
+it.
+
+1. Create the app under the organization (org Settings, Developer settings, GitHub Apps, **New
+   GitHub App**), e.g. `questkeep-release`:
+   - Homepage URL: the repository. No callback URL, no user authorization, **Webhook** inactive.
+   - Repository permissions: **Contents: Read and write** only (Metadata is added by itself). No
+     Workflows permission: the release commit never touches `.github/workflows`.
+   - Installable **Only on this account**.
+2. On the app's page note the **Client ID** (or App ID) and **Generate a private key** (`.pem`).
+3. **Install App** on the organization, **Only select repositories**: `questkeep/questkeep`.
+4. In the `release` Environment add the variable `RELEASE_APP_ID` (the Client ID or App ID) and the
+   secret `RELEASE_APP_PRIVATE_KEY` (the whole `.pem` content). Not as repository secrets. A lost
+   key is no problem: generate a new one on the app's page.
+5. Repository Settings, Rules, Rulesets, **New branch ruleset** `main`, Active, targeting the
+   default branch: bypass list the app (**Always allow**); rules **Restrict deletions**, **Block
+   force pushes**, **Require a pull request before merging** with 0 required approvals (you cannot
+   approve your own), and optionally **Require status checks to pass** with the CI jobs.
+
+The job asks for a token with only `contents: write` on this repository, so even a leaked token of
+a run cannot change workflows or other repositories, and it expires after an hour.
 
 ## Builds without the key
 

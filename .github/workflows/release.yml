@@ -318,18 +318,43 @@ jobs:
     needs: [prepare, build, sign]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
+    # The release GitHub App's key lives in this Environment (main only), like the signing key.
+    environment: release
     permissions:
-      contents: write
+      # Every write (commit, tag, GitHub release) uses the release app's token, not this one.
+      contents: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      # Keeps the checkout's credentials: this job pushes the release commit and tag. It uploads
-      # no artifact of the checkout.
+      - name: Check the release app is configured
+        env:
+          APP_ID: ${{ vars.RELEASE_APP_ID }}
+          HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -z "$APP_ID" ] || [ "$HAS_KEY" != "true" ]; then
+            echo "::error::The release Environment needs the variable RELEASE_APP_ID and the secret RELEASE_APP_PRIVATE_KEY (see docs/RELEASING.md): the release commit is pushed to main as the release GitHub App, which may bypass the main ruleset."
+            exit 1
+          fi
+
+      # main requires pull requests; only the release app may push to it directly (ruleset
+      # bypass). Its token can only write contents of this repository.
+      - name: Get a token of the release app
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      # Keeps the checkout's credentials (the app's token): this job pushes the release commit and
+      # tag. It uploads no artifact of the checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
           ref: main
           fetch-depth: 0
           fetch-tags: true
+          token: ${{ steps.app-token.outputs.token }}
 
       # Node and pnpm for the changeset command and example-lock.mjs.
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
@@ -376,13 +401,18 @@ jobs:
 
       - name: Commit version bump, delete changesets, tag
         if: steps.existing.outputs.pushed != 'true'
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           pnpm exec questkeep-changeset version --write "$VERSION"
           pnpm exec questkeep-changeset consume --list "$RUNNER_TEMP/artifacts/release-meta/consumed.txt"
           # The example store has its own lockfile that follows the app version.
           node scripts/release/example-lock.mjs examples/plugins/example-store/Cargo.lock "$VERSION"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The app's bot user, so GitHub shows the commit as made by the app.
+          bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
           git add .changeset Cargo.toml Cargo.lock src-tauri/Cargo.toml src-tauri/tauri.conf.json \
             crates/questkeep-core/Cargo.toml ui/package.json docs/ROADMAP.md \
             examples/plugins/example-store/Cargo.lock
@@ -406,9 +436,11 @@ jobs:
           The installers include `qk` and put it on your PATH (Windows: the user's PATH; Linux deb/rpm: `/usr/bin/qk`). For a portable copy, unpack `qk.exe` from `qk_<version>_windows_x64.zip` next to the portable exe; for the AppImage, use `qk_<version>_linux_x86_64.tar.gz`. Questkeep must be running: see the wiki page "Command line".
           EOF
 
+      # As the app, so the release is by the same bot as its commit and tag, and starts workflows
+      # on `release` events (one made with GITHUB_TOKEN would not).
       - name: Create GitHub release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           files=("$RUNNER_TEMP"/dist/*)
           if gh release view "v${VERSION}" > /dev/null 2>&1; then
