@@ -37,7 +37,7 @@ jobs:
 
       # Node, pnpm and Rust (with clippy, rustfmt and wasm32-wasip2) come from mise.toml. The
       # Dev Drive copy has its own mise.toml, so mise runs there.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           working_directory: ${{ env.DEV_DRIVE_WORKSPACE }}
 
@@ -108,7 +108,7 @@ jobs:
           workspace-copy: true
           trusted-dev-drive: true
 
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           working_directory: ${{ env.DEV_DRIVE_WORKSPACE }}
 
@@ -159,7 +159,7 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev build-essential file \
             libdbus-1-dev pkg-config
 
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -204,7 +204,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: node pnpm
 
@@ -248,7 +248,7 @@ jobs:
           persist-credentials: false
 
       # Node and pnpm for the changeset command (@questkeep/changeset, a root dev dependency).
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: node pnpm
 
