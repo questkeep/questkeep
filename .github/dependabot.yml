@@ -16,8 +16,8 @@ updates:
     commit-message:
       prefix: build(deps)
     ignore:
-      # Solid 2 is a migration by hand, and `vite-plugin-solid` and `lucide-solid` still need
-      # Solid 1. Remove this once they support it.
+      # Solid 2 is a migration by hand: a new API and renamed packages (`@solidjs/web`,
+      # `@solidjs/vite-plugin`, `@lucide/solid`). Remove this with the migration.
       - dependency-name: solid-js
         update-types: ["version-update:semver-major"]
     groups:
