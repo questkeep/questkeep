@@ -15,6 +15,11 @@ updates:
     versioning-strategy: increase-if-necessary
     commit-message:
       prefix: build(deps)
+    ignore:
+      # Solid 2 is a migration by hand, and `vite-plugin-solid` and `lucide-solid` still need
+      # Solid 1. Remove this once they support it.
+      - dependency-name: solid-js
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
@@ -35,11 +40,14 @@ updates:
       - dependency-name: windows-numerics
     groups:
       # `wasmtime` and `wasmtime-wasi` must move together (a lone bump fails to compile), majors
-      # included. Listed first: a dependency joins the first group that matches it.
+      # included. Dependabot gives a dependency to its most specific group, not the first one, and
+      # ranks a group without `patterns` above a wildcard: `cargo-minor-patch` has to exclude them,
+      # or it takes `wasmtime-wasi` and a major of it gets a pull request of its own.
       wasmtime:
         patterns: ["wasmtime", "wasmtime-*"]
       cargo-minor-patch:
         update-types: [minor, patch]
+        exclude-patterns: ["wasmtime", "wasmtime-*"]
 
   # The example store plugin is its own Cargo project with its own lockfile.
   - package-ecosystem: cargo

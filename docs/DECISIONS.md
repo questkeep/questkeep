@@ -35,6 +35,9 @@ Short log of choices made while building. Newest at the bottom of each section.
   from `mise ls-remote --minimum-release-age 2d` (Node: newest release of the LTS major;
   `mise upgrade --bump` ignores LTS, jdx/mise#4051), keeping the 2-day minimum age used for npm and
   Cargo. GITHUB_TOKEN pull requests do not start CI, so reopen the PR to run the checks.
+- **Dependabot groups are picked by specificity, not order:** a group without `patterns` outranks a
+  wildcard, so `cargo-minor-patch` excludes `wasmtime` and `wasmtime-*`; otherwise the two crates
+  come as separate pull requests that cannot compile. A new pattern group needs the same exclusion.
 - **Debug builds let go of a console made just for them** (`console.rs`): they are console programs so `pnpm dev` shows the logs, but a shortcut or link that starts the debug exe would leave a console window open. If no other process shares the console (`GetConsoleProcessList` = 1), `FreeConsole` closes it; release builds have no console at all.
 - **The `main` ruleset requires one check per workflow, not every job**: `CI passed` (a job that
   needs all other CI jobs and fails unless each succeeded) and `Changeset required`. Listing every
