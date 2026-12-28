@@ -1,14 +1,15 @@
-import SearchIcon from "lucide-solid/icons/search";
+import SearchIcon from "@lucide/solid/icons/search";
 import {
+  type Component,
   createEffect,
   createMemo,
   createSignal,
   For,
   onCleanup,
   Show,
-  type Component,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic } from "@solidjs/web";
+
 import { translator } from "../../i18n";
 import { settingsPage } from "../../i18n/settingsPage";
 import { searchEntries, type SearchEntry } from "../../lib/settingsSearch";
@@ -35,6 +36,8 @@ import { SourcePriority } from "./SourcePriority";
 import { UpdatesSection } from "./UpdatesSection";
 import { createSettingsModel, type SettingsModel } from "./useSettings";
 import { WindowTraySection } from "./WindowTraySection";
+import { ariaBool } from "../../lib/ariaBool";
+import { afterUpdate } from "../../lib/afterUpdate";
 
 const tr = translator(settingsPage);
 
@@ -258,7 +261,7 @@ export function SettingsPage() {
     const page = visiblePages().find((p) => p.id === id || p.parts.some((part) => part.id === id));
     if (!page) return;
     setCurrentId(page.id);
-    queueMicrotask(() => document.getElementById(partDomId(id))?.scrollIntoView?.());
+    afterUpdate(() => document.getElementById(partDomId(id))?.scrollIntoView?.());
   }
 
   const [query, setQuery] = createSignal("");
@@ -309,10 +312,14 @@ export function SettingsPage() {
   }
 
   // A section asked for from elsewhere (a link in the app, or one inside the settings).
-  createEffect(() => {
-    const section = store.takeSettingsSection();
-    if (section) show(section);
-  });
+  createEffect(
+    () => store.settingsSection(),
+    (section) => {
+      if (!section) return;
+      store.takeSettingsSection();
+      show(section);
+    },
+  );
 
   return (
     <section class="settings" aria-label={tr("settings")}>
@@ -328,7 +335,7 @@ export function SettingsPage() {
               role="combobox"
               class="settings__search-input"
               aria-label={tr("searchSettings")}
-              aria-expanded={showList()}
+              aria-expanded={ariaBool(showList())}
               aria-controls="settings-search-results"
               aria-autocomplete="list"
               aria-activedescendant={
@@ -360,9 +367,11 @@ export function SettingsPage() {
                     <li
                       id={`settings-result-${index()}`}
                       role="option"
-                      class="settings__result"
-                      classList={{ "settings__result--active": active() === index() }}
-                      aria-selected={active() === index()}
+                      class={[
+                        "settings__result",
+                        { "settings__result--active": active() === index() },
+                      ]}
+                      aria-selected={ariaBool(active() === index())}
                       // Keeps the focus in the box, so the list stays open for the click.
                       onMouseDown={(e) => e.preventDefault()}
                       onMouseEnter={() => setActive(index())}
@@ -389,8 +398,7 @@ export function SettingsPage() {
                         <li>
                           <button
                             type="button"
-                            class="nav-item"
-                            classList={{ "nav-item--active": current()?.id === page.id }}
+                            class={["nav-item", { "nav-item--active": current()?.id === page.id }]}
                             aria-current={current()?.id === page.id ? "page" : undefined}
                             onClick={() => setCurrentId(page.id)}
                           >
@@ -425,7 +433,7 @@ export function SettingsPage() {
                           {tr(part.title)}
                         </h3>
                       </Show>
-                      <div classList={{ "settings-card": page.parts.length > 1 }}>
+                      <div class={{ "settings-card": page.parts.length > 1 }}>
                         <Dynamic component={part.component} model={model} />
                       </div>
                     </section>

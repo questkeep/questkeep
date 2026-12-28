@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, within } from "../testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { LibraryView } from "../bindings/LibraryView";
@@ -71,7 +72,9 @@ describe("Sidebar", () => {
     );
 
     store.setViewMode("list");
+    flush();
     store.selectView("all");
+    flush();
     expect(screen.getByRole("button", { name: /Favorites/ })).toHaveTextContent(
       "(unsaved changes)",
     );

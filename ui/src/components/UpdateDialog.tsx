@@ -1,5 +1,5 @@
-import Download from "lucide-solid/icons/download";
-import ExternalLink from "lucide-solid/icons/external-link";
+import Download from "@lucide/solid/icons/download";
+import ExternalLink from "@lucide/solid/icons/external-link";
 import { createSignal, Show } from "solid-js";
 import type { UpdateInfo } from "../lib/api";
 import * as api from "../lib/api";

@@ -1,9 +1,9 @@
-import Combine from "lucide-solid/icons/combine";
-import Download from "lucide-solid/icons/download";
-import Link from "lucide-solid/icons/link";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Trash from "lucide-solid/icons/trash";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import Combine from "@lucide/solid/icons/combine";
+import Download from "@lucide/solid/icons/download";
+import Link from "@lucide/solid/icons/link";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import Trash from "@lucide/solid/icons/trash";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
@@ -23,6 +23,7 @@ import { Cover } from "./Cover";
 import { PanelHeader, type PanelPin } from "./PanelHeader";
 import { Select } from "./Select";
 import { sourceName } from "./SourceIcon";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(shellMulti);
 const trCommon = translator(shellCommon);
@@ -54,7 +55,7 @@ export function MultiSelectPanel(props: {
   let shortcutButton: HTMLButtonElement | undefined;
   let stack: HTMLDivElement | undefined;
 
-  onMount(() => {
+  onSettled(() => {
     if (!stack) return;
     setSizes({
       cover: readCssPx(stack, "--qk-stack-cover-width", COVER),
@@ -65,7 +66,7 @@ export function MultiSelectPanel(props: {
       if (rect) setWidth(rect.width);
     });
     observer.observe(stack);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
   const count = () => props.games.length;
@@ -93,11 +94,13 @@ export function MultiSelectPanel(props: {
 
   return (
     <aside
-      class="details multi"
-      classList={{
-        "details--split": props.split === true,
-        "details--page": props.variant === "page",
-      }}
+      class={[
+        "details multi",
+        {
+          "details--split": props.split === true,
+          "details--page": props.variant === "page",
+        },
+      ]}
       aria-label={tr("gamesSelected", { count: count() })}
     >
       <Show when={props.variant !== "page"}>
@@ -180,7 +183,7 @@ export function MultiSelectPanel(props: {
             <button
               type="button"
               class="btn"
-              aria-pressed={favorite() === true}
+              aria-pressed={ariaBool(favorite() === true)}
               onClick={() =>
                 void changeAll(props.games, {
                   favorite: favorite() !== true,
@@ -219,7 +222,7 @@ export function MultiSelectPanel(props: {
             <button
               type="button"
               class="btn"
-              aria-pressed={hidden() === true}
+              aria-pressed={ariaBool(hidden() === true)}
               onClick={() =>
                 void changeAll(props.games, {
                   hidden: hidden() !== true,
@@ -241,13 +244,15 @@ export function MultiSelectPanel(props: {
                     return (
                       <button
                         type="button"
-                        class="chip multi__chip"
-                        classList={{
-                          "multi__chip--all": coverage() === "all",
-                          "multi__chip--some": coverage() === "some",
-                        }}
+                        class={[
+                          "chip multi__chip",
+                          {
+                            "multi__chip--all": coverage() === "all",
+                            "multi__chip--some": coverage() === "some",
+                          },
+                        ]}
                         aria-pressed={
-                          coverage() === "all" ? true : coverage() === "some" ? "mixed" : false
+                          coverage() === "all" ? "true" : coverage() === "some" ? "mixed" : "false"
                         }
                         data-tooltip={
                           coverage() === "all"
@@ -282,7 +287,7 @@ export function MultiSelectPanel(props: {
             type="button"
             class="btn"
             aria-haspopup="menu"
-            aria-expanded={shortcutMenu() !== null}
+            aria-expanded={ariaBool(shortcutMenu() !== null)}
             onClick={(event) =>
               setShortcutMenu(
                 shortcutMenu() === null

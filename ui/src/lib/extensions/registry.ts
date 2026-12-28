@@ -1,4 +1,5 @@
-import { createSignal, type Accessor } from "solid-js";
+import { type Accessor } from "solid-js";
+import { createLiveSignal } from "../liveSignal";
 import type { SettingsController } from "./settings";
 import type {
   AppEvent,
@@ -73,7 +74,7 @@ interface Owned {
 }
 
 function createList<T extends Owned>() {
-  const [items, setItems] = createSignal<readonly T[]>([]);
+  const [items, setItems] = createLiveSignal<readonly T[]>([]);
   function add(entry: T): Disposable {
     setItems((list) => [...list.filter((other) => other.key !== entry.key), entry]);
     return track(entry.plugin, () => setItems((list) => list.filter((other) => other !== entry)));
@@ -98,7 +99,7 @@ export function addTitleBarButton(
   pluginId: string,
   button: TitleBarButton,
 ): Disposable & { refresh(): void } {
-  const [version, setVersion] = createSignal(0);
+  const [version, setVersion] = createLiveSignal(0);
   const disposable = addTitleBarEntry({
     plugin: pluginId,
     key: `${pluginId}/${button.id}`,
@@ -197,7 +198,7 @@ export interface PopupMenu {
   anchor: HTMLElement | { x: number; y: number };
   items: MenuItem[];
 }
-const [popupMenu, setPopupMenu] = createSignal<PopupMenu | null>(null);
+const [popupMenu, setPopupMenu] = createLiveSignal<PopupMenu | null>(null);
 export { popupMenu };
 
 export function closePopupMenu() {
@@ -217,7 +218,7 @@ export interface PopoverEntry {
   render: (container: HTMLElement, close: () => void) => void | (() => void);
   close: () => void;
 }
-const [popover, setPopover] = createSignal<PopoverEntry | null>(null);
+const [popover, setPopover] = createLiveSignal<PopoverEntry | null>(null);
 export { popover };
 
 export function openPopover(
@@ -244,7 +245,7 @@ interface EventListenerEntry {
   listener: (event: AppEvent) => void;
 }
 const eventListeners = new Set<EventListenerEntry>();
-const [eventCount, setEventCount] = createSignal(0);
+const [eventCount, setEventCount] = createLiveSignal(0);
 /** Counts core events; title bar badges are read again when it changes. */
 export { eventCount };
 
@@ -270,7 +271,7 @@ export function emitCoreEvent(event: AppEvent) {
 
 // --- Settings of the active extensions ---
 
-const [settingsControllers, setSettingsControllers] = createSignal<
+const [settingsControllers, setSettingsControllers] = createLiveSignal<
   Readonly<Record<string, SettingsController>>
 >({});
 /** The settings of every plugin whose extension is loaded, by plugin id. */

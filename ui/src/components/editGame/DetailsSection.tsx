@@ -1,4 +1,5 @@
-import { For, type JSX } from "solid-js";
+import { For } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { translator } from "../../i18n";
 import { gameEdit } from "../../i18n/gameEdit";
 import { shellAddGame } from "../../i18n/shellAddGame";
@@ -28,8 +29,7 @@ export function DetailsSection(props: { draft: MetadataDraft }) {
       {labelText}
       <input
         id={fieldId(field)}
-        class="input"
-        classList={{ "input--edited": isEdited(field) }}
+        class={["input", { "input--edited": isEdited(field) }]}
         inputmode="decimal"
         value={draft().numbers()[key] ?? ""}
         placeholder={hint}
@@ -43,7 +43,7 @@ export function DetailsSection(props: { draft: MetadataDraft }) {
       <div class="edit-grid">
         <For each={LIST_FIELDS}>
           {(entry) => (
-            <div class="field" classList={{ "field--full": entry.wide === true }}>
+            <div class={["field", { "field--full": entry.wide === true }]}>
               {label(tr(entry.label), entry.field)}
               <ChipInput
                 label={tr(entry.label)}
@@ -60,8 +60,7 @@ export function DetailsSection(props: { draft: MetadataDraft }) {
           {label(tr("fieldVersion"), "version")}
           <input
             id={fieldId("version")}
-            class="input"
-            classList={{ "input--edited": isEdited("version") }}
+            class={["input", { "input--edited": isEdited("version") }]}
             value={draft().values()?.version ?? ""}
             placeholder="1.0.0"
             onInput={(event) => draft().setField("version", event.currentTarget.value || null)}
@@ -72,8 +71,7 @@ export function DetailsSection(props: { draft: MetadataDraft }) {
           <span class="field__row">
             <input
               id={fieldId("manual")}
-              class="input"
-              classList={{ "input--edited": isEdited("manual") }}
+              class={["input", { "input--edited": isEdited("manual") }]}
               value={draft().values()?.manual ?? ""}
               placeholder={tr("manualPlaceholder")}
               onInput={(event) => draft().setField("manual", event.currentTarget.value || null)}
@@ -111,8 +109,7 @@ export function DetailsSection(props: { draft: MetadataDraft }) {
           <span class="field__label">{tr("ttbOthers")}</span>
           <span class="field__row">
             <input
-              class="input"
-              classList={{ "input--edited": isEdited("timeToBeat") }}
+              class={["input", { "input--edited": isEdited("timeToBeat") }]}
               inputmode="decimal"
               aria-label={tr("ttbExtraAria")}
               value={draft().numbers().ttbExtra ?? ""}
@@ -121,8 +118,7 @@ export function DetailsSection(props: { draft: MetadataDraft }) {
               }
             />
             <input
-              class="input"
-              classList={{ "input--edited": isEdited("timeToBeat") }}
+              class={["input", { "input--edited": isEdited("timeToBeat") }]}
               inputmode="decimal"
               aria-label={tr("ttbCompleteAria")}
               value={draft().numbers().ttbComplete ?? ""}

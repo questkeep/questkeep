@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor, within } from "../testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Game } from "../bindings/Game";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -103,6 +104,7 @@ describe("copies", () => {
     await store.refresh();
     expect(store.isRunning("rl")).toBe(false);
     store.handleCoreEvent({ type: "gameStarted", id: "rl-epic" });
+    flush();
     expect(store.isRunning("rl")).toBe(true);
   });
 });
@@ -247,7 +249,7 @@ describe("details of a combined game", () => {
     await fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "Manage" }));
     await fireEvent.click(screen.getByRole("menuitem", { name: "Combine with another game…" }));
-    const input = screen.getByRole("combobox", { name: "Find a game" });
+    const input = await screen.findByRole("combobox", { name: "Find a game" });
     expect((input as HTMLInputElement).value).toBe("Rocket League");
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
     expect(api.listGames).toHaveBeenCalledWith(

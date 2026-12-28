@@ -1,4 +1,4 @@
-import Combine from "lucide-solid/icons/combine";
+import Combine from "@lucide/solid/icons/combine";
 import { createSignal, For, Show } from "solid-js";
 import type { GroupBy } from "../../bindings/GroupBy";
 import { translator } from "../../i18n";

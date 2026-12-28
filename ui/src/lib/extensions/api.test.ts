@@ -1,3 +1,4 @@
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeGame } from "../../test-utils";
 import * as app from "../api";
@@ -156,6 +157,7 @@ describe("api.ui", () => {
 
   it("mounts the app's dropdown and cover into the plugin's own elements", async () => {
     const api = makeApi();
+    flush();
     const onChange = vi.fn<(value: string) => void>();
     const box = document.createElement("div");
     document.body.append(box);
@@ -168,26 +170,34 @@ describe("api.ui", () => {
       onChange,
       ariaLabel: "Letter",
     });
+    flush();
     expect(box.querySelector("button")?.textContent).toContain("Alpha");
     expect(box.querySelector("select")).toBeNull();
     select.update({ value: "b" });
+    flush();
     expect(box.querySelector("button")?.textContent).toContain("Beta");
 
     const cover = document.createElement("div");
     api.ui.mountCover(cover, makeGame({ name: "Hades", coverPath: null }) as never);
+    flush();
     expect(cover.querySelector(".cover--placeholder")?.textContent).toBe("H");
 
     const gameIcon = document.createElement("div");
     api.ui.mountGameIcon(gameIcon, makeGame({ name: "Hades" }));
+    flush();
     expect(gameIcon.querySelector(".game-icon")).not.toBeNull();
     const anchor = document.createElement("button");
     const opened = api.ui.showPopover(anchor, () => undefined);
+    flush();
     expect(popover()?.anchor).toBe(anchor);
     opened.close();
+    flush();
     expect(popover()).toBeNull();
     api.ui.showPopover(anchor, () => undefined);
+    flush();
 
     disposePlugin("ext");
+    flush();
     expect(popover()).toBeNull();
     expect(box.querySelector("button")).toBeNull();
     expect(cover.querySelector(".cover")).toBeNull();
@@ -196,30 +206,41 @@ describe("api.ui", () => {
 
   it("opens its page, dialogs and menus, and takes them back with the plugin", () => {
     const api = makeApi();
+    flush();
     const page = api.ui.addPage({ id: "facts", title: "Facts", render: () => undefined });
+    flush();
     page.open();
+    flush();
     expect(store.page()).toBe("plugin:ext/facts");
     const dialog = api.ui.showDialog({ title: "Hello", render: () => undefined });
+    flush();
     api.ui.showMenu({ x: 3, y: 4 }, [{ label: "One", onSelect: () => undefined }]);
+    flush();
     api.ui.addStyles(".example { color: red }");
+    flush();
     expect(dialogs()).toHaveLength(1);
     expect(popupMenu()?.items).toHaveLength(1);
     expect(document.head.querySelector("style[data-plugin=ext]")).not.toBeNull();
 
     dialog.close();
+    flush();
     expect(dialogs()).toHaveLength(0);
     disposePlugin("ext");
+    flush();
     expect(findPage("plugin:ext/facts")).toBeUndefined();
     expect(popupMenu()).toBeNull();
     expect(document.head.querySelector("style[data-plugin=ext]")).toBeNull();
-    page.open(); // gone: stays where it is
+    page.open();
+    flush(); // gone: stays where it is
     expect(titleBarButtons()).toHaveLength(0);
   });
 
   it("shows toasts", () => {
     const api = makeApi();
+    flush();
     api.ui.toast("Saved");
     api.ui.toast("Oops", "error");
+    flush();
     expect(store.toasts().map((t) => [t.kind, t.message])).toEqual([
       ["info", "Saved"],
       ["error", "Oops"],
@@ -251,18 +272,24 @@ describe("api.games, events, theme, invoke", () => {
     vi.mocked(app.listGames).mockResolvedValue([makeGame({ id: "a" }), makeGame({ id: "b" })]);
     await store.refresh();
     const api = makeApi();
+    flush();
     const heard = vi.fn<(ids: string[]) => void>();
     const listener = api.games.onSelectionChange((games) => heard(games.map((g) => g.id)));
+    flush();
     expect(api.games.selected()).toEqual([]);
     store.selectGame("a");
+    flush();
     expect(heard).toHaveBeenLastCalledWith(["a"]);
     expect(api.games.selected().map((g) => g.id)).toEqual(["a"]);
     store.toggleSelect("b");
+    flush();
     expect(heard).toHaveBeenLastCalledWith(["a", "b"]);
     await store.refresh(); // the same games again: no change
     expect(heard).toHaveBeenCalledTimes(2);
     listener.dispose();
+    flush();
     store.selectGame(null);
+    flush();
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
@@ -270,6 +297,7 @@ describe("api.games, events, theme, invoke", () => {
     vi.mocked(app.listGames).mockResolvedValue([makeGame({ id: "a" })]);
     await store.refresh();
     makeApi().games.open("a");
+    flush();
     expect(store.selectedId()).toBe("a");
     expect(store.detailsOpen()).toBe(true);
   });

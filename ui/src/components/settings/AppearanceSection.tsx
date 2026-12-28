@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 import type { Appearance } from "../../bindings/Appearance";
 import type { ColorScheme } from "../../bindings/ColorScheme";
 import { translator } from "../../i18n";
@@ -89,7 +89,7 @@ function ThemeCard(props: {
   const descriptionId = () => `appearance-theme-${props.theme.id}-description`;
   const name = () => ({ name: props.theme.name });
   return (
-    <div class="theme-card" classList={{ "theme-card--on": props.selected }}>
+    <div class={["theme-card", { "theme-card--on": props.selected }]}>
       <label class="theme-card__pick">
         <input
           type="radio"
@@ -183,7 +183,8 @@ function ParamField(props: {
   /** `undefined` goes back to the default; `live` marks changes that arrive while dragging. */
   onChange: (value: ParamValue | undefined, live?: boolean) => void;
 }) {
-  const [invalidHex, setInvalidHex] = createSignal(false);
+  /** What was typed as a hex value and is none; it stays in the field, marked. */
+  const [badHex, setBadHex] = createSignal<string | null>(null);
   const id = () => paramId(props.param.key);
   const hintId = () => `${id()}-hint`;
   const label = () => themeText(props.theme, props.param.label);
@@ -192,7 +193,7 @@ function ParamField(props: {
   function typedHex(input: HTMLInputElement) {
     const typed = input.value.trim();
     const hex = normalizeHex(typed.startsWith("#") ? typed : `#${typed}`);
-    setInvalidHex(hex === null);
+    setBadHex(hex === null ? input.value : null);
     if (hex !== null) props.onChange(hex);
   }
 
@@ -203,7 +204,7 @@ function ParamField(props: {
       disabled={!props.changed}
       aria-label={tr("resetParam", { label: label() })}
       onClick={() => {
-        setInvalidHex(false);
+        setBadHex(null);
         props.onChange(undefined);
       }}
     >
@@ -225,7 +226,7 @@ function ParamField(props: {
                 aria-describedby={describedBy()}
                 value={String(props.value)}
                 onInput={(e) => {
-                  setInvalidHex(false);
+                  setBadHex(null);
                   props.onChange(e.currentTarget.value, true);
                 }}
               />
@@ -233,11 +234,11 @@ function ParamField(props: {
                 type="text"
                 class="input param-hex"
                 aria-label={tr("hex", { label: label() })}
-                aria-invalid={invalidHex() ? "true" : undefined}
-                spellcheck={false}
+                aria-invalid={badHex() !== null ? "true" : undefined}
+                spellcheck="false"
                 autocomplete="off"
-                maxLength={9}
-                value={String(props.value)}
+                maxlength={9}
+                value={badHex() ?? String(props.value)}
                 onChange={(e) => typedHex(e.currentTarget)}
               />
             </div>
@@ -301,7 +302,7 @@ function ParamField(props: {
         </Switch>
         {reset}
       </div>
-      <Show when={invalidHex()}>
+      <Show when={badHex() !== null}>
         <p class="field__hint error-text" role="alert">
           {tr("invalidHex")}
         </p>
@@ -328,10 +329,9 @@ export function AppearanceSection(props: { model: SettingsModel }) {
   });
   const current = () => draft() ?? saved();
 
-  async function save() {
+  async function save(next = draft()) {
     clearTimeout(timer);
     timer = undefined;
-    const next = draft();
     if (!next) return;
     await props.model.update({ appearance: next });
     if (draft() !== next) return;
@@ -346,7 +346,7 @@ export function AppearanceSection(props: { model: SettingsModel }) {
     applyAppearance(next);
     clearTimeout(timer);
     if (live) timer = setTimeout(() => void save(), SAVE_DELAY_MS);
-    else void save();
+    else void save(next);
   }
 
   onCleanup(() => {
@@ -354,7 +354,13 @@ export function AppearanceSection(props: { model: SettingsModel }) {
   });
 
   // The theme editor saves the settings itself (selecting a new theme): show what it saved.
-  createEffect(on(themeEditor.settingsSaved, () => void props.model.reload(), { defer: true }));
+  createEffect(
+    themeEditor.settingsSaved,
+    () => {
+      void props.model.reload();
+    },
+    { defer: true },
+  );
 
   /** The user theme a delete was asked for, while its confirmation shows. */
   const [deleting, setDeleting] = createSignal<ThemeDef | null>(null);

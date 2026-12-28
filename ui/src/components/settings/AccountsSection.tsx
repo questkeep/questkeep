@@ -1,12 +1,12 @@
-import Check from "lucide-solid/icons/check";
-import ChevronRight from "lucide-solid/icons/chevron-right";
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import KeyRound from "lucide-solid/icons/key-round";
-import LogIn from "lucide-solid/icons/log-in";
-import LogOut from "lucide-solid/icons/log-out";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import { createSignal, For, onMount, Show } from "solid-js";
-import { createStore } from "solid-js/store";
+import Check from "@lucide/solid/icons/check";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import KeyRound from "@lucide/solid/icons/key-round";
+import LogIn from "@lucide/solid/icons/log-in";
+import LogOut from "@lucide/solid/icons/log-out";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import { createSignal, createStore, For, onSettled, Show } from "solid-js";
+
 import type { AccountStatus } from "../../bindings/AccountStatus";
 import { accountState, connectedSummary, storeRows, type StoreRow } from "../../lib/accountState";
 import { moveBefore, nudge } from "../../lib/categoryOrder";
@@ -24,6 +24,7 @@ import { ExcludedGames } from "./ExcludedGames";
 import { openLink } from "./openLink";
 import { StoreOptions } from "./StoreOptions";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsAccounts);
 
@@ -138,7 +139,9 @@ export function AccountsSection(props: { model: SettingsModel }) {
     }
   }
 
-  onMount(() => void refresh());
+  onSettled(() => {
+    void refresh();
+  });
 
   /** The store's credentials when they are saved. */
   const savedCredentials = (entry: StoreRow) => {
@@ -151,7 +154,9 @@ export function AccountsSection(props: { model: SettingsModel }) {
     accountState(account, savedCredentials(entry));
 
   function patch(provider: string, change: Partial<RowState>) {
-    setRows(provider, { ...row(provider), ...change });
+    setRows((all) => {
+      all[provider] = { ...(all[provider] ?? initialRow()), ...change };
+    });
   }
 
   async function signIn(account: AccountStatus) {
@@ -217,8 +222,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
           </p>
         </Show>
         <div
-          class="account-list"
-          classList={{ "account-list--dragging": dragged() !== null }}
+          class={["account-list", { "account-list--dragging": dragged() !== null }]}
           ref={(el) => (list = el)}
         >
           <For each={stores()}>
@@ -228,12 +232,14 @@ export function AccountsSection(props: { model: SettingsModel }) {
                 <>
                   <Show when={drop() === index() && dragged() !== null}>{dropLine()}</Show>
                   <div
-                    class="account"
-                    classList={{
-                      "account--connected":
-                        connection(entry) !== null && connection(entry) !== "none",
-                      "account--dragged": dragged() === entry.id,
-                    }}
+                    class={[
+                      "account",
+                      {
+                        "account--connected":
+                          connection(entry) !== null && connection(entry) !== "none",
+                        "account--dragged": dragged() === entry.id,
+                      },
+                    ]}
                     role="group"
                     aria-label={entry.name}
                     data-store-row={entry.id}
@@ -242,11 +248,13 @@ export function AccountsSection(props: { model: SettingsModel }) {
                     {/* The whole head opens and closes the row; its buttons keep their own action, and
                     the chevron button is the keyboard path. */}
                     <div
-                      class="account__head"
-                      classList={{
-                        "account__head--toggle": expandable(entry),
-                        "account__head--open": expandable(entry) && row(entry.id).open,
-                      }}
+                      class={[
+                        "account__head",
+                        {
+                          "account__head--toggle": expandable(entry),
+                          "account__head--open": expandable(entry) && row(entry.id).open,
+                        },
+                      ]}
                       onClick={(event) => {
                         const target = event.target as Element;
                         if (!expandable(entry) || target.closest("button, a, input, label")) return;
@@ -273,13 +281,12 @@ export function AccountsSection(props: { model: SettingsModel }) {
                           data-tooltip={
                             row(entry.id).open ? tr("hideSettings") : tr("showSettings")
                           }
-                          aria-expanded={row(entry.id).open}
+                          aria-expanded={ariaBool(row(entry.id).open)}
                           aria-controls={`store-${entry.id}-details`}
                           onClick={() => patch(entry.id, { open: !row(entry.id).open })}
                         >
                           <ChevronRight
-                            class="icon account__chevron"
-                            classList={{ "account__chevron--open": row(entry.id).open }}
+                            class={`icon account__chevron ${row(entry.id).open ? "account__chevron--open" : ""}`}
                             aria-hidden="true"
                           />
                         </button>
@@ -294,10 +301,12 @@ export function AccountsSection(props: { model: SettingsModel }) {
                       <Show when={entry.account}>
                         {(account) => (
                           <span
-                            class="account__badge"
-                            classList={{
-                              "account__badge--on": state(entry, account()).connection !== "none",
-                            }}
+                            class={[
+                              "account__badge",
+                              {
+                                "account__badge--on": state(entry, account()).connection !== "none",
+                              },
+                            ]}
                             role="status"
                           >
                             <Show when={state(entry, account()).connection === "signedIn"}>
@@ -320,8 +329,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
                           onClick={() => void syncStore(entry.id)}
                         >
                           <RefreshCw
-                            class="icon"
-                            classList={{ "icon--spin": syncing() }}
+                            class={`icon ${syncing() ? "icon--spin" : ""}`}
                             aria-hidden="true"
                           />
                         </button>
@@ -386,7 +394,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
                                       <button
                                         type="button"
                                         class="link-btn account__disclosure"
-                                        aria-expanded={row(account().provider).keyOpen}
+                                        aria-expanded={ariaBool(row(account().provider).keyOpen)}
                                         onClick={() =>
                                           patch(account().provider, {
                                             keyOpen: !row(account().provider).keyOpen,
@@ -394,11 +402,11 @@ export function AccountsSection(props: { model: SettingsModel }) {
                                         }
                                       >
                                         <ChevronRight
-                                          class="icon account__chevron"
-                                          classList={{
-                                            "account__chevron--open": row(account().provider)
-                                              .keyOpen,
-                                          }}
+                                          class={`icon account__chevron ${
+                                            row(account().provider).keyOpen
+                                              ? "account__chevron--open"
+                                              : ""
+                                          }`}
                                           aria-hidden="true"
                                         />{" "}
                                         {state(entry, account()).connection === "credentials"
@@ -421,7 +429,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
                                 <button
                                   type="button"
                                   class="link-btn account__disclosure"
-                                  aria-expanded={row(account().provider).codeOpen}
+                                  aria-expanded={ariaBool(row(account().provider).codeOpen)}
                                   onClick={() =>
                                     patch(account().provider, {
                                       codeOpen: !row(account().provider).codeOpen,
@@ -429,10 +437,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
                                   }
                                 >
                                   <ChevronRight
-                                    class="icon account__chevron"
-                                    classList={{
-                                      "account__chevron--open": row(account().provider).codeOpen,
-                                    }}
+                                    class={`icon account__chevron ${row(account().provider).codeOpen ? "account__chevron--open" : ""}`}
                                     aria-hidden="true"
                                   />{" "}
                                   {tr("codeInstead")}
@@ -476,7 +481,7 @@ export function AccountsSection(props: { model: SettingsModel }) {
                                           class="input"
                                           type="text"
                                           autocomplete="off"
-                                          spellcheck={false}
+                                          spellcheck="false"
                                           value={row(account().provider).code}
                                           onInput={(e) =>
                                             patch(account().provider, {

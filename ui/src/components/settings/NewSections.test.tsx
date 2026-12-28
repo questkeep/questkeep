@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor } from "../../testing";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -175,7 +176,8 @@ describe("AccountsSection", () => {
     expect(screen.getByText(/Finish signing in in the window that opened/)).toBeInTheDocument();
     vi.mocked(api.accountStatus).mockResolvedValue([gog({ signedIn: true, displayName: "Bob" })]);
     finish?.(true);
-    expect(await screen.findByText("Signed in as Bob")).toBeInTheDocument();
+    flush();
+    await waitFor(() => expect(screen.getByText("Signed in as Bob")).toBeInTheDocument());
     expect(toasts()).toContain("Signed in to GOG. Importing your library…");
   });
 

@@ -1,37 +1,29 @@
-import AppWindow from "lucide-solid/icons/app-window";
-import ArrowUpToLine from "lucide-solid/icons/arrow-up-to-line";
-import Gamepad from "lucide-solid/icons/gamepad-2";
-import ActivityIcon from "lucide-solid/icons/activity";
-import Combine from "lucide-solid/icons/combine";
-import BookOpen from "lucide-solid/icons/book-open";
-import Hash from "lucide-solid/icons/hash";
-import Link from "lucide-solid/icons/link";
-import SquareTerminal from "lucide-solid/icons/square-terminal";
-import EyeOff from "lucide-solid/icons/eye-off";
-import Eye from "lucide-solid/icons/eye";
-import ExternalLink from "lucide-solid/icons/external-link";
-import FolderOpen from "lucide-solid/icons/folder-open";
-import Newspaper from "lucide-solid/icons/newspaper";
-import Clock from "lucide-solid/icons/clock";
-import ImageDown from "lucide-solid/icons/image-down";
-import PackageMinus from "lucide-solid/icons/package-minus";
-import Pencil from "lucide-solid/icons/pencil";
-import Play from "lucide-solid/icons/play";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Star from "lucide-solid/icons/star";
-import Tag from "lucide-solid/icons/tag";
-import Trash from "lucide-solid/icons/trash";
-import Unlink from "lucide-solid/icons/link-broken";
-import {
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import AppWindow from "@lucide/solid/icons/app-window";
+import ArrowUpToLine from "@lucide/solid/icons/arrow-up-to-line";
+import Gamepad from "@lucide/solid/icons/gamepad-2";
+import ActivityIcon from "@lucide/solid/icons/activity";
+import Combine from "@lucide/solid/icons/combine";
+import BookOpen from "@lucide/solid/icons/book-open";
+import Hash from "@lucide/solid/icons/hash";
+import Link from "@lucide/solid/icons/link";
+import SquareTerminal from "@lucide/solid/icons/square-terminal";
+import EyeOff from "@lucide/solid/icons/eye-off";
+import Eye from "@lucide/solid/icons/eye";
+import ExternalLink from "@lucide/solid/icons/external-link";
+import FolderOpen from "@lucide/solid/icons/folder-open";
+import Newspaper from "@lucide/solid/icons/newspaper";
+import Clock from "@lucide/solid/icons/clock";
+import ImageDown from "@lucide/solid/icons/image-down";
+import PackageMinus from "@lucide/solid/icons/package-minus";
+import Pencil from "@lucide/solid/icons/pencil";
+import Play from "@lucide/solid/icons/play";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import Star from "@lucide/solid/icons/star";
+import Tag from "@lucide/solid/icons/tag";
+import Trash from "@lucide/solid/icons/trash";
+import Unlink from "@lucide/solid/icons/link-broken";
+import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { Game } from "../bindings/Game";
 import type { GameCopy } from "../bindings/GameCopy";
 import {
@@ -99,6 +91,7 @@ import { FactsCard } from "./details/FactsCard";
 import { GameLogo } from "./details/GameLogo";
 import { HeroBackdrop } from "./details/HeroBackdrop";
 import { LibraryCard } from "./details/LibraryCard";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(gamePage);
 const trCommon = translator(shellCommon);
@@ -262,20 +255,18 @@ export function DetailsPanel(props: DetailsPanelProps) {
   // download) don't count as switching games and close open dialogs and menus.
   const gameId = createMemo(() => props.game.id);
   createEffect(
-    on(
-      gameId,
-      () => {
-        setError(null);
-        setEditing(null);
-        setConfirming(null);
-        setMoreMenu(null);
-        setCopyMenu(null);
-        setCombining(null);
-        setEditingSessions(false);
-        setHeroFailed(false);
-      },
-      { defer: true },
-    ),
+    gameId,
+    () => {
+      setError(null);
+      setEditing(null);
+      setConfirming(null);
+      setMoreMenu(null);
+      setCopyMenu(null);
+      setCombining(null);
+      setEditingSessions(false);
+      setHeroFailed(false);
+    },
+    { defer: true },
   );
 
   function onKey(event: KeyboardEvent) {
@@ -285,9 +276,9 @@ export function DetailsPanel(props: DetailsPanelProps) {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("keydown", onKey);
-    onCleanup(() => window.removeEventListener("keydown", onKey));
+    return () => window.removeEventListener("keydown", onKey);
   });
 
   async function run(work: () => Promise<string | null>) {
@@ -394,8 +385,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
       label: tr("combine"),
       icon: () => <Combine class="icon" aria-hidden="true" />,
       // The menu closes first; open the picker where the menu button is.
-      onSelect: () =>
-        queueMicrotask(() => toggleAnchored(combining, setCombining, moreButton, "end")),
+      onSelect: () => afterUpdate(() => toggleAnchored(combining, setCombining, moreButton, "end")),
     },
     {
       label: props.game.kind === "app" ? trMenus("markAsGame") : trMenus("markAsApp"),
@@ -593,11 +583,13 @@ export function DetailsPanel(props: DetailsPanelProps) {
   return (
     <aside
       ref={(el) => (detailsRoot = el)}
-      class="details"
-      classList={{
-        "details--split": props.split === true,
-        "details--page": isPage(),
-      }}
+      class={[
+        "details",
+        {
+          "details--split": props.split === true,
+          "details--page": isPage(),
+        },
+      ]}
       aria-label={tr("gameDetails")}
     >
       <Show when={!isPage()}>

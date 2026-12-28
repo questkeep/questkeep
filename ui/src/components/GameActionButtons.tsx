@@ -1,14 +1,7 @@
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import {
-  createEffect,
-  createResource,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-  type JSX,
-} from "solid-js";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
+import { createEffect, createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createResource } from "../lib/resource";
 import type { GameListItem } from "../bindings/GameListItem";
 import type { GameTool } from "../bindings/GameTool";
 import { gameTools, runGameTool } from "../lib/api";
@@ -23,6 +16,7 @@ import { Menu } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 import { ScriptIcon } from "./ScriptIcon";
 import { ToolIcon } from "./EditToolsList";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(scriptsText);
 
@@ -96,22 +90,31 @@ export function GameActionButtons(props: {
   const more = () => items().slice(shownCount());
   const [menu, setMenu] = createSignal<PopoverAnchor | null>(null);
   let moreButton: HTMLButtonElement | undefined;
-  let measureBox: HTMLDivElement | undefined;
+  const [measureBox, setMeasureBox] = createSignal<HTMLDivElement>();
 
   function measure() {
     if (!props.onMeasure) return;
     props.onMeasure({
-      labels: measured(measureBox, "label"),
-      icons: measured(measureBox, "icon"),
-      more: measured(measureBox, "more")[0] ?? 0,
+      labels: measured(measureBox(), "label"),
+      icons: measured(measureBox(), "icon"),
+      more: measured(measureBox(), "more")[0] ?? 0,
     });
   }
   // A game without actions reports none; with actions the hidden copy is measured.
-  createEffect(() => {
-    if (items().length === 0) props.onMeasure?.({ labels: [], icons: [], more: 0 });
+  createEffect(
+    () => items().length === 0,
+    (none) => {
+      if (none) props.onMeasure?.({ labels: [], icons: [], more: 0 });
+    },
+  );
+  createEffect(measureBox, (box) => {
+    if (!box) return;
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
   });
-  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-  onCleanup(() => observer?.disconnect());
 
   return (
     <Show when={items().length > 0}>
@@ -147,7 +150,7 @@ export function GameActionButtons(props: {
             aria-label={tr("moreActions")}
             data-tooltip={tr("moreActions")}
             aria-haspopup="menu"
-            aria-expanded={menu() !== null}
+            aria-expanded={ariaBool(menu() !== null)}
             onClick={() =>
               setMenu(
                 menu() === null && moreButton
@@ -161,18 +164,7 @@ export function GameActionButtons(props: {
         </Show>
         {/* A hidden copy with every button both ways, for the page to measure. */}
         <Show when={props.onMeasure}>
-          <div
-            ref={(el) => {
-              measureBox = el;
-              onMount(() => {
-                measure();
-                observer?.observe(el);
-              });
-            }}
-            class="script-actions__measure"
-            aria-hidden="true"
-            inert
-          >
+          <div ref={setMeasureBox} class="script-actions__measure" aria-hidden="true" inert>
             <For each={items()}>
               {(item) => (
                 <>

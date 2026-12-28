@@ -1,8 +1,8 @@
 import { translator } from "../i18n";
 import { gameChrome } from "../i18n/gameChrome";
-import Pin from "lucide-solid/icons/pin";
-import PinOff from "lucide-solid/icons/pin-off";
-import X from "lucide-solid/icons/x";
+import Pin from "@lucide/solid/icons/pin";
+import PinOff from "@lucide/solid/icons/pin-off";
+import X from "@lucide/solid/icons/x";
 import { Show } from "solid-js";
 import { store } from "../lib/store";
 
@@ -21,7 +21,7 @@ export type PanelPin = "docked" | "floating" | null;
  */
 export function PanelHeader(props: { pin: PanelPin; onClose: () => void; overlay?: boolean }) {
   return (
-    <div class="details__header" classList={{ "details__header--overlay": props.overlay }}>
+    <div class={["details__header", { "details__header--overlay": props.overlay }]}>
       <Show when={props.pin}>
         {(pin) => (
           <button

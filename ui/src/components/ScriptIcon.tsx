@@ -1,23 +1,22 @@
-import Archive from "lucide-solid/icons/archive";
-import Cpu from "lucide-solid/icons/cpu";
-import Download from "lucide-solid/icons/download";
-import FileText from "lucide-solid/icons/file-text";
-import FolderOpen from "lucide-solid/icons/folder-open";
-import Globe from "lucide-solid/icons/globe";
-import HardDrive from "lucide-solid/icons/hard-drive";
-import Play from "lucide-solid/icons/play";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Rocket from "lucide-solid/icons/rocket";
-import Save from "lucide-solid/icons/save";
-import Settings from "lucide-solid/icons/settings";
-import Terminal from "lucide-solid/icons/terminal";
-import Upload from "lucide-solid/icons/upload";
-import Wrench from "lucide-solid/icons/wrench";
-import Zap from "lucide-solid/icons/zap";
-import type { JSX } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import Archive from "@lucide/solid/icons/archive";
+import Cpu from "@lucide/solid/icons/cpu";
+import Download from "@lucide/solid/icons/download";
+import FileText from "@lucide/solid/icons/file-text";
+import FolderOpen from "@lucide/solid/icons/folder-open";
+import Globe from "@lucide/solid/icons/globe";
+import HardDrive from "@lucide/solid/icons/hard-drive";
+import Play from "@lucide/solid/icons/play";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import Rocket from "@lucide/solid/icons/rocket";
+import Save from "@lucide/solid/icons/save";
+import Settings from "@lucide/solid/icons/settings";
+import Terminal from "@lucide/solid/icons/terminal";
+import Upload from "@lucide/solid/icons/upload";
+import Wrench from "@lucide/solid/icons/wrench";
+import Zap from "@lucide/solid/icons/zap";
+import { Dynamic } from "@solidjs/web";
 
-type IconComponent = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element;
+type IconComponent = typeof Zap;
 
 /** The icons an action's button can have, by the (Lucide) name stored with the script. */
 export const SCRIPT_ICONS: Readonly<Record<string, IconComponent>> = {

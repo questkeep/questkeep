@@ -1,4 +1,4 @@
-import { createMemo, createSignal, type Accessor } from "solid-js";
+import { type Accessor, createMemo, createSignal } from "solid-js";
 import type { Category } from "../../bindings/Category";
 import type { CompletionSettings } from "../../bindings/CompletionSettings";
 import type { GameListItem } from "../../bindings/GameListItem";

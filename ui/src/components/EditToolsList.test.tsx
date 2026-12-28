@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor } from "../testing";
 import { describe, expect, it, vi } from "vitest";
 import type { GameTool } from "../bindings/GameTool";
 import * as api from "../lib/api";

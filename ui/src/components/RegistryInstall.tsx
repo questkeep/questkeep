@@ -1,5 +1,6 @@
 import { createSignal, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Portal } from "@solidjs/web";
+
 import type { PluginInfo } from "../bindings/PluginInfo";
 import type { RegistryPluginPreview } from "../bindings/RegistryPluginPreview";
 import { translator } from "../i18n";

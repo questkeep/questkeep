@@ -1,5 +1,5 @@
-import Eye from "lucide-solid/icons/eye";
-import EyeOff from "lucide-solid/icons/eye-off";
+import Eye from "@lucide/solid/icons/eye";
+import EyeOff from "@lucide/solid/icons/eye-off";
 import { createSignal, For, Show } from "solid-js";
 import type { CredentialField } from "../../bindings/CredentialField";
 import type { StoreCredentials } from "../../bindings/StoreCredentials";
@@ -7,6 +7,7 @@ import { translator } from "../../i18n";
 import { settingsAccounts } from "../../i18n/settingsAccounts";
 import { openLink } from "./openLink";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsAccounts);
 
@@ -78,7 +79,7 @@ function Field(props: {
       type={props.field.secret && !shown() ? "password" : "text"}
       inputmode={props.field.numeric ? "numeric" : undefined}
       autocomplete="off"
-      spellcheck={false}
+      spellcheck="false"
       aria-describedby={props.field.hint === null ? undefined : `${props.id}-hint`}
       value={props.value}
       onInput={(e) => props.onInput(e.currentTarget.value)}
@@ -96,7 +97,7 @@ function Field(props: {
             type="button"
             class="icon-btn icon-btn--bordered"
             aria-label={tr(shown() ? "hideField" : "showField", { label: props.field.label })}
-            aria-pressed={shown()}
+            aria-pressed={ariaBool(shown())}
             data-tooltip={tr(shown() ? "hideField" : "showField", { label: props.field.label })}
             onClick={() => setShown((v) => !v)}
           >

@@ -159,15 +159,28 @@ metadata and plugins go through the existing markdown and DOMPurify path.
 
 *Behind it: M25, M26, M27.*
 
-- Sources of `createResource` and `on()` are primitives (`` `${id}:${version}` ``), not fresh
-  arrays or objects. A memo that returns an object has an explicit `equals`.
+- Data is loaded with `createResource` from `ui/src/lib/resource.ts`, not with an async memo: those
+  hold the whole page back until the data is there.
+- Sources of `createResource` are primitives (`` `${id}:${version}` ``), not fresh arrays or
+  objects. A memo that returns an object has an explicit `equals`.
 - Every resource fetcher catches its error or the component reads `resource.error`. Pages and
-  dialogs sit inside an `ErrorBoundary`.
+  dialogs sit inside a `LoadBoundary` or `DialogBoundary` (`Errored` with Retry): an error that no
+  boundary takes stops every update of the page.
+- A signal shows its new value only once the current task ends. Code that has to read it back uses
+  the updater form (`setX((x) => …)`), `flush()`, or `createLiveSignal` for state that plain code
+  reads (settings, plugins, themes). Work on the updated page (focus, measuring) goes through
+  `afterUpdate`, never a bare `queueMicrotask`.
+- An effect reads what it depends on in its first function and acts in its second; a signal read
+  only for its value of the moment is wrapped in `untrack`. No signals, memos or effects are made in
+  a `ref` callback.
+- A text field whose text is saved later (on Enter, on leaving it) has a draft signal or
+  `defaultValue`: a `value` bound to the saved text is written back over what is being typed.
+- `aria-*` states are the strings "true" and "false" (`ariaBool`); a boolean `false` removes them.
 - Shared behavior (drag to reorder, pointer tracking) lives in one helper in `lib/`, with
   `pointercancel` handled, not copied into each component.
 
 **Enforced:** Check: a grep step that fails on `createResource(() => [` and
-`createResource(() => ({`. Review for the rest.
+`createResource(() => ({`, and on `queueMicrotask` outside `afterUpdate.ts`. Review for the rest.
 
 ## 12. `unsafe` and FFI
 

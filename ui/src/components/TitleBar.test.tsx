@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, within, settled } from "../testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoreEvent } from "../bindings/CoreEvent";
 import type { ProviderInfo } from "../bindings/ProviderInfo";
@@ -99,6 +100,7 @@ describe("Sync", () => {
     expect(screen.getByRole("button", { name: "Sync" }).querySelector(".icon--spin")).toBeNull();
     send({ type: "scansQueued", providers: ["steam", "epic"], background: false });
     send({ type: "scanStarted", provider: "steam", background: false });
+    flush();
     const busy = screen.getByRole("button", { name: "Syncing 1 of 2…" });
     expect(busy.querySelector(".icon--spin")).not.toBeNull();
   });
@@ -122,8 +124,10 @@ describe("Sync", () => {
     expect(api.scanAllLibraries).toHaveBeenCalledTimes(1);
 
     send({ type: "scanStarted", provider: "epic", background: false });
+    flush();
     expect(rows[1]).toHaveTextContent("Scanning…");
     send({ type: "scanFailed", provider: "epic", message: "No network" });
+    flush();
     expect(rows[1]).toHaveTextContent("No network");
   });
 
@@ -135,7 +139,9 @@ describe("Sync", () => {
     send(scanned("steam", 3, 1));
     send({ type: "scanStarted", provider: "epic", background: false });
     send({ type: "scanFailed", provider: "epic", message: "No network" });
+    flush();
     vi.advanceTimersByTime(1500);
+    flush();
     expect(store.toasts().map((t) => t.message)).toEqual([
       "Sync finished: 3 added, 1 updated, 1 failed",
     ]);
@@ -295,7 +301,9 @@ describe("Command bar", () => {
     await vi.waitFor(() => expect(store.page()).toBe("home"));
     expect(back).toBeDisabled();
     store.showStatistics();
+    flush();
     store.showSettings();
+    flush();
     expect(back).toBeEnabled();
     await fireEvent.click(back);
     await vi.waitFor(() => expect(store.page()).toBe("statistics"));
@@ -339,6 +347,7 @@ describe("Signed-out accounts", () => {
     expect(document.querySelector(".titlebar__sync-warn")).not.toBeNull();
     await fireEvent.click(sync);
     const panel = await screen.findByRole("dialog", { name: "Library sync" });
+    await settled();
     expect(within(panel).getByText(/Steam \(Ada\) is signed out/)).toBeInTheDocument();
     await fireEvent.click(
       within(panel).getByRole("button", { name: "Dismiss the warning about Steam" }),

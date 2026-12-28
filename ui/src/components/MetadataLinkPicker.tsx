@@ -1,4 +1,5 @@
-import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { CatalogHit } from "../bindings/CatalogHit";
 import type { MetadataLink } from "../bindings/MetadataLink";
 import { translator } from "../i18n";
@@ -6,6 +7,7 @@ import { gameSetup } from "../i18n/gameSetup";
 import * as api from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { Select } from "./Select";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(gameSetup);
 
@@ -140,7 +142,7 @@ export function MetadataLinkPicker(props: {
                       <button
                         type="button"
                         class="link-picker__hit"
-                        aria-pressed={isChosen(hit)}
+                        aria-pressed={ariaBool(isChosen(hit))}
                         onClick={() => {
                           const from = chosenSource();
                           if (from !== null) {

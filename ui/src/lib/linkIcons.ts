@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { createResource, type Accessor } from "solid-js";
+import type { Accessor } from "solid-js";
+import { createResource } from "./resource";
 import { linkIcons } from "./api";
 import { store } from "./store";
 
@@ -29,5 +30,5 @@ export function createLinkIcons(urls: Accessor<string[]>): Accessor<Map<string, 
             .catch(() => new Map<string, string>());
     },
   );
-  return () => icons.latest ?? new Map<string, string>();
+  return () => icons() ?? new Map<string, string>();
 }

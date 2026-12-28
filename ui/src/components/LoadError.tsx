@@ -1,4 +1,5 @@
-import { ErrorBoundary, type JSX } from "solid-js";
+import { type Accessor, createSignal, Errored, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { translator } from "../i18n";
 import { loadErrors } from "../i18n/loadErrors";
 import { errorMessage } from "../lib/errors";
@@ -15,7 +16,7 @@ const tr = translator(loadErrors);
 export function LoadError(props: { name: string; error: unknown; onRetry: () => void }) {
   const heading = () => tr("couldntLoad", { name: props.name });
   const message = () => errorMessage(props.error);
-  notify("error", "app", `${heading()}: ${message()}`);
+  onSettled(() => notify("error", "app", `${heading()}: ${message()}`));
   return (
     <section class="load-error" role="alert" aria-label={heading()}>
       <h2 class="load-error__title">{heading()}</h2>
@@ -31,18 +32,39 @@ export function LoadError(props: { name: string; error: unknown; onRetry: () => 
 }
 
 /**
- * Shows `children`, or the error view when they fail to load: a render error or a resource
- * read in its error state. Retry builds them again, so their resources load again.
+ * An error boundary whose retry builds `children` from scratch. The boundary's own reset only
+ * runs again what threw, so a resource in the children would keep its failed load.
  */
-export function LoadBoundary(props: { name: string; children: JSX.Element }) {
+function Retryable(props: {
+  fallback: (error: Accessor<unknown>, retry: () => void) => JSX.Element;
+  children: JSX.Element;
+}) {
+  const [attempt, setAttempt] = createSignal(1);
   return (
-    <ErrorBoundary
-      fallback={(error: unknown, reset) => (
-        <LoadError name={props.name} error={error} onRetry={reset} />
+    <Show when={attempt()} keyed>
+      {(_attempt) => (
+        <Errored fallback={(error) => props.fallback(error, () => setAttempt((n) => n + 1))}>
+          {props.children}
+        </Errored>
+      )}
+    </Show>
+  );
+}
+
+/**
+ * Shows `children`, or the error view when they fail to load: a render error or a resource
+ * read in its error state. Retry builds them again, so their resources load again, unless
+ * `onRetry` does something else.
+ */
+export function LoadBoundary(props: { name: string; onRetry?: () => void; children: JSX.Element }) {
+  return (
+    <Retryable
+      fallback={(error, retry) => (
+        <LoadError name={props.name} error={error()} onRetry={() => (props.onRetry ?? retry)()} />
       )}
     >
       {props.children}
-    </ErrorBoundary>
+    </Retryable>
   );
 }
 
@@ -53,14 +75,14 @@ export function DialogBoundary(props: {
   children: JSX.Element;
 }) {
   return (
-    <ErrorBoundary
-      fallback={(error: unknown, reset) => (
+    <Retryable
+      fallback={(error, retry) => (
         <Modal title={props.name} onClose={() => props.onClose()}>
-          <LoadError name={props.name} error={error} onRetry={reset} />
+          <LoadError name={props.name} error={error()} onRetry={retry} />
         </Modal>
       )}
     >
       {props.children}
-    </ErrorBoundary>
+    </Retryable>
   );
 }

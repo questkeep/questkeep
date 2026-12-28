@@ -1,4 +1,5 @@
-import { createSignal, onCleanup, type Accessor } from "solid-js";
+import { type Accessor, onCleanup } from "solid-js";
+import { createLiveSignal } from "./liveSignal";
 import { dropIndexAt } from "./categoryOrder";
 
 /** A drag of a row by its grip handle: what is dragged and where it would land. */
@@ -19,8 +20,8 @@ export function createPointerDrag<T, D>(options: {
   target: (event: PointerEvent, item: T) => D | null;
   onDrop: (item: T, target: D) => void;
 }): PointerDrag<T, D> {
-  const [dragged, setDragged] = createSignal<T | null>(null);
-  const [drop, setDrop] = createSignal<D | null>(null);
+  const [dragged, setDragged] = createLiveSignal<T | null>(null);
+  const [drop, setDrop] = createLiveSignal<D | null>(null);
 
   function stop() {
     window.removeEventListener("pointermove", onMove);

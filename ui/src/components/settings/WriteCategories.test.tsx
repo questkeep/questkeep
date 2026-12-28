@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen } from "../../testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../lib/api";
 import { store } from "../../lib/store";

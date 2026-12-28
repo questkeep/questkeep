@@ -1,4 +1,4 @@
-import { createEffect, on } from "solid-js";
+import { createEffect } from "solid-js";
 import { groupStart, type GroupedLayout } from "./grouping";
 import { store } from "./store";
 
@@ -13,19 +13,17 @@ export function followGroupJumps(options: {
   moveTo: (slot: number, select: (id: string) => void) => void;
 }) {
   createEffect(
-    on(
-      store.groupJump,
-      (jump) => {
-        const scroller = options.scroller();
-        if (!jump || !scroller) return;
-        const start = groupStart(options.layout(), jump.key);
-        if (!start) return;
-        if (start.slot >= 0) options.moveTo(start.slot, store.selectGame);
-        scroller.scrollTop = start.top;
-        options.setScrollTop(start.top);
-        scroller.focus({ preventScroll: true });
-      },
-      { defer: true },
-    ),
+    store.groupJump,
+    (jump) => {
+      const scroller = options.scroller();
+      if (!jump || !scroller) return;
+      const start = groupStart(options.layout(), jump.key);
+      if (!start) return;
+      if (start.slot >= 0) options.moveTo(start.slot, store.selectGame);
+      scroller.scrollTop = start.top;
+      options.setScrollTop(start.top);
+      scroller.focus({ preventScroll: true });
+    },
+    { defer: true },
   );
 }

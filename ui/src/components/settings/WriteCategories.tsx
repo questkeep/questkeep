@@ -1,4 +1,4 @@
-import { Show, createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { translator } from "../../i18n";
 import { settingsAccounts } from "../../i18n/settingsAccounts";
 import * as api from "../../lib/api";

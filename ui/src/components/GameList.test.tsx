@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor } from "../testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { store } from "../lib/store";
@@ -101,6 +102,7 @@ describe("GameList", () => {
     expect(api.launchGame).not.toHaveBeenCalled();
 
     store.selectGame("g1");
+    flush();
     await fireEvent.keyDown(screen.getByRole("listbox", { name: "Games" }), {
       key: "Enter",
       ctrlKey: true,

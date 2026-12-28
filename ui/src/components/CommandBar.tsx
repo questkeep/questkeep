@@ -1,15 +1,16 @@
-import Bell from "lucide-solid/icons/bell";
-import ChartColumn from "lucide-solid/icons/chart-column";
-import Compass from "lucide-solid/icons/compass";
-import Dices from "lucide-solid/icons/dices";
-import Download from "lucide-solid/icons/download";
-import House from "lucide-solid/icons/house";
-import Play from "lucide-solid/icons/play";
-import Puzzle from "lucide-solid/icons/puzzle";
-import ScrollText from "lucide-solid/icons/scroll-text";
-import Search from "lucide-solid/icons/search";
-import SettingsIcon from "lucide-solid/icons/settings";
-import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import Bell from "@lucide/solid/icons/bell";
+import ChartColumn from "@lucide/solid/icons/chart-column";
+import Compass from "@lucide/solid/icons/compass";
+import Dices from "@lucide/solid/icons/dices";
+import Download from "@lucide/solid/icons/download";
+import House from "@lucide/solid/icons/house";
+import Play from "@lucide/solid/icons/play";
+import Puzzle from "@lucide/solid/icons/puzzle";
+import ScrollText from "@lucide/solid/icons/scroll-text";
+import Search from "@lucide/solid/icons/search";
+import SettingsIcon from "@lucide/solid/icons/settings";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { librarySidebar } from "../i18n/librarySidebar";
@@ -41,6 +42,7 @@ import type { MenuEntry } from "./Menu";
 import { settingsDestinations } from "./settings/SettingsPage";
 import { sourceName, SourceIcon } from "./SourceIcon";
 import { ViewIcon } from "./ViewIcon";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(shellCommandBar);
 const trNotes = translator(shellNotifications);
@@ -199,7 +201,7 @@ export function CommandBar(props: {
     },
   });
 
-  onMount(() => {
+  onSettled(() => {
     if (props.autoFocus) input?.focus();
   });
 
@@ -296,7 +298,7 @@ export function CommandBar(props: {
   }
 
   return (
-    <div class="command" classList={{ "command--open": open() }} ref={(el) => (root = el)}>
+    <div class={["command", { "command--open": open() }]} ref={(el) => (root = el)}>
       <div class="command__box">
         <Search class="icon command__search-icon" aria-hidden="true" />
         <input
@@ -305,12 +307,12 @@ export function CommandBar(props: {
           type="text"
           role="combobox"
           aria-label={tr("findGame")}
-          aria-expanded={open()}
+          aria-expanded={ariaBool(open())}
           aria-controls="command-results"
           aria-activedescendant={open() && total() > 0 ? optionId(selected()) : undefined}
           aria-autocomplete="list"
           placeholder={tr("findGameEllipsis")}
-          spellcheck={false}
+          spellcheck="false"
           autocomplete="off"
           value={text()}
           onFocus={show}
@@ -340,9 +342,11 @@ export function CommandBar(props: {
                   <li
                     id={optionId(index())}
                     role="option"
-                    aria-selected={index() === selected()}
-                    class="command__result"
-                    classList={{ "command__result--selected": index() === selected() }}
+                    aria-selected={ariaBool(index() === selected())}
+                    class={[
+                      "command__result",
+                      { "command__result--selected": index() === selected() },
+                    ]}
                     onPointerMove={() => setSelected(index())}
                     // Keeps focus in the input; the click decides what happens.
                     onPointerDown={(event) => event.preventDefault()}
@@ -368,9 +372,8 @@ export function CommandBar(props: {
                     <Show when={action() === "play" || action() === "install"}>
                       <button
                         type="button"
-                        class="command__act"
-                        classList={{ "command__act--play": action() === "play" }}
-                        tabIndex={-1}
+                        class={["command__act", { "command__act--play": action() === "play" }]}
+                        tabindex={-1}
                         aria-label={
                           action() === "play"
                             ? tr(game.kind === "app" ? "startNamed" : "playNamed", {
@@ -410,9 +413,11 @@ export function CommandBar(props: {
                     <li
                       id={optionId(at())}
                       role="option"
-                      aria-selected={at() === selected()}
-                      class="command__result"
-                      classList={{ "command__result--selected": at() === selected() }}
+                      aria-selected={ariaBool(at() === selected())}
+                      class={[
+                        "command__result",
+                        { "command__result--selected": at() === selected() },
+                      ]}
                       onPointerMove={() => setSelected(at())}
                       onPointerDown={(event) => event.preventDefault()}
                       onClick={() => runCommand(command)}

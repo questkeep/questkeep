@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { PluginChanges } from "../../bindings/PluginChanges";
 import type { PluginInfo } from "../../bindings/PluginInfo";
 import type { PluginUpdate } from "../../bindings/PluginUpdate";
@@ -23,6 +23,8 @@ import { TrustedSurface } from "../TrustedSurface";
 import { createRegistryInstall } from "../RegistryInstall";
 import { PluginIcon } from "./PluginIcon";
 import { scanAfterInstall } from "./scanPluginStores";
+import { ariaBool } from "../../lib/ariaBool";
+import { afterUpdate } from "../../lib/afterUpdate";
 
 const tr = translator(pluginUpdatesMessages);
 
@@ -72,17 +74,16 @@ export function PluginUpdatesDialog(props: { onClose: () => void }) {
   // Every step has its own buttons: the focus follows (the dialog itself while buttons are off,
   // so Esc keeps working).
   createEffect(
-    on(
-      phase,
-      () =>
-        queueMicrotask(() => {
-          const target =
-            root?.querySelector<HTMLElement>("[data-autofocus]:not([disabled])") ??
-            root?.closest<HTMLElement>('[role="dialog"]');
-          target?.focus();
-        }),
-      { defer: true },
-    ),
+    phase,
+    () => {
+      afterUpdate(() => {
+        const target =
+          root?.querySelector<HTMLElement>("[data-autofocus]:not([disabled])") ??
+          root?.closest<HTMLElement>('[role="dialog"]');
+        target?.focus();
+      });
+    },
+    { defer: true },
   );
 
   // A single update from a row (the list or the results): the usual install dialog. What it
@@ -246,7 +247,7 @@ export function PluginUpdatesDialog(props: { onClose: () => void }) {
                           class="btn"
                           data-plugin-update={update.id}
                           disabled={busy()}
-                          aria-busy={preparing()}
+                          aria-busy={ariaBool(preparing())}
                           aria-label={tr("updateLabel", {
                             name: update.name,
                             version: update.latestVersion,
@@ -340,11 +341,13 @@ export function PluginUpdatesDialog(props: { onClose: () => void }) {
                         {item.name} <span class="muted plugin__version">{item.versions}</span>
                       </span>
                       <span
-                        class="plugin-update__result selectable"
-                        classList={{
-                          "plugin-update__result--failed": item.status === "failed",
-                          "plugin-update__result--review": item.status === "review",
-                        }}
+                        class={[
+                          "plugin-update__result selectable",
+                          {
+                            "plugin-update__result--failed": item.status === "failed",
+                            "plugin-update__result--review": item.status === "review",
+                          },
+                        ]}
                       >
                         {resultText(item)}
                       </span>
@@ -360,7 +363,9 @@ export function PluginUpdatesDialog(props: { onClose: () => void }) {
                         class="btn"
                         data-plugin-update={item.id}
                         disabled={busy()}
-                        aria-busy={registryInstall.preparing() === `${item.id}@${item.version}`}
+                        aria-busy={ariaBool(
+                          registryInstall.preparing() === `${item.id}@${item.version}`,
+                        )}
                         aria-label={tr("updateLabel", { name: item.name, version: item.version })}
                         onClick={() => void registryInstall.begin(item.id, item.version)}
                       >

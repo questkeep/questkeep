@@ -1,6 +1,6 @@
-import Bell from "lucide-solid/icons/bell";
-import X from "lucide-solid/icons/x";
-import { createEffect, createSignal, For, on, Show } from "solid-js";
+import Bell from "@lucide/solid/icons/bell";
+import X from "@lucide/solid/icons/x";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { Notification } from "../bindings/Notification";
 import type { NotificationAction } from "../bindings/NotificationAction";
 import { translator } from "../i18n";
@@ -21,6 +21,7 @@ import {
 } from "../lib/notifications";
 import { store } from "../lib/store";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(shellNotifications);
 const trActivity = translator(activity);
@@ -85,19 +86,20 @@ export function NotificationBell() {
   }
 
   createEffect(
-    on(
-      store.bellRequests,
-      () => {
-        if (anchor() === null) open();
-      },
-      { defer: true },
-    ),
+    store.bellRequests,
+    () => {
+      if (anchor() === null) open();
+    },
+    { defer: true },
   );
 
   // Entries that arrive while the popover is open are read at once, as everything shown is.
-  createEffect(() => {
-    if (anchor() !== null && unread() > 0) store.markNotificationsRead();
-  });
+  createEffect(
+    () => anchor() !== null && unread() > 0,
+    (seen) => {
+      if (seen) store.markNotificationsRead();
+    },
+  );
 
   const label = () => {
     if (count() === 0) return tr("bell");
@@ -112,12 +114,11 @@ export function NotificationBell() {
         <button
           ref={(el) => (button = el)}
           type="button"
-          class="titlebar__tool"
-          classList={{ "titlebar__tool--open": anchor() !== null }}
+          class={["titlebar__tool", { "titlebar__tool--open": anchor() !== null }]}
           aria-label={label()}
           data-tooltip={tr("bellHint")}
           aria-haspopup="dialog"
-          aria-expanded={anchor() !== null}
+          aria-expanded={ariaBool(anchor() !== null)}
           onClick={() => (anchor() === null ? open() : close(false))}
         >
           <Bell class="icon" aria-hidden="true" />
@@ -125,8 +126,7 @@ export function NotificationBell() {
         <Show when={kind()}>
           {(badge) => (
             <span
-              class="titlebar__badge"
-              classList={{ "titlebar__badge--error": badge() === "error" }}
+              class={["titlebar__badge", { "titlebar__badge--error": badge() === "error" }]}
               aria-hidden="true"
             >
               {badgeText(count())}
@@ -190,13 +190,15 @@ function Entry(props: {
   onRun: (returnFocus: boolean) => void;
 }) {
   return (
-    <li class="notif" classList={{ "notif--unread": props.unread }}>
+    <li class={["notif", { "notif--unread": props.unread }]}>
       <span
-        class="notif__dot"
-        classList={{
-          "notif__dot--error": props.entry.level === "error",
-          "notif__dot--info": props.entry.level === "info",
-        }}
+        class={[
+          "notif__dot",
+          {
+            "notif__dot--error": props.entry.level === "error",
+            "notif__dot--info": props.entry.level === "info",
+          },
+        ]}
         role="img"
         aria-label={levelLabel(props.entry.level)}
       />

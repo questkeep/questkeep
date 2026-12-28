@@ -1,5 +1,5 @@
-import Check from "lucide-solid/icons/check";
-import ChevronDown from "lucide-solid/icons/chevron-down";
+import Check from "@lucide/solid/icons/check";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
 import {
   createEffect,
   createMemo,
@@ -9,8 +9,8 @@ import {
   Match,
   Show,
   Switch,
-  type JSX,
 } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import {
   moveSelectIndex,
   selectKeyAction,
@@ -20,6 +20,7 @@ import {
   type TypeAhead,
 } from "../lib/selectKeys";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
 
 export type SelectValue = string | number;
 
@@ -120,11 +121,13 @@ export function Select<T extends SelectValue>(props: SelectProps<T>) {
   }
 
   // Keeps the highlighted option in view in a long list.
-  createEffect(() => {
-    if (!open() || active() < 0) return;
-    const element = document.getElementById(optionId(active()));
-    element?.scrollIntoView?.({ block: "nearest" });
-  });
+  createEffect(
+    () => (open() ? active() : -1),
+    (index) => {
+      if (index < 0) return;
+      document.getElementById(optionId(index))?.scrollIntoView?.({ block: "nearest" });
+    },
+  );
 
   function onKeyDown(event: KeyboardEvent) {
     const now = Date.now();
@@ -178,10 +181,9 @@ export function Select<T extends SelectValue>(props: SelectProps<T>) {
     <div
       id={optionId(entry.index)}
       role="option"
-      class="menu__item select__option"
-      classList={{ "menu__item--active": active() === entry.index }}
-      aria-selected={entry.option.value === props.value}
-      aria-disabled={entry.option.disabled === true ? true : undefined}
+      class={["menu__item select__option", { "menu__item--active": active() === entry.index }]}
+      aria-selected={ariaBool(entry.option.value === props.value)}
+      aria-disabled={ariaBool(entry.option.disabled === true ? true : undefined)}
       onPointerMove={() => {
         if (!entry.option.disabled) setActive(entry.index);
       }}
@@ -210,7 +212,7 @@ export function Select<T extends SelectValue>(props: SelectProps<T>) {
         class={`select ${props.class ?? ""}`}
         role="combobox"
         aria-haspopup="listbox"
-        aria-expanded={open()}
+        aria-expanded={ariaBool(open())}
         aria-controls={open() ? listId : undefined}
         aria-activedescendant={open() && active() >= 0 ? optionId(active()) : undefined}
         aria-label={props["aria-label"]}

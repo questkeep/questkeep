@@ -1,8 +1,10 @@
-import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import X from "@lucide/solid/icons/x";
+import { createMemo, createSignal, createUniqueId, For, Show, flush } from "solid-js";
 import { translator } from "../i18n";
 import { settingsChipInput } from "../i18n/settingsChipInput";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(settingsChipInput);
 
@@ -54,7 +56,7 @@ export function ChipInput(props: {
     setActive(-1);
   }
 
-  function add(raw = text()) {
+  function add(raw = text(), listOpen = anchor() !== null) {
     const value = raw.trim().replace(/,$/, "").trim();
     setText("");
     setActive(-1);
@@ -63,7 +65,7 @@ export function ChipInput(props: {
     if (props.values.some((v) => v.toLocaleLowerCase() === key)) return;
     props.onChange([...props.values, value]);
     // The box may have grown a line: the list moves with it.
-    if (anchor()) queueMicrotask(open);
+    if (listOpen) afterUpdate(open);
   }
 
   function remove(index: number) {
@@ -76,14 +78,14 @@ export function ChipInput(props: {
     const count = matches().length;
     if (count === 0) return;
     setActive((i) => (i + step + count) % count);
+    flush();
     document.getElementById(`${listId}-${active()}`)?.scrollIntoView?.({ block: "nearest" });
   }
 
   return (
     <div
       ref={(el) => (box = el)}
-      class="chip-input"
-      classList={{ "chip-input--edited": props.edited === true }}
+      class={["chip-input", { "chip-input--edited": props.edited === true }]}
       onClick={(event) => {
         if (event.target === event.currentTarget) input?.focus();
       }}
@@ -109,7 +111,7 @@ export function ChipInput(props: {
         class="chip-input__text"
         role="combobox"
         aria-autocomplete="list"
-        aria-expanded={listShown()}
+        aria-expanded={ariaBool(listShown())}
         aria-controls={listId}
         aria-activedescendant={active() >= 0 ? `${listId}-${active()}` : undefined}
         aria-label={props.label}
@@ -142,7 +144,7 @@ export function ChipInput(props: {
         }}
         onBlur={() => {
           close();
-          add();
+          add(text(), false);
         }}
       />
       {/* Keyed: a new anchor (the box grew) places the list again. */}
@@ -160,10 +162,12 @@ export function ChipInput(props: {
                 {(value, index) => (
                   <li
                     id={`${listId}-${index()}`}
-                    class="chip-input__option"
-                    classList={{ "chip-input__option--active": index() === active() }}
+                    class={[
+                      "chip-input__option",
+                      { "chip-input__option--active": index() === active() },
+                    ]}
                     role="option"
-                    aria-selected={index() === active()}
+                    aria-selected={ariaBool(index() === active())}
                     // Keeps the focus (and the typed text) in the box.
                     onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setActive(index())}

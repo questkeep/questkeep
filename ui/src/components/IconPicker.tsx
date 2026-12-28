@@ -1,9 +1,11 @@
 import { translator } from "../i18n";
 import { gameImages } from "../i18n/gameImages";
-import { For, onMount } from "solid-js";
+import { For, onSettled } from "solid-js";
 import { isNavKey, nextIndex } from "../lib/gridNav";
 import { Popover, type PopoverAnchor } from "./Popover";
 import { VIEW_ICON_NAMES, ViewIcon } from "./ViewIcon";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(gameImages);
 
@@ -18,12 +20,12 @@ export function IconPicker(props: {
 }) {
   const buttons: HTMLButtonElement[] = [];
 
-  onMount(() =>
-    queueMicrotask(() => {
+  onSettled(() => {
+    afterUpdate(() => {
       const index = Math.max(0, VIEW_ICON_NAMES.indexOf(props.selected));
       buttons[index]?.focus();
-    }),
-  );
+    });
+  });
 
   function onKeyDown(event: KeyboardEvent) {
     const current = buttons.findIndex((b) => b === document.activeElement);
@@ -50,12 +52,11 @@ export function IconPicker(props: {
             ref={(el) => (buttons[index()] = el)}
             type="button"
             role="option"
-            class="icon-picker__icon"
-            classList={{ "icon-picker__icon--on": name === props.selected }}
-            aria-selected={name === props.selected}
+            class={["icon-picker__icon", { "icon-picker__icon--on": name === props.selected }]}
+            aria-selected={ariaBool(name === props.selected)}
             aria-label={name.replace(/-\d$/, "").replaceAll("-", " ")}
             data-tooltip={name.replace(/-\d$/, "").replaceAll("-", " ")}
-            tabIndex={name === props.selected ? 0 : -1}
+            tabindex={name === props.selected ? 0 : -1}
             onClick={() => {
               props.onClose(true);
               props.onPick(name);

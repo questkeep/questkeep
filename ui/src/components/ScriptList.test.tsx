@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing";
 import { describe, expect, it } from "vitest";
 import { ScriptList } from "./ScriptList";
 

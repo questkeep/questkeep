@@ -1,3 +1,4 @@
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Game } from "../bindings/Game";
 import type { GameQuery } from "../bindings/GameQuery";
@@ -58,10 +59,13 @@ describe("store", () => {
   it("tracks running games and toasts errors", () => {
     vi.mocked(api.getGame).mockResolvedValue(makeGame());
     store.handleCoreEvent({ type: "gameStarted", id: "g1" });
+    flush();
     expect(store.isRunning("g1")).toBe(true);
     store.handleCoreEvent({ type: "gameStopped", id: "g1", sessionSeconds: 5 });
+    flush();
     expect(store.isRunning("g1")).toBe(false);
     store.handleCoreEvent({ type: "gameError", id: "g1", message: "boom" });
+    flush();
     expect(store.toasts()[0]?.message).toBe("boom");
   });
 
@@ -71,10 +75,12 @@ describe("store", () => {
     vi.mocked(api.listGames).mockResolvedValue([a, b]);
     await store.refresh();
     store.selectAndOpen("b");
+    flush();
     vi.mocked(api.listGames).mockResolvedValue([b, a]);
     await store.refresh();
     expect(store.selectedIndex()).toBe(0);
     store.handleCoreEvent({ type: "gamesRemoved", ids: ["b"] });
+    flush();
     expect(store.selectedId()).toBeNull();
     expect(store.detailsOpen()).toBe(false);
   });
@@ -88,7 +94,9 @@ describe("store", () => {
     await store.refresh();
     const heard: unknown[] = [];
     addEventListener("test", "*", (event) => heard.push(event));
+    flush();
     store.handleCoreEvent({ type: "gamesRemoved", ids: ["a", "c"] });
+    flush();
     expect(store.games().map((g) => g.id)).toEqual(["b"]);
     expect(heard).toEqual([
       { type: "gamesRemoved", ids: ["a", "c"] },
@@ -110,18 +118,23 @@ describe("store", () => {
     expect(vi.mocked(api.listGames).mock.lastCall?.[0]).toMatchObject({ favorite: "yes" });
 
     store.setViewMode("list");
+    flush();
     store.setKeyword("ha");
+    flush();
     expect(store.hasDraft("fav")).toBe(true);
     expect(store.query().search).toBe("ha");
 
     // Switching keeps the draft but clears the keyword.
     store.selectView("all");
+    flush();
     expect(store.keyword()).toBeNull();
     expect(store.viewMode()).toBe("grid");
     store.selectView("fav");
+    flush();
     expect(store.viewMode()).toBe("list");
 
     store.resetView();
+    flush();
     expect(store.hasDraft("fav")).toBe(false);
     expect(store.viewMode()).toBe("grid");
   });
@@ -132,9 +145,11 @@ describe("store", () => {
     vi.mocked(api.listViews).mockResolvedValue(testSections());
     await store.loadViews();
     store.selectView("fav");
+    flush();
 
     const hidden = makeGame({ id: "h", hidden: true });
     store.openGamePage(hidden);
+    flush();
     expect(store.activeViewId()).toBe("hidden");
     expect(store.selectedId()).toBe("h");
     expect(store.detailsOpen()).toBe(true);
@@ -143,8 +158,11 @@ describe("store", () => {
     vi.mocked(api.listViews).mockResolvedValue(testSections().slice(0, 1));
     await store.loadViews();
     store.openExplore({ kind: "apps" });
+    flush();
     store.selectView("all");
+    flush();
     store.openGamePage(hidden);
+    flush();
     expect(store.activeViewId()).toBe(EXPLORE_ID);
     expect(store.query().kind).toBe("both");
     expect(store.selectedGame()?.id).toBe("h");
@@ -202,8 +220,10 @@ describe("store", () => {
   it("opens and closes the Plugin updates dialog", () => {
     expect(store.pluginUpdatesOpen()).toBe(false);
     store.openPluginUpdates();
+    flush();
     expect(store.pluginUpdatesOpen()).toBe(true);
     store.closePluginUpdates();
+    flush();
     expect(store.pluginUpdatesOpen()).toBe(false);
   });
 
@@ -216,11 +236,14 @@ describe("store", () => {
     await store.refresh();
     expect(store.coverUrl(game)).toBe("x.jpg?v=0");
     store.handleCoreEvent({ type: "gamesChanged", ids: ["g1"] });
+    flush();
     expect(store.coverUrl(game)).toBe("x.jpg?v=0");
     expect(store.gameVersion("g1")).toBe(1);
     store.handleCoreEvent({ type: "imagesChanged", ids: ["g1"] });
+    flush();
     expect(store.coverUrl(game)).toBe("x.jpg?v=1");
     store.handleCoreEvent({ type: "imagesChanged", ids: ["c2"] });
+    flush();
     expect(store.coverUrl(game)).toBe("x.jpg?v=2");
   });
 

@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
-import { createResource } from "solid-js";
+import { fireEvent, render, screen } from "../testing";
+import { createResource } from "../lib/resource";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { DialogBoundary, LoadBoundary } from "./LoadError";

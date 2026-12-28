@@ -1,4 +1,4 @@
-import Combine from "lucide-solid/icons/combine";
+import Combine from "@lucide/solid/icons/combine";
 import type { GroupBy } from "../bindings/GroupBy";
 import { translator } from "../i18n";
 import { libraryGroupMerge } from "../i18n/libraryGroupMerge";

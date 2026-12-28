@@ -1,8 +1,9 @@
-import ChevronLeft from "lucide-solid/icons/chevron-left";
-import ChevronRight from "lucide-solid/icons/chevron-right";
-import ExternalLink from "lucide-solid/icons/external-link";
-import Play from "lucide-solid/icons/play";
-import { createEffect, createResource, createSignal, on, Show } from "solid-js";
+import ChevronLeft from "@lucide/solid/icons/chevron-left";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
+import ExternalLink from "@lucide/solid/icons/external-link";
+import Play from "@lucide/solid/icons/play";
+import { createEffect, createSignal, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { Trailer } from "../bindings/Trailer";
 import { translator } from "../i18n";
 import { gameTrailers } from "../i18n/gameTrailers";
@@ -17,6 +18,7 @@ import {
 import { Card } from "./GameSections";
 import { openLink } from "./settings/openLink";
 import { sourceName } from "./SourceIcon";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(gameTrailers);
 
@@ -55,15 +57,13 @@ export function TrailerCard(props: {
   const embed = canEmbedYouTube();
 
   createEffect(
-    on(
-      () => props.gameId,
-      () => {
-        setIndex(0);
-        setPlaying(false);
-        setFailed(false);
-      },
-      { defer: true },
-    ),
+    () => props.gameId,
+    () => {
+      setIndex(0);
+      setPlaying(false);
+      setFailed(false);
+    },
+    { defer: true },
   );
 
   const list = () => trailers() ?? [];
@@ -138,7 +138,7 @@ export function TrailerCard(props: {
                       // The player runs YouTube's own scripts (on its own origin) and nothing
                       // more: no popups, forms, downloads or navigating the app.
                       sandbox="allow-scripts allow-same-origin allow-presentation"
-                      referrerPolicy="strict-origin-when-cross-origin"
+                      referrerpolicy="strict-origin-when-cross-origin"
                       allowfullscreen
                     />
                   }
@@ -192,7 +192,7 @@ export function TrailerCard(props: {
                 <button
                   type="button"
                   class="btn btn--sm trailer__hd"
-                  aria-pressed={hd()}
+                  aria-pressed={ariaBool(hd())}
                   data-tooltip={hd() ? tr("hdOff") : tr("hdOn")}
                   onClick={() => setHdChoice(!hd())}
                 >

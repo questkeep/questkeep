@@ -27,16 +27,17 @@ export function DetailsView(props: {
   // Nothing selected (first visit, or the selection was filtered out): show the game that took
   // the selected one's place, or the first game.
   let lastIndex = 0;
-  createEffect(() => {
-    const index = store.selectedIndex();
-    if (index >= 0) {
-      lastIndex = index;
-      return;
-    }
-    const games = store.games();
-    const next = games[Math.min(lastIndex, games.length - 1)];
-    if (next) store.selectGame(next.id);
-  });
+  createEffect(
+    () => [store.selectedIndex(), store.games()] as const,
+    ([index, games]) => {
+      if (index >= 0) {
+        lastIndex = index;
+        return;
+      }
+      const next = games[Math.min(lastIndex, games.length - 1)];
+      if (next) store.selectGame(next.id);
+    },
+  );
 
   return (
     <div class="dview">

@@ -1,5 +1,5 @@
-import { createSignal } from "solid-js";
 import type { PluginInfo } from "../../bindings/PluginInfo";
+import { createLiveSignal } from "../liveSignal";
 import { translator } from "../../i18n";
 import { extensions } from "../../i18n/extensions";
 import * as app from "../api";
@@ -63,7 +63,7 @@ const wanted = new Map<string, PluginInfo>();
 /** The pending work per plugin id: loads and unloads of one plugin run one after the other. */
 const queues = new Map<string, Promise<void>>();
 
-const [extensionStates, setStates] = createSignal<Readonly<Record<string, ExtensionState>>>({});
+const [extensionStates, setStates] = createLiveSignal<Readonly<Record<string, ExtensionState>>>({});
 /** Whether each plugin's extension runs, by plugin id (plugins without one are missing). */
 export { extensionStates };
 

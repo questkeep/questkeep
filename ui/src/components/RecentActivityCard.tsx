@@ -1,4 +1,5 @@
-import { createResource, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { ActivityItem } from "../bindings/ActivityItem";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";

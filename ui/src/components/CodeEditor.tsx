@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import type { RuntimeId } from "../bindings/RuntimeId";
 import type { ScriptVariable } from "../bindings/ScriptVariable";
 import { insertAtCursor } from "../lib/fieldInsert";
@@ -32,7 +32,7 @@ export function CodeEditor(props: {
   const [engine, setEngine] = createSignal<Engine | null>(null);
   let disposed = false;
 
-  onMount(() => {
+  onSettled(() => {
     void import("../lib/codeMirror")
       .then((module) => {
         if (disposed || !host) return;
@@ -56,8 +56,18 @@ export function CodeEditor(props: {
     engine()?.destroy();
   });
 
-  createEffect(() => engine()?.setDoc(props.value));
-  createEffect(() => engine()?.setRuntime(props.runtime));
+  createEffect(
+    () => [engine(), props.value] as const,
+    ([editor, value]) => {
+      editor?.setDoc(value);
+    },
+  );
+  createEffect(
+    () => [engine(), props.runtime] as const,
+    ([editor, runtime]) => {
+      editor?.setRuntime(runtime);
+    },
+  );
 
   props.ref?.({
     insert: (text) => {
@@ -77,7 +87,7 @@ export function CodeEditor(props: {
           class="input code-editor__fallback"
           aria-label={props.label}
           placeholder={props.placeholder}
-          spellcheck={false}
+          spellcheck="false"
           value={props.value}
           onInput={(event) => props.onChange(event.currentTarget.value)}
           onFocus={() => props.onFocus?.()}

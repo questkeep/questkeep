@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen } from "../testing";
 import { createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { ChipInput } from "./ChipInput";

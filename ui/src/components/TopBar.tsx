@@ -1,16 +1,16 @@
-import ArrowDownWideNarrow from "lucide-solid/icons/arrow-down-wide-narrow";
-import ArrowUpNarrowWide from "lucide-solid/icons/arrow-up-narrow-wide";
-import Dices from "lucide-solid/icons/dices";
-import BookmarkPlus from "lucide-solid/icons/bookmark-plus";
-import Funnel from "lucide-solid/icons/funnel";
-import Group from "lucide-solid/icons/group";
-import LayoutGrid from "lucide-solid/icons/layout-grid";
-import List from "lucide-solid/icons/list";
-import ListTree from "lucide-solid/icons/list-tree";
-import PanelLeft from "lucide-solid/icons/panel-left";
-import Undo2 from "lucide-solid/icons/undo-2";
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import ArrowDownWideNarrow from "@lucide/solid/icons/arrow-down-wide-narrow";
+import ArrowUpNarrowWide from "@lucide/solid/icons/arrow-up-narrow-wide";
+import Dices from "@lucide/solid/icons/dices";
+import BookmarkPlus from "@lucide/solid/icons/bookmark-plus";
+import Funnel from "@lucide/solid/icons/funnel";
+import Group from "@lucide/solid/icons/group";
+import LayoutGrid from "@lucide/solid/icons/layout-grid";
+import List from "@lucide/solid/icons/list";
+import ListTree from "@lucide/solid/icons/list-tree";
+import PanelLeft from "@lucide/solid/icons/panel-left";
+import Undo2 from "@lucide/solid/icons/undo-2";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import type { GroupBy } from "../bindings/GroupBy";
 import type { SortField } from "../bindings/SortField";
 import { translator } from "../i18n";
@@ -39,6 +39,8 @@ import { Menu, type MenuEntry } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 import { SaveViewDialog } from "./SaveViewDialog";
 import { SearchPicker } from "./SearchPicker";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(libraryTopBar);
 const trMerge = translator(libraryGroupMerge);
@@ -226,16 +228,28 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
     if (next.size !== current.size || [...next].some((id) => !current.has(id))) setHidden(next);
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!header) return;
     const observer = new ResizeObserver(() => relayout());
     observer.observe(header);
     const keyword = header.querySelector(".keyword");
     if (keyword) observer.observe(keyword);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
-  createEffect(on(present, () => queueMicrotask(relayout), { defer: true }));
-  createEffect(on(open, (now) => now === null && queueMicrotask(relayout), { defer: true }));
+  createEffect(
+    present,
+    () => {
+      afterUpdate(relayout);
+    },
+    { defer: true },
+  );
+  createEffect(
+    open,
+    (now) => {
+      if (now === null) afterUpdate(relayout);
+    },
+    { defer: true },
+  );
 
   function toggle(which: Exclude<Open, null>, align: "start" | "end") {
     if (open() === which) {
@@ -335,9 +349,9 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
     if (open() !== "jump") toggle("jump", "start");
   }
 
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("keydown", onWindowKeyDown);
-    onCleanup(() => window.removeEventListener("keydown", onWindowKeyDown));
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
   });
 
   return (
@@ -347,12 +361,14 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
         <button
           ref={(el) => (buttons.filters = items.filters = el)}
           type="button"
-          class="tool-btn"
-          classList={{ "tool-btn--open": open() === "filters", "tool-btn--wide": filters() > 0 }}
+          class={[
+            "tool-btn",
+            { "tool-btn--open": open() === "filters", "tool-btn--wide": filters() > 0 },
+          ]}
           aria-label={filters() > 0 ? tr("filtersActive", { count: filters() }) : tr("filters")}
           data-tooltip={tr("filters")}
           aria-haspopup="dialog"
-          aria-expanded={open() === "filters"}
+          aria-expanded={ariaBool(open() === "filters")}
           onClick={() => toggle("filters", "start")}
         >
           <Funnel class="icon" aria-hidden="true" />
@@ -367,12 +383,11 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
         <button
           ref={(el) => (buttons.sort = items.sort = el)}
           type="button"
-          class="tool-btn"
-          classList={{ "tool-btn--open": open() === "sort" }}
+          class={["tool-btn", { "tool-btn--open": open() === "sort" }]}
           aria-label={sortButtonLabel()}
           data-tooltip={sortButtonLabel()}
           aria-haspopup="menu"
-          aria-expanded={open() === "sort"}
+          aria-expanded={ariaBool(open() === "sort")}
           onClick={() => toggle("sort", "start")}
         >
           <Show
@@ -387,15 +402,17 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
         <button
           ref={(el) => (buttons.group = items.group = el)}
           type="button"
-          class="tool-btn"
-          classList={{
-            "tool-btn--open": open() === "group",
-            "tool-btn--on": store.groupBy() !== "none",
-          }}
+          class={[
+            "tool-btn",
+            {
+              "tool-btn--open": open() === "group",
+              "tool-btn--on": store.groupBy() !== "none",
+            },
+          ]}
           aria-label={groupButtonLabel()}
           data-tooltip={groupButtonLabel()}
           aria-haspopup="menu"
-          aria-expanded={open() === "group"}
+          aria-expanded={ariaBool(open() === "group")}
           onClick={() => toggle("group", "start")}
         >
           <Group class="icon" aria-hidden="true" />
@@ -405,12 +422,11 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
         <button
           ref={(el) => (buttons.jump = items.jump = el)}
           type="button"
-          class="tool-btn"
-          classList={{ "tool-btn--open": open() === "jump" }}
+          class={["tool-btn", { "tool-btn--open": open() === "jump" }]}
           aria-label={tr("jumpToGroup")}
           data-tooltip={tr("jumpTitle")}
           aria-haspopup="dialog"
-          aria-expanded={open() === "jump"}
+          aria-expanded={ariaBool(open() === "jump")}
           onClick={() => toggle("jump", "start")}
         >
           <ListTree class="icon" aria-hidden="true" />
@@ -450,12 +466,11 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
           <button
             ref={(el) => (buttons.save = el)}
             type="button"
-            class="view-actions__btn"
-            classList={{ "view-actions__btn--open": open() === "save" }}
+            class={["view-actions__btn", { "view-actions__btn--open": open() === "save" }]}
             aria-label={tr("saveView")}
             data-tooltip={tr("saveView")}
             aria-haspopup="menu"
-            aria-expanded={open() === "save"}
+            aria-expanded={ariaBool(open() === "save")}
             onClick={() => toggle("save", "start")}
           >
             <BookmarkPlus class="icon" aria-hidden="true" />
@@ -465,8 +480,7 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
       <div class="topbar__spacer" />
       <span
         ref={(el) => (items.count = el)}
-        class="topbar__count"
-        classList={{ "visually-hidden": !shows("count") }}
+        class={["topbar__count", { "visually-hidden": !shows("count") }]}
         aria-live="polite"
       >
         <Show
@@ -492,12 +506,11 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
         <button
           ref={(el) => (buttons.more = el)}
           type="button"
-          class="tool-btn"
-          classList={{ "tool-btn--open": open() === "more" }}
+          class={["tool-btn", { "tool-btn--open": open() === "more" }]}
           aria-label={tr("moreTools")}
           data-tooltip={tr("moreTools")}
           aria-haspopup="menu"
-          aria-expanded={open() === "more"}
+          aria-expanded={ariaBool(open() === "more")}
           // Keeps the focus (and an open, empty filter box) where it is.
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => toggle("more", "end")}
@@ -516,10 +529,12 @@ export function TopBar(props: { keywordRef?: (handle: KeywordFilterHandle) => vo
             {(layout) => (
               <button
                 type="button"
-                class="icon-btn icon-btn--bordered"
-                classList={{ "icon-btn--active": store.viewMode() === layout.id }}
+                class={[
+                  "icon-btn icon-btn--bordered",
+                  { "icon-btn--active": store.viewMode() === layout.id },
+                ]}
                 aria-label={tr(layout.key)}
-                aria-pressed={store.viewMode() === layout.id}
+                aria-pressed={ariaBool(store.viewMode() === layout.id)}
                 data-tooltip={tr(layout.key)}
                 onClick={() => store.setViewMode(layout.id)}
               >

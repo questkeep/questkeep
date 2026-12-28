@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen, settled } from "../../testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CompletionSettings } from "../../bindings/CompletionSettings";
 import * as api from "../../lib/api";
@@ -37,6 +37,7 @@ beforeEach(async () => {
 describe("CompletionSection", () => {
   it("shows names as text and renames through the edit button", async () => {
     render(() => <CompletionSection />);
+    await settled();
     expect(names()).toEqual(["Not played", "Playing", "Beaten"]);
     expect(screen.queryByRole("textbox", { name: "Name of Playing" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Rename Playing" }));
@@ -53,8 +54,21 @@ describe("CompletionSection", () => {
     await vi.waitFor(() => expect(names()).toEqual(["Not played", "Now playing", "Beaten"]));
   });
 
+  it("keeps what is being typed when the statuses load again", async () => {
+    render(() => <CompletionSection />);
+    await settled();
+    await fireEvent.click(screen.getByRole("button", { name: "Rename Beaten" }));
+    const input = screen.getByRole("textbox", { name: "Name of Beaten" });
+    await fireEvent.input(input, { target: { value: "Don" } });
+    await store.loadCompletion();
+    await settled();
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue("Don");
+  });
+
   it("cancels renaming with Escape", async () => {
     render(() => <CompletionSection />);
+    await settled();
     await fireEvent.click(screen.getByRole("button", { name: "Rename Beaten" }));
     const input = screen.getByRole("textbox", { name: "Name of Beaten" });
     await fireEvent.input(input, { target: { value: "Done" } });
@@ -65,6 +79,7 @@ describe("CompletionSection", () => {
 
   it("moves a status with Alt+Up and has no arrow buttons", async () => {
     render(() => <CompletionSection />);
+    await settled();
     expect(screen.queryByRole("button", { name: /up$/ })).toBeNull();
     await fireEvent.keyDown(screen.getByRole("button", { name: "Rename Beaten" }), {
       key: "ArrowUp",

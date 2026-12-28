@@ -1,10 +1,10 @@
-import ChevronDown from "lucide-solid/icons/chevron-down";
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import Eye from "lucide-solid/icons/eye";
-import EyeOff from "lucide-solid/icons/eye-off";
-import Pencil from "lucide-solid/icons/pencil";
-import Star from "lucide-solid/icons/star";
-import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
+import Eye from "@lucide/solid/icons/eye";
+import EyeOff from "@lucide/solid/icons/eye-off";
+import Pencil from "@lucide/solid/icons/pencil";
+import Star from "@lucide/solid/icons/star";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import type { Game } from "../../bindings/Game";
 import { translator } from "../../i18n";
 import { gamePage } from "../../i18n/gamePage";
@@ -14,6 +14,7 @@ import { exactWidth, FIT_SLACK, gapOf, rowSpace } from "../../lib/detailsLayout"
 import { formatPlaytime, formatRelativeDate } from "../../lib/format";
 import { CompletionPicker } from "../CompletionPicker";
 import { GameActionButtons } from "../GameActionButtons";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(gamePage);
 
@@ -106,7 +107,7 @@ export function ActionRow(props: {
     props.onCompactTools(plan.foldMeta);
   }
 
-  onMount(() => {
+  onSettled(() => {
     fitTools();
     const observer = new ResizeObserver(() => fitTools());
     if (actionsRow) {
@@ -115,15 +116,15 @@ export function ActionRow(props: {
       observer.observe(actionsRow);
       for (const child of actionsRow.children) observer.observe(child);
     }
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
   // Another game, or the player count arriving, changes what the row holds.
   createEffect(
-    on(
-      () => [props.game.id, props.game.kind, props.players],
-      () => requestAnimationFrame(fitTools),
-      { defer: true },
-    ),
+    () => [props.game.id, props.game.kind, props.players],
+    () => {
+      requestAnimationFrame(fitTools);
+    },
+    { defer: true },
   );
 
   return (
@@ -163,7 +164,7 @@ export function ActionRow(props: {
               aria-label={tr("chooseHowToPlay")}
               data-tooltip={tr("playWithOther")}
               aria-haspopup="menu"
-              aria-expanded={props.storeMenuOpen}
+              aria-expanded={ariaBool(props.storeMenuOpen)}
               onClick={() => props.onToggleStoreMenu(storeMenuButton)}
             >
               <ChevronDown class="icon" aria-hidden="true" />
@@ -206,9 +207,8 @@ export function ActionRow(props: {
           <Show when={!props.compactTools}>
             <button
               type="button"
-              class="toggle-btn"
-              classList={{ "toggle-btn--on": props.game.favorite }}
-              aria-pressed={props.game.favorite}
+              class={["toggle-btn", { "toggle-btn--on": props.game.favorite }]}
+              aria-pressed={ariaBool(props.game.favorite)}
               aria-label={tr("favorite")}
               data-tooltip={props.game.favorite ? tr("removeFavorite") : tr("addFavorite")}
               onClick={() =>
@@ -219,9 +219,8 @@ export function ActionRow(props: {
             </button>
             <button
               type="button"
-              class="toggle-btn"
-              classList={{ "toggle-btn--on": props.game.hidden }}
-              aria-pressed={props.game.hidden}
+              class={["toggle-btn", { "toggle-btn--on": props.game.hidden }]}
+              aria-pressed={ariaBool(props.game.hidden)}
               aria-label={tr("hidden")}
               data-tooltip={props.game.hidden ? tr("showInLibrary") : tr("hideFromLibrary")}
               onClick={() =>
@@ -253,7 +252,7 @@ export function ActionRow(props: {
             aria-label={tr("moreActions")}
             data-tooltip={tr("moreActions")}
             aria-haspopup="menu"
-            aria-expanded={props.moreMenuOpen}
+            aria-expanded={ariaBool(props.moreMenuOpen)}
             onClick={() => props.onToggleMoreMenu(moreButton)}
           >
             <Ellipsis class="icon" aria-hidden="true" />

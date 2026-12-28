@@ -1,4 +1,4 @@
-import Search from "lucide-solid/icons/search";
+import Search from "@lucide/solid/icons/search";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { RegistryPluginView } from "../../bindings/RegistryPluginView";
 import { translator } from "../../i18n";
@@ -12,6 +12,7 @@ import {
 } from "../../lib/pluginRegistry";
 import type { PluginKind } from "../../lib/plugins";
 import { PluginIcon } from "./PluginIcon";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(pluginBrowser);
 const trPlugins = translator(settingsPlugins);
@@ -91,7 +92,7 @@ export function PluginBrowserList(props: {
               <button
                 type="button"
                 class="plugin-browser__chip"
-                aria-pressed={props.filter.kinds.has(kind)}
+                aria-pressed={ariaBool(props.filter.kinds.has(kind))}
                 onClick={() => toggleKind(kind)}
               >
                 {trPlugins(KIND_LABEL[kind])}
@@ -101,7 +102,7 @@ export function PluginBrowserList(props: {
           <button
             type="button"
             class="plugin-browser__chip"
-            aria-pressed={props.filter.installed}
+            aria-pressed={ariaBool(props.filter.installed)}
             onClick={() => props.onFilter({ ...props.filter, installed: !props.filter.installed })}
           >
             {tr("filterInstalled")}
@@ -109,7 +110,7 @@ export function PluginBrowserList(props: {
           <button
             type="button"
             class="plugin-browser__chip"
-            aria-pressed={props.filter.updates}
+            aria-pressed={ariaBool(props.filter.updates)}
             onClick={() => props.onFilter({ ...props.filter, updates: !props.filter.updates })}
           >
             {tr("filterUpdates")}
@@ -139,8 +140,7 @@ export function PluginBrowserList(props: {
                 <li>
                   <button
                     type="button"
-                    class="plugin-card"
-                    classList={{ "plugin-card--blocked": plugin.latest === null }}
+                    class={["plugin-card", { "plugin-card--blocked": plugin.latest === null }]}
                     data-plugin-card={plugin.id}
                     onClick={() => props.onOpen(plugin.id)}
                   >

@@ -1,5 +1,6 @@
-import Undo2 from "lucide-solid/icons/undo-2";
-import { createResource, For, Show } from "solid-js";
+import Undo2 from "@lucide/solid/icons/undo-2";
+import { For, Show } from "solid-js";
+import { createResource } from "../../lib/resource";
 import type { ImportExclusion } from "../../bindings/ImportExclusion";
 import { translator } from "../../i18n";
 import { settingsExclusions } from "../../i18n/settingsExclusions";

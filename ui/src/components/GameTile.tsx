@@ -7,10 +7,11 @@ import { Cover } from "./Cover";
 import { QuickAction } from "./QuickAction";
 import { playCopy, storesOf } from "../lib/copies";
 import { SourceIcon, sourceName, storeNames } from "./SourceIcon";
-import CloudDownload from "lucide-solid/icons/cloud-download";
-import EyeOff from "lucide-solid/icons/eye-off";
-import Play from "lucide-solid/icons/play";
-import Star from "lucide-solid/icons/star";
+import CloudDownload from "@lucide/solid/icons/cloud-download";
+import EyeOff from "@lucide/solid/icons/eye-off";
+import Play from "@lucide/solid/icons/play";
+import Star from "@lucide/solid/icons/star";
+import { ariaBool } from "../lib/ariaBool";
 
 interface GameTileProps {
   game: GameListItem;
@@ -52,13 +53,15 @@ export function GameTile(props: GameTileProps) {
     <div
       role="gridcell"
       id={tileDomId(props.domKey ?? props.game.id)}
-      class="tile"
-      classList={{
-        "tile--selected": props.selected,
-        "tile--open": props.open === true,
-        "tile--missing": !props.game.installed,
-      }}
-      aria-selected={props.selected}
+      class={[
+        "tile",
+        {
+          "tile--selected": props.selected,
+          "tile--open": props.open === true,
+          "tile--missing": !props.game.installed,
+        },
+      ]}
+      aria-selected={ariaBool(props.selected)}
       aria-label={
         props.game.installed ? props.game.name : tr("notInstalledName", { name: props.game.name })
       }

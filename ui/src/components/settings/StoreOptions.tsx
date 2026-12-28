@@ -13,6 +13,7 @@ import {
 import { providerFlag } from "../../lib/providerSettings";
 import type { SettingsModel } from "./useSettings";
 import { WriteCategories } from "./WriteCategories";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsAccounts);
 
@@ -94,7 +95,9 @@ export function StoreOptions(props: {
                         type="button"
                         role="radio"
                         class="segmented__option"
-                        aria-checked={launcherClosePolicy(current(), props.providerId) === policy}
+                        aria-checked={ariaBool(
+                          launcherClosePolicy(current(), props.providerId) === policy,
+                        )}
                         onClick={() =>
                           void props.model.update({
                             launcherClose: withLauncherClose(

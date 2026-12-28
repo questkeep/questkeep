@@ -1,11 +1,11 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import {
   DEFAULT_SPLIT_BREAKPOINT,
   isSplitWidth,
   readCssPx,
   readSplitBreakpoint,
 } from "./lib/layoutMode";
-import LoaderCircle from "lucide-solid/icons/loader-circle";
+import LoaderCircle from "@lucide/solid/icons/loader-circle";
 import { translator } from "./i18n";
 import { shellCommon } from "./i18n/shellCommon";
 import { activity } from "./i18n/activity";
@@ -122,12 +122,14 @@ export function App() {
   let keywordFilter: KeywordFilterHandle | undefined;
   let commandBar: CommandBarHandle | undefined;
   // A `questkeep://search/…` link or `--search`: Find a game opens on its text.
-  createEffect(() => {
-    const text = store.commandSearch();
-    if (text === null) return;
-    store.setCommandSearch(null);
-    commandBar?.focus(text);
-  });
+  createEffect(
+    () => store.commandSearch(),
+    (text) => {
+      if (text === null) return;
+      store.setCommandSearch(null);
+      commandBar?.focus(text);
+    },
+  );
 
   // Wide window: the panel can dock beside the library; narrow: it overlays it as a flyout.
   const split = () => isSplitWidth(contentWidth(), breakpoint());
@@ -135,10 +137,15 @@ export function App() {
   // Unpinning swaps the docked panel for the floating one in place, so that one doesn't slide in.
   // The next time the panel opens it slides in again.
   const [unpinned, setUnpinned] = createSignal(false);
-  createEffect(on(docked, (now, before) => before === true && !now && setUnpinned(true)));
-  createEffect(() => {
-    if (!store.detailsOpen() && !store.isMulti()) setUnpinned(false);
+  createEffect(docked, (now, before) => {
+    if (before === true && !now) setUnpinned(true);
   });
+  createEffect(
+    () => !store.detailsOpen() && !store.isMulti(),
+    (closed) => {
+      if (closed) setUnpinned(false);
+    },
+  );
   /** Dock/unpin only makes sense where the window is wide enough to dock. */
   const pin = (): PanelPin => (docked() ? "docked" : split() ? "floating" : null);
   const panelWidth = () =>
@@ -147,20 +154,32 @@ export function App() {
     clampWidth(store.listWidth() ?? sizes().list, sizes().listMin, contentWidth());
 
   // Extensions follow the plugin list: loaded, reloaded (a new revision) and unloaded with it.
-  createEffect(() => void syncExtensions(store.plugins()));
+  createEffect(
+    () => store.plugins(),
+    (plugins) => {
+      void syncExtensions(plugins);
+      // So do the themes plugins bring.
+      void syncPluginThemes(plugins);
+    },
+  );
   onCleanup(() => void syncExtensions([]));
-  // So do the themes plugins bring.
-  createEffect(() => void syncPluginThemes(store.plugins()));
   onCleanup(() => void syncPluginThemes([]));
   const pluginPage = createMemo(() => findPage(store.page()));
   // An open plugin page whose plugin was unloaded gives way to the library; while the plugin
   // reloads, the page stays and shows the new version once it is there.
-  createEffect(() => {
-    const page = store.page();
-    if (!isPluginPage(page) || pluginPage()) return;
-    if (extensionStates()[pluginOfPage(page) ?? ""]?.status !== "loading") store.showLibrary();
-  });
+  createEffect(
+    () => {
+      const page = store.page();
+      if (!isPluginPage(page) || pluginPage()) return false;
+      return extensionStates()[pluginOfPage(page) ?? ""]?.status !== "loading";
+    },
+    (gone) => {
+      if (gone) store.showLibrary();
+    },
+  );
 
+  let contentObserver: ResizeObserver | undefined;
+  onCleanup(() => contentObserver?.disconnect());
   function observeContent(element: HTMLElement) {
     setBreakpoint(readSplitBreakpoint(element));
     setSizes({
@@ -169,12 +188,11 @@ export function App() {
       list: readCssPx(element, "--qk-dview-list-width", DEFAULT_SIZES.list),
       listMin: readCssPx(element, "--qk-dview-list-min-width", DEFAULT_SIZES.listMin),
     });
-    const observer = new ResizeObserver((entries) => {
+    contentObserver = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (rect) setContentWidth(rect.width);
     });
-    observer.observe(element);
-    onCleanup(() => observer.disconnect());
+    contentObserver.observe(element);
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -216,7 +234,7 @@ export function App() {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     let cleanup: (() => void) | undefined;
     let disposed = false;
     void store.init().then((fn) => {
@@ -228,12 +246,12 @@ export function App() {
     // An editor window shows its draft here.
     const stopEditorWindow = themeEditor.connect();
 
-    onCleanup(() => {
+    return () => {
       stopEditorWindow();
       disposed = true;
       cleanup?.();
       window.removeEventListener("keydown", onKeyDown);
-    });
+    };
   });
 
   return (
@@ -301,11 +319,13 @@ export function App() {
           }
         >
           <div
-            class="app__content"
-            classList={{
-              "app__content--unpinned": unpinned(),
-              "app__content--loading": store.viewLoading(),
-            }}
+            class={[
+              "app__content",
+              {
+                "app__content--unpinned": unpinned(),
+                "app__content--loading": store.viewLoading(),
+              },
+            ]}
             ref={observeContent}
             style={{ "--qk-panel-width": `${panelWidth()}px` }}
           >

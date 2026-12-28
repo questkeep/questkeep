@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, within } from "../../testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PluginPreview } from "../../bindings/PluginPreview";
 import { makeFolder, makePreview, NO_CHANGES } from "../../test-utils";

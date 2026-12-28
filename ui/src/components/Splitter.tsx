@@ -56,8 +56,7 @@ export function Splitter(props: {
 
   return (
     <div
-      class="splitter"
-      classList={{ "splitter--dragging": dragging() }}
+      class={["splitter", { "splitter--dragging": dragging() }]}
       role="separator"
       aria-orientation="vertical"
       aria-label={props.label}

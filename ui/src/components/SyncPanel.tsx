@@ -1,7 +1,7 @@
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import TriangleAlert from "lucide-solid/icons/triangle-exclamation-point";
-import X from "lucide-solid/icons/x";
-import { For, onMount, Show } from "solid-js";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import TriangleAlert from "@lucide/solid/icons/triangle-exclamation-point";
+import X from "@lucide/solid/icons/x";
+import { For, onSettled, Show } from "solid-js";
 import { translator } from "../i18n";
 import { shellSync } from "../i18n/shellSync";
 import * as api from "../lib/api";
@@ -10,6 +10,7 @@ import { store } from "../lib/store";
 import { syncRowText } from "../lib/syncStatus";
 import { Popover, type PopoverAnchor } from "./Popover";
 import { SourceIcon } from "./SourceIcon";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(shellSync);
 
@@ -40,8 +41,8 @@ export function SyncPanel(props: {
   inside: () => (Element | undefined)[];
 }) {
   let allButton: HTMLButtonElement | undefined;
-  onMount(() => {
-    queueMicrotask(() => allButton?.focus());
+  onSettled(() => {
+    afterUpdate(() => allButton?.focus());
     void store.loadAccountWarnings();
   });
 
@@ -114,8 +115,10 @@ export function SyncPanel(props: {
               syncRowText(entry(provider.id), store.syncTimes().providers[provider.id] ?? null);
             return (
               <li
-                class="sync-panel__row"
-                classList={{ "sync-panel__row--failed": entry(provider.id)?.status === "failed" }}
+                class={[
+                  "sync-panel__row",
+                  { "sync-panel__row--failed": entry(provider.id)?.status === "failed" },
+                ]}
               >
                 <SourceIcon source={provider.id} />
                 <span class="sync-panel__name">{provider.name}</span>
@@ -138,7 +141,7 @@ export function SyncPanel(props: {
                   disabled={busy()}
                   onClick={() => void syncStore(provider.id)}
                 >
-                  <RefreshCw class="icon" classList={{ "icon--spin": busy() }} aria-hidden="true" />
+                  <RefreshCw class={`icon ${busy() ? "icon--spin" : ""}`} aria-hidden="true" />
                 </button>
               </li>
             );

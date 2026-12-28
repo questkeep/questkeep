@@ -9,8 +9,8 @@
  * - per parameter `--qk-param-<key>` on `<html>`; colors also get `--qk-param-<key>-contrast`
  *   (dark or white text that reads on it); selects and toggles also `data-param-<key>`.
  */
-import { createSignal } from "solid-js";
 import type { Appearance } from "../bindings/Appearance";
+import { createLiveSignal } from "./liveSignal";
 import type { ColorScheme } from "../bindings/ColorScheme";
 import { BUILTIN_THEMES } from "../themes";
 import { contrastColor, normalizeHex } from "./color";
@@ -97,7 +97,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 // ---------------------------------------------------------------------------------------------
 // Registry
 
-const [themes, setThemes] = createSignal<ThemeDef[]>([...BUILTIN_THEMES]);
+const [themes, setThemes] = createLiveSignal<ThemeDef[]>([...BUILTIN_THEMES]);
 
 /** Every registered theme, built-in ones first, then in the order they were registered. */
 export { themes };
@@ -277,8 +277,8 @@ const darkQuery = (): MediaQueryList | null =>
 /** Whether the system asks for dark; dark too where that is unknown (the app's first look). */
 const systemDark = () => darkQuery()?.matches ?? true;
 
-const [effectiveScheme, setEffectiveScheme] = createSignal<Scheme>("dark");
-const [activeThemeId, setActiveThemeId] = createSignal(DEFAULT_THEME_ID);
+const [effectiveScheme, setEffectiveScheme] = createLiveSignal<Scheme>("dark");
+const [activeThemeId, setActiveThemeId] = createLiveSignal(DEFAULT_THEME_ID);
 
 /** The scheme on the page now ("system" resolved). */
 export { effectiveScheme };

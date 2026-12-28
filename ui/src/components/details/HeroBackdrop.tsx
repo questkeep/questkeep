@@ -1,4 +1,4 @@
-import Users from "lucide-solid/icons/users";
+import Users from "@lucide/solid/icons/users";
 import { Show } from "solid-js";
 import type { Game } from "../../bindings/Game";
 import { intlLocale, translator } from "../../i18n";
@@ -19,9 +19,9 @@ export function HeroBackdrop(props: {
   const combined = () => copiesOf(props.game).length > 1;
   return (
     // Without a background the space stays, so the cover keeps its place between games.
-    <div class="details__hero" classList={{ "details__hero--empty": props.src === null }}>
+    <div class={["details__hero", { "details__hero--empty": props.src === null }]}>
       <Show when={props.src}>
-        {(src) => <img src={src()} alt="" draggable={false} onError={() => props.onError()} />}
+        {(src) => <img src={src()} alt="" draggable="false" onError={() => props.onError()} />}
       </Show>
       {/* The stores and the player count sit in the background's top corners. */}
       <p

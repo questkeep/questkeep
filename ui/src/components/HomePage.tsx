@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { ShelfGame } from "../bindings/ShelfGame";
 import { translator } from "../i18n";
 import { shellHome } from "../i18n/shellHome";
@@ -6,7 +6,7 @@ import { activateGame } from "../lib/actions";
 import { formatPlaytime } from "../lib/format";
 import { dayLabel, hoursLabel, oneDecimal, relativeDay } from "../lib/startPage";
 import { store } from "../lib/store";
-import SettingsIcon from "lucide-solid/icons/settings";
+import SettingsIcon from "@lucide/solid/icons/settings";
 import type { StartPageSettings } from "../bindings/StartPageSettings";
 import { getSettings, saveSettings } from "../lib/api";
 import { errorMessage } from "../lib/errors";
@@ -32,7 +32,7 @@ export function HomePage() {
   const [coverWidth, setCoverWidth] = createSignal(160);
   let shelves: HTMLDivElement | undefined;
 
-  onMount(() => {
+  onSettled(() => {
     if (!shelves || typeof ResizeObserver === "undefined") return;
     const element = shelves;
     const measure = () => {
@@ -64,7 +64,7 @@ export function HomePage() {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     measure();
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
   // The game played last gives the page its background.
@@ -228,6 +228,15 @@ function Shelf(props: { title: string; games: ShelfGame[]; empty: string }) {
     }
   }
 
+  onSettled(() => {
+    updateFade();
+    if (!scroller || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateFade);
+    observer.observe(scroller);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    return () => observer.disconnect();
+  });
+
   // The mouse wheel scrolls the shelf sideways.
   function onWheel(event: WheelEvent) {
     if (!scroller || event.deltaX !== 0 || event.deltaY === 0) return;
@@ -242,22 +251,14 @@ function Shelf(props: { title: string; games: ShelfGame[]; empty: string }) {
         {props.title}
       </h2>
       <div
-        class="shelf__scroller"
-        classList={{
-          "shelf__scroller--fade-start": fade().start,
-          "shelf__scroller--fade-end": fade().end,
-        }}
-        ref={(el) => {
-          scroller = el;
-          onMount(() => {
-            updateFade();
-            if (typeof ResizeObserver === "undefined") return;
-            const observer = new ResizeObserver(updateFade);
-            observer.observe(el);
-            if (el.firstElementChild) observer.observe(el.firstElementChild);
-            onCleanup(() => observer.disconnect());
-          });
-        }}
+        class={[
+          "shelf__scroller",
+          {
+            "shelf__scroller--fade-start": fade().start,
+            "shelf__scroller--fade-end": fade().end,
+          },
+        ]}
+        ref={(el) => (scroller = el)}
         onScroll={updateFade}
         role="grid"
         tabindex="0"
@@ -324,8 +325,10 @@ function PlaytimePanel() {
             const label = () => dayLabel(day.date);
             return (
               <li
-                class="playtime-chart__day"
-                classList={{ "playtime-chart__day--today": i() === days().length - 1 }}
+                class={[
+                  "playtime-chart__day",
+                  { "playtime-chart__day--today": i() === days().length - 1 },
+                ]}
                 data-tooltip={day.seconds > 0 ? formatPlaytime(day.seconds) : tr("notPlayed")}
                 aria-label={
                   day.seconds > 0

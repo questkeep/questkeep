@@ -1,21 +1,20 @@
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Plus from "lucide-solid/icons/plus";
-import X from "lucide-solid/icons/x";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Plus from "@lucide/solid/icons/plus";
+import X from "@lucide/solid/icons/x";
 import {
   createContext,
   createSignal,
   createUniqueId,
   For,
-  Index,
   Match,
-  onMount,
+  onSettled,
+  type ParentProps,
   Show,
   Switch,
   useContext,
-  type JSX,
-  type ParentProps,
 } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { FilterGroup } from "../bindings/FilterGroup";
 import type { FilterNode } from "../bindings/FilterNode";
 import type { ListFilter } from "../bindings/ListFilter";
@@ -65,6 +64,7 @@ import { Menu } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 import { SearchPicker } from "./SearchPicker";
 import { Select } from "./Select";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(libraryFilterTree);
 const trCommon = translator(libraryCommon);
@@ -86,9 +86,8 @@ function Segmented<T extends string>(props: {
           <button
             type="button"
             role="radio"
-            class="segmented__option"
-            classList={{ "segmented__option--on": props.value === value }}
-            aria-checked={props.value === value}
+            class={["segmented__option", { "segmented__option--on": props.value === value }]}
+            aria-checked={ariaBool(props.value === value)}
             onClick={() => props.onChange(value)}
           >
             {text}
@@ -127,10 +126,9 @@ function AddFilter(props: {
       <button
         ref={(el) => (button = el)}
         type="button"
-        class="add-filter"
-        classList={{ "add-filter--sm": props.small }}
+        class={["add-filter", { "add-filter--sm": props.small }]}
         aria-haspopup="dialog"
-        aria-expanded={anchor() !== null}
+        aria-expanded={ariaBool(anchor() !== null)}
         onClick={() => setAnchor(anchor() ? null : anchorOf(button))}
       >
         <Plus class="icon" aria-hidden="true" />
@@ -169,8 +167,7 @@ function AddGroup(props: { small?: boolean; onAdd: () => void }) {
   return (
     <button
       type="button"
-      class="add-filter"
-      classList={{ "add-filter--sm": props.small }}
+      class={["add-filter", { "add-filter--sm": props.small }]}
       onClick={() => props.onAdd()}
     >
       <Plus class="icon" aria-hidden="true" />
@@ -198,9 +195,8 @@ function NegateToggle(props: { on: boolean; hint: string; onToggle: () => void }
   return (
     <button
       type="button"
-      class="filter-not"
-      classList={{ "filter-not--on": props.on }}
-      aria-pressed={props.on}
+      class={["filter-not", { "filter-not--on": props.on }]}
+      aria-pressed={ariaBool(props.on)}
       data-tooltip={props.hint}
       onClick={() => props.onToggle()}
     >
@@ -256,23 +252,21 @@ function TextRow(props: { filter: TextFilter; path: Path; change: (c: Change) =>
         <Show when={needsValue(props.filter.op)}>
           <input
             type="text"
-            class="filter-row__input"
-            classList={{ "filter-row__input--invalid": invalid() }}
+            class={["filter-row__input", { "filter-row__input--invalid": invalid() }]}
             aria-label={tr("textValue", { label: info().label })}
-            aria-invalid={invalid()}
+            aria-invalid={ariaBool(invalid())}
             aria-describedby={invalid() ? hintId : undefined}
             placeholder={
               props.filter.op === "matches" ? tr("patternPlaceholder") : tr("textPlaceholder")
             }
-            spellcheck={false}
+            spellcheck="false"
             value={props.filter.value}
             onInput={(event) => update({ value: event.currentTarget.value })}
           />
           <button
             type="button"
-            class="filter-case"
-            classList={{ "filter-case--on": props.filter.caseSensitive === true }}
-            aria-pressed={props.filter.caseSensitive === true}
+            class={["filter-case", { "filter-case--on": props.filter.caseSensitive === true }]}
+            aria-pressed={ariaBool(props.filter.caseSensitive === true)}
             aria-label={tr("matchCase")}
             data-tooltip={tr("matchCase")}
             onClick={() => update({ caseSensitive: props.filter.caseSensitive !== true })}
@@ -309,7 +303,9 @@ function ListRow(props: { filter: ListFilter; path: Path; change: (c: Change) =>
       ? trFilters("noValue", { plural: info().plural })
       : store.valueName(props.filter.field, key);
 
-  onMount(() => void store.loadValues(props.filter.field));
+  onSettled(() => {
+    void store.loadValues(props.filter.field);
+  });
 
   return (
     <div class="filter-row" role="group" aria-label={tr("rowLabel", { label: info().label })}>
@@ -331,7 +327,7 @@ function ListRow(props: { filter: ListFilter; path: Path; change: (c: Change) =>
       <div class="filter-row__values">
         <For each={props.filter.values}>
           {(key) => (
-            <span class="value-chip" classList={{ "value-chip--none": key === NO_VALUE }}>
+            <span class={["value-chip", { "value-chip--none": key === NO_VALUE }]}>
               {name(key)}
               <button
                 type="button"
@@ -349,7 +345,7 @@ function ListRow(props: { filter: ListFilter; path: Path; change: (c: Change) =>
           type="button"
           class="value-chip value-chip--add"
           aria-haspopup="dialog"
-          aria-expanded={anchor() !== null}
+          aria-expanded={ariaBool(anchor() !== null)}
           onClick={() => {
             void store.loadValues(props.filter.field);
             setAnchor(anchor() ? null : anchorOf(addButton));
@@ -450,11 +446,13 @@ function RangeRow(props: { filter: RangeFilter; path: Path; change: (c: Change) 
           {(preset) => (
             <button
               type="button"
-              class="value-chip value-chip--preset"
-              classList={{
-                "value-chip--on":
-                  preset.min === props.filter.min && preset.max === props.filter.max,
-              }}
+              class={[
+                "value-chip value-chip--preset",
+                {
+                  "value-chip--on":
+                    preset.min === props.filter.min && preset.max === props.filter.max,
+                },
+              ]}
               onClick={() => set(preset.min, preset.max)}
             >
               {preset.label}
@@ -492,14 +490,11 @@ function GroupItems(props: {
   return (
     <>
       {/* By index, so a change keeps the rows (and focus, open pickers) in place. */}
-      <Index each={props.group.items}>
+      <For keyed={false} each={props.group.items}>
         {(node, index) => (
           <>
             <Show when={index > 0}>
-              <span
-                class="filter-joiner"
-                classList={{ "filter-joiner--or": props.group.mode === "any" }}
-              >
+              <span class={["filter-joiner", { "filter-joiner--or": props.group.mode === "any" }]}>
                 {joinerWord(props.group.mode === "all" ? "and" : "or")}
               </span>
             </Show>
@@ -538,11 +533,13 @@ function GroupItems(props: {
             </DropItem>
           </>
         )}
-      </Index>
+      </For>
       {/* Dropping here puts the dragged filter at the end of this group. */}
       <div
-        class="filter-tree__adds"
-        classList={{ "filter-tree__adds--drop": dragIsOver(drag, props.path, "into") }}
+        class={[
+          "filter-tree__adds",
+          { "filter-tree__adds--drop": dragIsOver(drag, props.path, "into") },
+        ]}
         onDragOver={(event) => dragOver(drag, event, props.path, "into")}
         onDrop={(event) => dropHere(drag, event)}
       >
@@ -597,7 +594,7 @@ function GroupFrame(props: {
           aria-label={tr("groupActions")}
           data-tooltip={tr("groupActions")}
           aria-haspopup="menu"
-          aria-expanded={menu() !== null}
+          aria-expanded={ariaBool(menu() !== null)}
           onClick={() => setMenu(menu() ? null : anchorOf(more))}
         >
           <Ellipsis class="icon" aria-hidden="true" />
@@ -669,9 +666,9 @@ export function FilterTree(props: { tree: FilterGroup; onChange: (tree: FilterGr
     move: (path, how) => change((tree) => moveBy(tree, path, how)),
   };
   return (
-    <DragContext.Provider value={drag}>
+    <DragContext value={drag}>
       <FilterTreeBody tree={props.tree} change={change} />
-    </DragContext.Provider>
+    </DragContext>
   );
 }
 
@@ -782,13 +779,15 @@ function DropItem(props: ParentProps<{ path: Path; group: boolean }>) {
   return (
     <div
       ref={(node) => (el = node)}
-      class="filter-item"
-      classList={{
-        "filter-item--before": dragIsOver(drag, props.path, "before"),
-        "filter-item--after": dragIsOver(drag, props.path, "after"),
-        "filter-item--into": props.group && dragIsOver(drag, props.path, "into"),
-        "filter-item--dragging": dragging(),
-      }}
+      class={[
+        "filter-item",
+        {
+          "filter-item--before": dragIsOver(drag, props.path, "before"),
+          "filter-item--after": dragIsOver(drag, props.path, "after"),
+          "filter-item--into": props.group && dragIsOver(drag, props.path, "into"),
+          "filter-item--dragging": dragging(),
+        },
+      ]}
       onDragOver={(event) => dragOver(drag, event, props.path, placeAt(event))}
       onDrop={(event) => dropHere(drag, event)}
     >
@@ -828,7 +827,7 @@ function MoveHandle(props: { path: Path; label: string }) {
         aria-label={props.label}
         data-tooltip={tr("dragHint")}
         aria-haspopup="menu"
-        aria-expanded={menu() !== null}
+        aria-expanded={ariaBool(menu() !== null)}
         onDragStart={(event) => {
           event.stopPropagation();
           const item = button?.closest<HTMLElement>(".filter-item");

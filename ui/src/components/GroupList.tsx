@@ -1,10 +1,11 @@
-import Layers from "lucide-solid/icons/layers";
-import { createMemo, Index, Show } from "solid-js";
+import Layers from "@lucide/solid/icons/layers";
+import { createMemo, For, Show } from "solid-js";
 import { translator } from "../i18n";
 import { libraryTopBar } from "../i18n/libraryTopBar";
 import { store } from "../lib/store";
 import { createGroupMenu } from "./GroupMenu";
 import { SourceIcon } from "./SourceIcon";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(libraryTopBar);
 
@@ -79,9 +80,8 @@ export function GroupList() {
           id="group-option-0"
           data-group-index="0"
           role="option"
-          aria-selected={current() === ALL}
-          class="nav-item nav-item--icon view-item"
-          classList={{ "nav-item--active": current() === ALL }}
+          aria-selected={ariaBool(current() === ALL)}
+          class={["nav-item nav-item--icon view-item", { "nav-item--active": current() === ALL }]}
           onClick={() => pick(ALL)}
         >
           <Layers class="icon" aria-hidden="true" />
@@ -89,15 +89,17 @@ export function GroupList() {
           <span class="view-item__count">{total()}</span>
         </li>
         {/* By position: a refresh with the same groups updates their rows instead of making new ones. */}
-        <Index each={store.allGroups()}>
+        <For keyed={false} each={store.allGroups()}>
           {(group, index) => (
             <li
               id={`group-option-${index + 1}`}
               data-group-index={index + 1}
               role="option"
-              aria-selected={current() === group().key}
-              class="nav-item nav-item--icon view-item"
-              classList={{ "nav-item--active": current() === group().key }}
+              aria-selected={ariaBool(current() === group().key)}
+              class={[
+                "nav-item nav-item--icon view-item",
+                { "nav-item--active": current() === group().key },
+              ]}
               data-tooltip={group().label}
               onClick={() => pick(group().key)}
               onContextMenu={(event) => {
@@ -110,7 +112,7 @@ export function GroupList() {
               <span class="view-item__count">{group().games.length}</span>
             </li>
           )}
-        </Index>
+        </For>
       </ul>
       {menu.menu()}
     </nav>

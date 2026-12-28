@@ -1,8 +1,8 @@
-import ChevronDown from "lucide-solid/icons/chevron-down";
-import ChevronRight from "lucide-solid/icons/chevron-right";
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import X from "lucide-solid/icons/x";
-import { createSignal, For, Show } from "solid-js";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import X from "@lucide/solid/icons/x";
+import { createSignal, For, Show, flush } from "solid-js";
 import { translator } from "../../i18n";
 import { settingsGeneral } from "../../i18n/settingsGeneral";
 import {
@@ -15,6 +15,8 @@ import {
 } from "../../lib/addMenu";
 import { AddMenuIcon, currentAddMenuGroups, quickItemLabel, sectionName } from "../AddMenuParts";
 import { Popover, type PopoverAnchor } from "../Popover";
+import { ariaBool } from "../../lib/ariaBool";
+import { afterUpdate } from "../../lib/afterUpdate";
 
 const tr = translator(settingsGeneral);
 
@@ -82,6 +84,8 @@ export function QuickAccessPicker(props: {
           .filter((s) => !holding.has(s)),
       ),
     );
+    // `rows()` below leaves out what is collapsed.
+    flush();
     const rect = button?.getBoundingClientRect();
     if (rect) setAnchor({ rect, align: "below" });
     setActive(rows()[0] ? rowKey(rows()[0] as TreeRow) : null);
@@ -150,7 +154,7 @@ export function QuickAccessPicker(props: {
 
   function moveChosen(id: string, by: -1 | 1) {
     setOrder(moveQuickBy(order(), id, by));
-    queueMicrotask(() =>
+    afterUpdate(() =>
       list?.querySelector<HTMLElement>(`[data-quick-id="${CSS.escape(id)}"]`)?.focus(),
     );
   }
@@ -169,7 +173,7 @@ export function QuickAccessPicker(props: {
         type="button"
         class="select input settings-row__input"
         aria-haspopup="dialog"
-        aria-expanded={anchor() !== null}
+        aria-expanded={ariaBool(anchor() !== null)}
         aria-labelledby={`${props.labelledBy} quick-access-count`}
         onClick={open}
       >
@@ -203,11 +207,13 @@ export function QuickAccessPicker(props: {
                 <For each={shown()}>
                   {(item) => (
                     <li
-                      class="quick-launch__item"
-                      classList={{ "quick-launch__item--dragging": dragged() === item.id }}
+                      class={[
+                        "quick-launch__item",
+                        { "quick-launch__item--dragging": dragged() === item.id },
+                      ]}
                       data-quick-id={item.id}
-                      tabIndex={0}
-                      draggable={true}
+                      tabindex={0}
+                      draggable="true"
                       onDragStart={(event) => {
                         setDragged(item.id);
                         event.dataTransfer?.setData("text/plain", item.id);
@@ -264,10 +270,10 @@ export function QuickAccessPicker(props: {
                   return (
                     <li
                       role="treeitem"
-                      aria-expanded={isOpen()}
+                      aria-expanded={ariaBool(isOpen())}
                       class="quick-access__section"
                       data-row={rowKey(sectionRow)}
-                      tabIndex={active() === rowKey(sectionRow) ? 0 : -1}
+                      tabindex={active() === rowKey(sectionRow) ? 0 : -1}
                       onFocus={(event) => {
                         if (event.target === event.currentTarget) setActive(rowKey(sectionRow));
                       }}
@@ -297,10 +303,10 @@ export function QuickAccessPicker(props: {
                               return (
                                 <li
                                   role="treeitem"
-                                  aria-checked={isChosen(item.id)}
+                                  aria-checked={ariaBool(isChosen(item.id))}
                                   class="quick-access__row quick-access__item"
                                   data-row={rowKey(row)}
-                                  tabIndex={active() === rowKey(row) ? 0 : -1}
+                                  tabindex={active() === rowKey(row) ? 0 : -1}
                                   onFocus={() => setActive(rowKey(row))}
                                   onKeyDown={(event) => {
                                     event.stopPropagation();
@@ -313,7 +319,7 @@ export function QuickAccessPicker(props: {
                                 >
                                   <input
                                     type="checkbox"
-                                    tabIndex={-1}
+                                    tabindex={-1}
                                     aria-hidden="true"
                                     checked={isChosen(item.id)}
                                     onClick={(event) => event.preventDefault()}

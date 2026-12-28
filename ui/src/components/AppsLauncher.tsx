@@ -1,6 +1,7 @@
-import ExternalLink from "lucide-solid/icons/external-link";
-import Search from "lucide-solid/icons/search";
-import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
+import ExternalLink from "@lucide/solid/icons/external-link";
+import Search from "@lucide/solid/icons/search";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellApps } from "../i18n/shellApps";
@@ -11,6 +12,7 @@ import { errorMessage } from "../lib/errors";
 import { store } from "../lib/store";
 import { GameIcon } from "./GameIcon";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(shellApps);
 
@@ -50,7 +52,9 @@ export function AppsLauncher(props: {
     return matching.slice(0, SHOWN);
   });
 
-  onMount(() => queueMicrotask(() => input?.focus()));
+  onSettled(() => {
+    afterUpdate(() => input?.focus());
+  });
 
   function start(app: GameListItem) {
     props.onClose(false);

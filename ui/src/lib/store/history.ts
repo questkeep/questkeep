@@ -1,11 +1,11 @@
 import {
-  batch,
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
-  on,
-  type Accessor,
   type Setter,
+  flush,
+  untrack,
 } from "solid-js";
 import type { Game } from "../../bindings/Game";
 import type { GameListItem } from "../../bindings/GameListItem";
@@ -41,7 +41,7 @@ export interface HistoryDeps {
   sections: Accessor<ViewSection[]>;
   games: Accessor<GameListItem[]>;
   setPinnedGame: Setter<Game | null>;
-  setSelectedId: (id: string | null) => void;
+  setSelectedId: (id: string | null, viewId?: string | null) => void;
   selectView: (id: string) => void;
   openExplore: (preset?: Partial<GameQuery>) => void;
   scheduleRefresh: (delay?: number) => void;
@@ -114,18 +114,16 @@ export function createHistory(deps: HistoryDeps) {
         ? null
         : await optional(() => api.getGame(location.gameId ?? ""));
     const game = listed ?? fetched ?? null;
-    batch(() => {
-      if (viewId === EXPLORE_ID) {
-        if (activeViewId() !== EXPLORE_ID || page() !== "library") openExplore(location.explore);
-        else setPage("library");
-      } else if (viewId !== null) selectView(viewId);
+    if (viewId === EXPLORE_ID) {
+      if (activeViewId() !== EXPLORE_ID || page() !== "library") openExplore(location.explore);
       else setPage("library");
-      if (game) {
-        setSelectedId(game.id);
-        setDetailsOpen(true);
-        if (fetched && !games().some((g) => g.id === fetched.id)) setPinnedGame(fetched);
-      } else setDetailsOpen(false);
-    });
+    } else if (viewId !== null) selectView(viewId);
+    else setPage("library");
+    if (game) {
+      setSelectedId(game.id, viewId);
+      setDetailsOpen(true);
+      if (fetched && !games().some((g) => g.id === fetched.id)) setPinnedGame(fetched);
+    } else setDetailsOpen(false);
     scheduleRefresh(0);
   }
 
@@ -135,17 +133,23 @@ export function createHistory(deps: HistoryDeps) {
   let travelling = false;
   let forceStep = false;
   // Only a change of what the view lists counts, not a new object (a renamed view, a column).
-  const viewQuery = createMemo(() => viewState().query, undefined, { equals: sameListing });
+  const viewQuery = createMemo(() => viewState().query, { equals: sameListing });
   createEffect(
-    on([started, page, activeViewId, detailsOpen, selectedId, viewQuery], ([ready]) => {
-      if (!ready) return;
-      const location = currentLocation();
-      const now = history();
+    () => {
+      if (!started()) return null;
+      // Every change of these counts, also one `currentLocation` doesn't show right now.
+      const changes = [page(), activeViewId(), detailsOpen(), selectedId(), viewQuery()];
+      return { location: untrack(currentLocation), changes };
+    },
+    (current) => {
+      if (!current) return;
+      const { location } = current;
+      const now = untrack(history);
       const previous = now.entries[now.index];
       const newStep = !travelling && previous && (forceStep || !sameStep(previous, location));
       forceStep = false;
       setHistory(newStep ? visit(now, location) : replaceCurrent(now, location));
-    }),
+    },
   );
 
   async function travel(delta: -1 | 1) {
@@ -155,6 +159,8 @@ export function createHistory(deps: HistoryDeps) {
     travelling = true;
     try {
       await goTo(moved.location);
+      // The effect above has to see the new location while this is still a step back or forward.
+      flush();
     } finally {
       travelling = false;
     }

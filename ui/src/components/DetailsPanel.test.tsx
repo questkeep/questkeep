@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { fireEvent, render, screen, waitFor, within } from "../testing";
+import { createSignal, flush } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { store } from "../lib/store";
@@ -421,9 +421,11 @@ describe("DetailsPanel", () => {
     await chooseMore("Remove from library…");
     // A refresh: a new object for the same game.
     setGame(makeGame({ playtimeSeconds: 60 }));
+    flush();
     expect(screen.getByRole("dialog", { name: "Remove game" })).toBeTruthy();
     // Another game: the confirmation closes.
     setGame(makeGame({ id: "g2" }));
+    flush();
     expect(screen.queryByRole("dialog", { name: "Remove game" })).toBeNull();
   });
 

@@ -6,6 +6,7 @@ import { store } from "../../lib/store";
 import { ChipInput } from "../ChipInput";
 import { fieldId, type MetadataDraft } from "./draft";
 import { fieldLabel } from "./FieldLabel";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(gameEdit);
 
@@ -88,8 +89,7 @@ export function GeneralSection(props: {
           {label(tr("releaseDate"), "releaseDate")}
           <input
             id={fieldId("releaseDate")}
-            class="input"
-            classList={{ "input--edited": draft().isEdited("releaseDate") }}
+            class={["input", { "input--edited": draft().isEdited("releaseDate") }]}
             value={draft().values()?.releaseDate ?? ""}
             placeholder="YYYY-MM-DD"
             onInput={(event) => draft().setField("releaseDate", event.currentTarget.value)}
@@ -106,7 +106,7 @@ export function GeneralSection(props: {
                   type="button"
                   role="radio"
                   class="segmented__option"
-                  aria-checked={props.kind === value}
+                  aria-checked={ariaBool(props.kind === value)}
                   onClick={() => props.onKind(value)}
                 >
                   {tr(text)}
@@ -119,8 +119,7 @@ export function GeneralSection(props: {
           {label(tr("description"), "description")}
           <textarea
             id={fieldId("description")}
-            class="input input--multiline"
-            classList={{ "input--edited": draft().isEdited("description") }}
+            class={["input input--multiline", { "input--edited": draft().isEdited("description") }]}
             rows={6}
             value={draft().values()?.description ?? ""}
             onInput={(event) => draft().setField("description", event.currentTarget.value || null)}
@@ -141,7 +140,7 @@ export function GeneralSection(props: {
                     type="button"
                     role="radio"
                     class="segmented__option"
-                    aria-checked={props.completion === status.id}
+                    aria-checked={ariaBool(props.completion === status.id)}
                     onClick={() =>
                       props.onCompletion(props.completion === status.id ? null : status.id)
                     }
@@ -168,7 +167,7 @@ export function GeneralSection(props: {
               step="1"
               aria-labelledby="edit-score"
               value={props.score ?? 50}
-              classList={{ "edit-score--empty": props.score === null }}
+              class={{ "edit-score--empty": props.score === null }}
               onInput={(event) => props.onScore(Number(event.currentTarget.value))}
             />
             <button

@@ -1,5 +1,5 @@
-import Download from "lucide-solid/icons/download";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
+import Download from "@lucide/solid/icons/download";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
 import { createSignal, Show } from "solid-js";
 import * as api from "../../lib/api";
 import { errorMessage } from "../../lib/errors";

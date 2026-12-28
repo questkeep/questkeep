@@ -1,6 +1,6 @@
-import ArrowRight from "lucide-solid/icons/arrow-right";
-import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, createUniqueId, onCleanup, onMount } from "solid-js";
+import ArrowRight from "@lucide/solid/icons/arrow-right";
+import X from "@lucide/solid/icons/x";
+import { createMemo, createSignal, createUniqueId, onCleanup, onSettled } from "solid-js";
 import type { ActivityCursor } from "../bindings/ActivityCursor";
 import type { ActivityItem } from "../bindings/ActivityItem";
 import type { GameListItem } from "../bindings/GameListItem";
@@ -51,7 +51,7 @@ export function ActivityDrawer(props: { game: GameListItem; onClose: () => void 
     return relevant;
   });
 
-  onMount(() => {
+  onSettled(() => {
     panel?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
   });
   onCleanup(() => {
