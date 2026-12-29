@@ -8,6 +8,15 @@
 //! Older Steam kept tags in `userdata/<accountid>/7/remote/sharedconfig.vdf` under
 //! `UserRoamingConfigStore/Software/Valve/Steam/apps/<appid>/tags/{"0": "name", ...}`; that is the
 //! fallback when the JSON file doesn't exist (format from documentation, not seen on real data).
+//!
+//! Steam Cloud syncs that file through two files beside it: `cloud-storage-namespace-1.modified.json`
+//! lists the keys changed on this PC and not uploaded yet (`[]` once Steam is in sync), and
+//! `cloud-storage-namespaces.json` holds the server revision Steam last saw per namespace
+//! (`[[1,"1181"],...]`, equal to the highest entry `version`). Versions are the server's: Steam
+//! keeps a changed entry's old version until the upload gives it a new one. A change Questkeep
+//! writes therefore names its keys in the modified file and leaves versions and revisions alone;
+//! without that Steam treats the file as a copy of the cloud and never uploads the change.
+//! Seen on a real install (2026-12-19).
 
 // Logic derived from Playnite (MIT), see THIRD_PARTY_NOTICES.md
 
@@ -212,12 +221,18 @@ fn new_collection_id(name: &str) -> String {
 /// `desired` (app id -> collection names, an entry for every game to set) applied to the text of a
 /// `cloud-storage-namespace-1.json`: static collections gain or lose the apps, collections that
 /// are missing are created, each changed entry gets the timestamp `now` (Steam syncs the newer
-/// one). Dynamic collections, `favorite`, `hidden` and deleted entries are never changed. `None`
-/// when nothing changes or the text is not the expected array.
-pub fn apply_to_cloud_storage(text: &str, desired: &Categories, now: u64) -> Option<String> {
+/// one). Versions stay as they are (a new entry gets the file's highest one, the revision the
+/// change is based on): the server hands out new ones when Steam uploads. Dynamic collections,
+/// `favorite`, `hidden` and deleted entries are never changed. The new text and the keys of the
+/// changed entries; `None` when nothing changes or the text is not the expected array.
+pub fn apply_to_cloud_storage(
+    text: &str,
+    desired: &Categories,
+    now: u64,
+) -> Option<(String, Vec<String>)> {
     let mut doc: Value = serde_json::from_str(text).ok()?;
     let entries = doc.as_array_mut()?;
-    let mut changed = false;
+    let mut changed: Vec<String> = Vec::new();
     // Names of every live collection, so a new one never duplicates a name Steam already has.
     let mut taken: Vec<String> = Vec::new();
     let mut version: u64 = 0;
@@ -286,7 +301,9 @@ pub fn apply_to_cloud_storage(text: &str, desired: &Categories, now: u64) -> Opt
             collection["removed"] = removed.iter().map(|a| app_value(a)).collect();
             meta["value"] = Value::String(collection.to_string());
             meta["timestamp"] = Value::from(now);
-            changed = true;
+            if let Some(key) = entry.get(0).and_then(Value::as_str) {
+                changed.push(key.to_string());
+            }
         }
     }
     // Categories Steam does not have yet.
@@ -306,7 +323,6 @@ pub fn apply_to_cloud_storage(text: &str, desired: &Categories, now: u64) -> Opt
         }
     }
     for (name, list) in fresh {
-        version += 1;
         let id = new_collection_id(&name);
         let key = format!("user-collections.{id}");
         let value = serde_json::json!({
@@ -319,25 +335,28 @@ pub fn apply_to_cloud_storage(text: &str, desired: &Categories, now: u64) -> Opt
             key,
             {"key": key, "timestamp": now, "value": value.to_string(), "version": version.to_string()}
         ]));
-        changed = true;
+        changed.push(key);
     }
-    changed.then(|| doc.to_string())
+    (!changed.is_empty()).then(|| (doc.to_string(), changed))
 }
 
 /// Writes `desired` into the `cloud-storage-namespace-1.json` of the same user [`read_root`]
 /// reads. Steam must not be running (it keeps the file and writes it back); the caller checks.
 /// The old file is copied to `<name>.questkeep-backup` first (replacing the backup of an earlier
 /// write, so it holds the file as it was before the last change), the new one is written to a
-/// temporary file and renamed over it. `Ok(false)` when nothing had to change or there is no such
-/// file (old Steam's tags are not written); the backup is left alone then.
+/// temporary file and renamed over it. The changed keys are added to the modified file first, so
+/// Steam uploads them (a key listed without a change only uploads what the cloud already has).
+/// `Ok(false)` when nothing had to change or there is no such file (old Steam's tags are not
+/// written); the backup is left alone then.
 pub fn write_root(root: &Path, desired: &Categories, now: u64) -> std::io::Result<bool> {
     let Some(path) = cloud_file(root) else {
         return Ok(false);
     };
     let text = std::fs::read_to_string(&path)?;
-    let Some(updated) = apply_to_cloud_storage(&text, desired, now) else {
+    let Some((updated, keys)) = apply_to_cloud_storage(&text, desired, now) else {
         return Ok(false);
     };
+    mark_modified(&modified_of(&path), &keys)?;
     replace_file(&backup_of(&path), text.as_bytes())?;
     replace_file(&path, updated.as_bytes())?;
     Ok(true)
@@ -356,8 +375,11 @@ pub fn backup_root(root: &Path) -> Option<PathBuf> {
 }
 
 /// Puts the backup of the last [`write_root`] back in place of the file; the backup is kept.
-/// `Ok(false)` when there is none. Steam must not be running; the caller checks.
-pub fn restore_root(root: &Path) -> std::io::Result<bool> {
+/// Entries the backup doesn't have (collections Questkeep created) are marked deleted the way
+/// Steam marks them, at `now`, and every entry that differs is added to the modified file, so
+/// Steam Cloud gets the restored collections too. `Ok(false)` when there is no backup. Steam must
+/// not be running; the caller checks.
+pub fn restore_root(root: &Path, now: u64) -> std::io::Result<bool> {
     let Some(path) = cloud_file(root) else {
         return Ok(false);
     };
@@ -365,9 +387,85 @@ pub fn restore_root(root: &Path) -> std::io::Result<bool> {
     if !backup.is_file() {
         return Ok(false);
     }
-    let saved = std::fs::read(&backup)?;
-    replace_file(&path, &saved)?;
+    let saved = std::fs::read_to_string(&backup)?;
+    let current = std::fs::read_to_string(&path)?;
+    let (restored, keys) = restored_cloud_storage(&saved, &current, now).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Steam's collections or their backup are not the expected list",
+        )
+    })?;
+    mark_modified(&modified_of(&path), &keys)?;
+    replace_file(&path, restored.as_bytes())?;
     Ok(true)
+}
+
+/// The text of `saved` with deleted markers for the live entries of `current` it doesn't have,
+/// and the keys whose entries differ between the result and `current`. `None` when either is
+/// not the expected array.
+fn restored_cloud_storage(saved: &str, current: &str, now: u64) -> Option<(String, Vec<String>)> {
+    let mut doc: Value = serde_json::from_str(saved).ok()?;
+    let current: Value = serde_json::from_str(current).ok()?;
+    let current = current.as_array()?;
+    let entries = doc.as_array_mut()?;
+    let key_of = |entry: &Value| entry.get(0).and_then(Value::as_str).map(str::to_string);
+    let saved_keys: Vec<String> = entries.iter().filter_map(key_of).collect();
+    for entry in current {
+        let Some(key) = key_of(entry) else { continue };
+        let meta = entry.get(1);
+        let deleted = meta
+            .and_then(|m| m.get("is_deleted"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        if deleted || saved_keys.contains(&key) {
+            continue;
+        }
+        let version = meta
+            .and_then(|m| m.get("version"))
+            .cloned()
+            .unwrap_or_else(|| Value::from("0"));
+        entries.push(serde_json::json!([
+            key,
+            {"key": key, "timestamp": now, "is_deleted": true, "version": version}
+        ]));
+    }
+    let keys = entries
+        .iter()
+        .filter(|entry| {
+            let key = key_of(entry);
+            !current
+                .iter()
+                .any(|c| key_of(c) == key && c.get(1) == entry.get(1))
+        })
+        .filter_map(key_of)
+        .collect();
+    Some((doc.to_string(), keys))
+}
+
+/// Adds `keys` to Steam's list of keys still to upload (`[]` when the file is missing), keeping
+/// what is listed. An unreadable list is an error: nothing is written then.
+fn mark_modified(path: &Path, keys: &[String]) -> std::io::Result<()> {
+    let mut listed: Vec<Value> = match std::fs::read_to_string(path) {
+        Ok(text) if text.trim().is_empty() => Vec::new(),
+        Ok(text) => serde_json::from_str(&text).map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("{} is not the expected list: {e}", path.display()),
+            )
+        })?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    let before = listed.len();
+    for key in keys {
+        if !listed.iter().any(|k| k.as_str() == Some(key)) {
+            listed.push(Value::String(key.clone()));
+        }
+    }
+    if listed.len() == before {
+        return Ok(());
+    }
+    replace_file(path, Value::Array(listed).to_string().as_bytes())
 }
 
 /// The collections file of the first user that has one.
@@ -384,6 +482,11 @@ fn cloud_file(root: &Path) -> Option<PathBuf> {
 
 fn backup_of(path: &Path) -> PathBuf {
     path.with_extension("json.questkeep-backup")
+}
+
+/// `cloud-storage-namespace-1.modified.json` beside the collections file.
+fn modified_of(path: &Path) -> PathBuf {
+    path.with_extension("modified.json")
 }
 
 /// Writes `bytes` to `<target>.questkeep-new`, then renames it over `target`, so `target` is
@@ -408,7 +511,7 @@ mod tests {
     }
 
     fn json_doc() -> String {
-        let deleted = r#"["user-collections.gone", {"key":"user-collections.gone","timestamp":2,"is_deleted":true}]"#;
+        let deleted = r#"["user-collections.gone", {"key":"user-collections.gone","timestamp":2,"is_deleted":true,"version":"7"}]"#;
         let items = [
             collection(
                 "uc-1",
@@ -535,7 +638,17 @@ mod tests {
             ("99".to_string(), vec!["RPG".to_string()]),
         ]
         .into();
-        let updated = apply_to_cloud_storage(&json_doc(), &desired, 1234).unwrap();
+        let (updated, keys) = apply_to_cloud_storage(&json_doc(), &desired, 1234).unwrap();
+        let backlog = format!("user-collections.{}", new_collection_id("Backlog"));
+        assert_eq!(
+            sorted(keys),
+            sorted(vec![
+                "user-collections.uc-1".to_string(),
+                "user-collections.uc-dup".to_string(),
+                backlog.clone(),
+            ]),
+            "the changed and the new entries"
+        );
         let map = parse_cloud_storage(&updated).unwrap();
         assert_eq!(
             sorted(map["10"].clone()),
@@ -552,6 +665,16 @@ mod tests {
             text.contains("user-collections.favorite") && text.contains("user-collections.hidden")
         );
         assert!(text.contains("\"timestamp\":1234"));
+        // Versions are the server's: changed entries keep theirs, a new one gets the highest.
+        let version = |key: &str| {
+            doc.as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e[0] == key)
+                .map(|e| e[1]["version"].clone())
+        };
+        assert_eq!(version("user-collections.uc-1"), Some(Value::from("1")));
+        assert_eq!(version(&backlog), Some(Value::from("7")));
         assert!(
             apply_to_cloud_storage(&updated, &desired, 5000).is_none(),
             "nothing left to do"
@@ -565,12 +688,22 @@ mod tests {
         let root = tmp.path();
         let file = root.join("userdata/111/config/cloudstorage/cloud-storage-namespace-1.json");
         assert!(!can_write_root(root));
-        assert!(!restore_root(root).unwrap());
+        assert!(!restore_root(root, 1).unwrap());
         write(&file, &json_doc());
+        let modified = file.with_extension("modified.json");
+        write(&modified, r#"["other.key"]"#);
         assert!(can_write_root(root));
         assert_eq!(backup_root(root), None);
         let desired: Categories = [("20".to_string(), vec![])].into();
         assert!(write_root(root, &desired, 7).unwrap());
+        let listed = || -> Vec<String> {
+            serde_json::from_str(&std::fs::read_to_string(&modified).unwrap()).unwrap()
+        };
+        assert_eq!(
+            listed(),
+            ["other.key", "user-collections.uc-1"],
+            "Steam's own pending keys stay, the changed one is added"
+        );
         let backup = file.with_extension("json.questkeep-backup");
         assert_eq!(backup_root(root).as_deref(), Some(backup.as_path()));
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), json_doc());
@@ -583,10 +716,68 @@ mod tests {
         // Nothing to change: the backup stays that of the last change.
         assert!(!write_root(root, &more, 9).unwrap());
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), after_first);
-        // Restoring puts it back and keeps the backup.
-        assert!(restore_root(root).unwrap());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), after_first);
+        assert_eq!(
+            listed(),
+            [
+                "other.key",
+                "user-collections.uc-1",
+                "user-collections.from-tag-2",
+                "user-collections.uc-dup"
+            ]
+        );
+        // Restoring puts it back, keeps the backup and marks what changed back for upload.
+        std::fs::write(&modified, "[]").unwrap();
+        assert!(restore_root(root, 10).unwrap());
+        assert_eq!(read_root(root), parse_cloud_storage(&after_first));
         assert!(backup.is_file());
+        assert_eq!(
+            sorted(listed()),
+            [
+                "user-collections.from-tag-2",
+                "user-collections.uc-1",
+                "user-collections.uc-dup"
+            ]
+        );
         assert!(!file.with_extension("json.questkeep-new").exists());
+    }
+
+    #[test]
+    fn restoring_deletes_collections_the_backup_does_not_have() {
+        let saved = format!(
+            "[{}]",
+            collection("uc-1", r#"{"id":"uc-1","name":"A","added":[1]}"#)
+        );
+        let current = format!(
+            "[{},{},{}]",
+            collection("uc-1", r#"{"id":"uc-1","name":"A","added":[1]}"#),
+            collection("uc-new", r#"{"id":"uc-new","name":"B","added":[2]}"#),
+            r#"["user-collections.old", {"key":"user-collections.old","is_deleted":true}]"#,
+        );
+        let (restored, keys) = restored_cloud_storage(&saved, &current, 99).unwrap();
+        assert_eq!(
+            keys,
+            ["user-collections.uc-new"],
+            "unchanged and deleted ones stay"
+        );
+        let doc: Value = serde_json::from_str(&restored).unwrap();
+        let gone = &doc[1][1];
+        assert_eq!(gone["is_deleted"], true);
+        assert_eq!(gone["timestamp"], 99);
+        assert_eq!(gone["version"], "1");
+        assert_eq!(parse_cloud_storage(&restored).unwrap().len(), 1);
+        assert!(restored_cloud_storage("x", &current, 1).is_none());
+    }
+
+    #[test]
+    fn an_unreadable_modified_list_stops_the_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let file = root.join("userdata/111/config/cloudstorage/cloud-storage-namespace-1.json");
+        write(&file, &json_doc());
+        write(&file.with_extension("modified.json"), "{oops");
+        let desired: Categories = [("20".to_string(), vec![])].into();
+        assert!(write_root(root, &desired, 7).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), json_doc());
+        assert_eq!(backup_root(root), None);
     }
 }

@@ -1044,6 +1044,12 @@ Design: `docs/superpowers/specs/2026-11-21-plugin-permissions-design.md`.
   came from.
 - **Plugins get the same hook** (`can_write_categories` / `write_categories`) plus a `write` flag on
   `permissions.folders`, the only way a plugin gets a read-write mount besides `/data`.
+- **Steam: changed keys go into `cloud-storage-namespace-1.modified.json`; versions stay.** Without
+  that list Steam treats the file as a copy of the cloud and never uploads the change. Entry
+  versions and `cloud-storage-namespaces.json`'s revision are the server's (the revision equals
+  the highest entry version), so they are left alone: raising the revision could make Steam skip
+  server changes. A restore lists what it changes too and marks collections the backup lacks
+  `is_deleted`, as Steam does.
 
 ## The manual
 
