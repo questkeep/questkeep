@@ -92,10 +92,11 @@ export function createSelection(deps: SelectionDeps) {
     updateUi(viewId, (state) => ({ ...state, selected: id }));
   }
 
-  function selectGame(id: string | null) {
+  /** Selects one game, ending a multi-selection; `viewId` as in `setSelectedId`. */
+  function selectGame(id: string | null, viewId = activeViewId()) {
     setMulti(new Set<string>());
     rangeAnchor = id;
-    setSelectedId(id);
+    setSelectedId(id, viewId);
     if (id === null) setDetailsOpen(false);
   }
 

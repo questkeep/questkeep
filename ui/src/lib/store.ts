@@ -363,7 +363,7 @@ function createAppStore() {
       );
     }
     setLoadedGame({ id: game.id, game });
-    setSelectedId(game.id, target?.id ?? EXPLORE_ID);
+    selectGame(game.id, target?.id ?? EXPLORE_ID);
     setDetailsOpen(true);
     setActivityGame(null);
     scheduleRefresh(0);

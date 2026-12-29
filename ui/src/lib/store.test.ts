@@ -168,6 +168,40 @@ describe("store", () => {
     expect(store.selectedGame()?.id).toBe("h");
   });
 
+  it("ends a multi-selection when a game's page opens", async () => {
+    vi.mocked(api.listGames).mockResolvedValue(["a", "b", "c", "d"].map((id) => makeGame({ id })));
+    vi.mocked(api.countGames).mockResolvedValue([]);
+    vi.mocked(api.listViews).mockResolvedValue(testSections());
+    await store.loadViews();
+    store.selectView("all");
+    await vi.waitFor(() => expect(store.games()).toHaveLength(4));
+    store.selectGame("a");
+    flush();
+    store.toggleSelect("b");
+    flush();
+    expect(store.isMulti()).toBe(true);
+
+    store.openGamePage(makeGame({ id: "c" }));
+    flush();
+    expect(store.isMulti()).toBe(false);
+    expect(store.selectedId()).toBe("c");
+    expect(store.detailsOpen()).toBe(true);
+    // Shift+click goes on from the opened game, not from the old selection.
+    store.selectRange(["a", "b", "c", "d"], "d");
+    flush();
+    expect(store.selectedGames().map((game) => game.id)).toEqual(["c", "d"]);
+
+    // A game of another view is selected there; the view left behind keeps its own selection.
+    store.openGamePage(makeGame({ id: "h", hidden: true }));
+    flush();
+    expect(store.activeViewId()).toBe("hidden");
+    expect(store.isMulti()).toBe(false);
+    expect(store.selectedId()).toBe("h");
+    store.selectView("all");
+    flush();
+    expect(store.selectedId()).toBe("d");
+  });
+
   it("opens the game page the tray asked for, once", async () => {
     vi.mocked(api.listViews).mockResolvedValue(testSections());
     await store.loadViews();
