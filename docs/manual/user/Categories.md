@@ -66,7 +66,9 @@ name.
   last write; what you changed in the store since then is lost. Your Questkeep categories stay as
   they are. The store's app must be closed for this too.
 - Steam's dynamic collections, "Favorites" and "Hidden" are never touched. Collections that don't
-  exist yet are created.
+  exist yet are created. Steam uploads the changed collections to Steam Cloud the next time it
+  starts, so your other PCs get them too; restoring the backup is uploaded the same way, and
+  collections the last write created are deleted.
 ![The Write categories to Steam and Restore backup buttons in Settings](../images/write-categories.png)
 
 - Nothing is written automatically. From a terminal: `qk store write-categories steam` and

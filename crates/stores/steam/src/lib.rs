@@ -448,7 +448,10 @@ impl LibraryProvider for SteamProvider {
         else {
             return Err(ProviderError::Unsupported);
         };
-        match categories::restore_root(root) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        match categories::restore_root(root, now) {
             Ok(true) => Ok(()),
             Ok(false) => Err(ProviderError::Parse(
                 "there is no backup of Steam's collections to restore".into(),
