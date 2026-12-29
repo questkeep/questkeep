@@ -367,7 +367,7 @@ function createAppStore() {
         );
       }
       setLoadedGame({ id: game.id, game });
-      setSelectedId(game.id);
+      selectGame(game.id);
       setDetailsOpen(true);
       setActivityGame(null);
     });
