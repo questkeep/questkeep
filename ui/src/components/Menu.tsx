@@ -1,9 +1,12 @@
-import Check from "lucide-solid/icons/check";
-import ChevronRight from "lucide-solid/icons/chevron-right";
-import { createSignal, Index, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import Check from "@lucide/solid/icons/check";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
+import { createSignal, For, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { nextMenuIndex } from "../lib/addGameOptions";
 import { movingToward, TRAP_DELAY_MS, type Point } from "../lib/menuTrap";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 export type MenuEntry =
   | {
@@ -129,7 +132,9 @@ export function Menu(props: MenuProps) {
     if (target) buttons[target.index]?.focus();
   }
 
-  onMount(() => queueMicrotask(() => focusAt(0)));
+  onSettled(() => {
+    afterUpdate(() => focusAt(0));
+  });
 
   function choose(entry: MenuEntry) {
     if (entry.kind === "separator" || entry.kind === "heading" || entry.kind === "submenu") return;
@@ -173,7 +178,7 @@ export function Menu(props: MenuProps) {
       onClose={props.onClose}
       onKeyDown={onKeyDown}
     >
-      <Index each={props.entries}>
+      <For keyed={false} each={props.entries}>
         {(entry, index) => (
           <Switch>
             <Match when={entry().kind === "separator"}>
@@ -189,11 +194,10 @@ export function Menu(props: MenuProps) {
                     ref={(el) => (buttons[index] = el)}
                     type="button"
                     role="menuitem"
-                    class="menu__item"
-                    classList={{ "menu__item--open": openSub() === index }}
-                    tabIndex={-1}
+                    class={["menu__item", { "menu__item--open": openSub() === index }]}
+                    tabindex={-1}
                     aria-haspopup="menu"
-                    aria-expanded={openSub() === index}
+                    aria-expanded={ariaBool(openSub() === index)}
                     onClick={() => setOpenSub(index)}
                     onPointerEnter={(event) => {
                       if (openSub() === index) cancelWait();
@@ -244,10 +248,9 @@ export function Menu(props: MenuProps) {
                     ref={(el) => (buttons[index] = el)}
                     type="button"
                     role={it().checked === undefined ? "menuitem" : "menuitemcheckbox"}
-                    aria-checked={it().checked}
-                    class="menu__item"
-                    classList={{ "menu__item--danger": it().danger === true }}
-                    tabIndex={-1}
+                    aria-checked={ariaBool(it().checked)}
+                    class={["menu__item", { "menu__item--danger": it().danger === true }]}
+                    tabindex={-1}
                     disabled={it().disabled}
                     onPointerEnter={(event) => leave(event, () => setOpenSub(null))}
                     onPointerMove={nudge}
@@ -270,7 +273,7 @@ export function Menu(props: MenuProps) {
             </Match>
           </Switch>
         )}
-      </Index>
+      </For>
     </Popover>
   );
 }

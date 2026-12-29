@@ -1,17 +1,15 @@
-import ChevronRight from "lucide-solid/icons/chevron-right";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
 import {
   createEffect,
   createMemo,
   createSignal,
   For,
   Match,
-  on,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
-  type JSX,
 } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { ActivityChange } from "../bindings/ActivityChange";
 import type { ActivityCursor } from "../bindings/ActivityCursor";
 import type { ActivityDetails } from "../bindings/ActivityDetails";
@@ -44,6 +42,7 @@ import * as api from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { formatClockTime } from "../lib/format";
 import { store } from "../lib/store";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(dict);
 
@@ -117,8 +116,7 @@ export function ChangeTable(props: { changes: ActivityChange[] }) {
                               </span>
                             </Show>
                             <ins
-                              class="alog-new"
-                              classList={{ "alog-none": v().after === null }}
+                              class={["alog-new", { "alog-none": v().after === null }]}
                               data-tooltip={fullValue(change.after) ?? undefined}
                             >
                               {v().after ?? tr("none")}
@@ -187,10 +185,9 @@ function Row(props: {
     if (next) props.onOpen?.();
   }
   return (
-    <li class={`alog-row ${props.class ?? ""}`} classList={{ "alog-row--open": open() }}>
+    <li class={[`alog-row ${props.class ?? ""}`, { "alog-row--open": open() }]}>
       <div
-        class="alog-row__head"
-        classList={{ "alog-row__head--static": !expandable() }}
+        class={["alog-row__head", { "alog-row__head--static": !expandable() }]}
         onClick={(event) => {
           // A click on the toggle button itself already toggled.
           if ((event.target as Element).closest("button") === null) toggle();
@@ -200,14 +197,13 @@ function Row(props: {
           type="button"
           class="alog-row__toggle"
           data-activity-row
-          aria-expanded={expandable() ? open() : undefined}
+          aria-expanded={ariaBool(expandable() ? open() : undefined)}
           aria-label={props.label}
-          tabIndex={0}
+          tabindex={0}
           onClick={toggle}
         >
           <ChevronRight
-            class="icon alog-row__chev"
-            classList={{ "alog-row__chev--hidden": !expandable() }}
+            class={`icon alog-row__chev ${!expandable() ? "alog-row__chev--hidden" : ""}`}
             aria-hidden="true"
           />
           <Show when={props.time}>
@@ -367,7 +363,9 @@ function BatchEntries(props: { batchId: number }) {
       setLoading(false);
     }
   }
-  onMount(() => void load(null));
+  onSettled(() => {
+    void load(null);
+  });
 
   return (
     <>
@@ -535,33 +533,38 @@ export function PagedLog<T extends { cursor: ActivityCursor }>(props: {
     try {
       const page = await props.load(null);
       if (mine !== seq) return;
-      setItems((shown) => mergeFresh(shown, page.items, props.key));
-      if (items().length === page.items.length) setNext(page.next);
+      const merged = setItems((shown) => mergeFresh(shown, page.items, props.key));
+      if (merged.length === page.items.length) setNext(page.next);
     } catch {
       // A live update that fails leaves the list as it was.
     }
   }
 
   createEffect(
-    on(
-      () => props.load,
-      () => void first(),
-    ),
+    () => props.load,
+    () => {
+      void first();
+    },
   );
-  createEffect(on(props.refresh, () => void fresh(), { defer: true }));
+  createEffect(
+    props.refresh,
+    () => {
+      void fresh();
+    },
+    { defer: true },
+  );
 
-  onMount(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) void more();
-    });
-    createEffect(() => {
-      observer.disconnect();
-      const target = sentinel();
-      if (next() && target?.isConnected) observer.observe(target);
-    });
-    onCleanup(() => observer.disconnect());
-  });
+  createEffect(
+    () => (next() ? sentinel() : undefined),
+    (target) => {
+      if (typeof IntersectionObserver === "undefined" || !target?.isConnected) return;
+      const observer = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) void more();
+      });
+      observer.observe(target);
+      return () => observer.disconnect();
+    },
+  );
 
   const groups = createMemo(() => groupByDay(items(), props.at, new Date()));
 

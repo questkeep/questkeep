@@ -1,5 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { readCssPx } from "../lib/layoutMode";
 import { tooltipDelay } from "../lib/tooltip";
 
@@ -58,53 +58,54 @@ export function TooltipLayer() {
   }
 
   // Positions the bubble while it shows and follows the target (scrolling, resizing, its text).
-  createEffect(() => {
-    const current = tip();
-    const element = bubble();
-    if (!current || !element) return;
-    const { target } = current;
-    const root = document.documentElement;
-    const gap = readCssPx(root, "--qk-tooltip-gap", 6);
-    const padding = readCssPx(root, "--qk-tooltip-edge", 8);
-    element.dataset.placed = "false";
-    const place = () => {
-      if (!target.isConnected) {
-        hide();
-        return;
-      }
-      void computePosition(target, element, {
-        placement: "bottom",
-        strategy: "fixed",
-        middleware: [offset(gap), flip({ padding }), shift({ padding })],
-      }).then(({ x, y }) => {
-        element.style.left = `${x}px`;
-        element.style.top = `${y}px`;
-        element.dataset.placed = "true";
+  createEffect(
+    () => [tip(), bubble()] as const,
+    ([current, element]) => {
+      if (!current || !element) return;
+      const { target } = current;
+      const root = document.documentElement;
+      const gap = readCssPx(root, "--qk-tooltip-gap", 6);
+      const padding = readCssPx(root, "--qk-tooltip-edge", 8);
+      element.dataset.placed = "false";
+      const place = () => {
+        if (!target.isConnected) {
+          hide();
+          return;
+        }
+        void computePosition(target, element, {
+          placement: "bottom",
+          strategy: "fixed",
+          middleware: [offset(gap), flip({ padding }), shift({ padding })],
+        }).then(({ x, y }) => {
+          element.style.left = `${x}px`;
+          element.style.top = `${y}px`;
+          element.dataset.placed = "true";
+        });
+      };
+      const stop = autoUpdate(target, element, place);
+      const observer = new MutationObserver(() => {
+        const text = textOf(target);
+        if (text === "") hide();
+        else if (text !== current.text) setTip({ target, text });
       });
-    };
-    const stop = autoUpdate(target, element, place);
-    const observer = new MutationObserver(() => {
-      const text = textOf(target);
-      if (text === "") hide();
-      else if (text !== current.text) setTip({ target, text });
-    });
-    observer.observe(target, {
-      attributes: true,
-      attributeFilter: ["data-tooltip", "aria-expanded"],
-    });
-    // Screen readers hear the tooltip as the target's description.
-    const describedBy = target.getAttribute("aria-describedby");
-    if (describedBy === null) target.setAttribute("aria-describedby", TOOLTIP_ID);
-    onCleanup(() => {
-      stop();
-      observer.disconnect();
-      if (describedBy === null && target.getAttribute("aria-describedby") === TOOLTIP_ID) {
-        target.removeAttribute("aria-describedby");
-      }
-    });
-  });
+      observer.observe(target, {
+        attributes: true,
+        attributeFilter: ["data-tooltip", "aria-expanded"],
+      });
+      // Screen readers hear the tooltip as the target's description.
+      const describedBy = target.getAttribute("aria-describedby");
+      if (describedBy === null) target.setAttribute("aria-describedby", TOOLTIP_ID);
+      return () => {
+        stop();
+        observer.disconnect();
+        if (describedBy === null && target.getAttribute("aria-describedby") === TOOLTIP_ID) {
+          target.removeAttribute("aria-describedby");
+        }
+      };
+    },
+  );
 
-  onMount(() => {
+  onSettled(() => {
     const onPointerOver = (event: PointerEvent) => {
       const target = targetOf(event.target);
       if (target) schedule(target);
@@ -140,7 +141,7 @@ export function TooltipLayer() {
     document.addEventListener("focusout", hide, true);
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("blur", hide);
-    onCleanup(() => {
+    return () => {
       clearTimeout(timer);
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
@@ -150,7 +151,7 @@ export function TooltipLayer() {
       document.removeEventListener("focusout", hide, true);
       document.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", hide);
-    });
+    };
   });
 
   return (

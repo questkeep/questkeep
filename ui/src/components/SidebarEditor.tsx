@@ -1,7 +1,7 @@
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Plus from "lucide-solid/icons/plus";
-import Trash from "lucide-solid/icons/trash";
-import { createSignal, For, onMount, Show } from "solid-js";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Plus from "@lucide/solid/icons/plus";
+import Trash from "@lucide/solid/icons/trash";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { LibraryView } from "../bindings/LibraryView";
 import type { ViewSection } from "../bindings/ViewSection";
 import { translator } from "../i18n";
@@ -23,6 +23,7 @@ import { IconPicker } from "./IconPicker";
 import type { PopoverAnchor } from "./Popover";
 import { SidebarPageIcon } from "./SidebarPageIcon";
 import { ViewIcon } from "./ViewIcon";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(librarySidebar);
 
@@ -37,6 +38,14 @@ function NameInput(props: {
   onSave: (name: string) => void;
 }) {
   let input: HTMLInputElement | undefined;
+  // Not a `value` binding: that would also write the name back over what is being typed whenever
+  // the views reload.
+  createEffect(
+    createMemo(() => props.value),
+    (name) => {
+      if (input) input.value = name;
+    },
+  );
   const save = () => {
     const name = input?.value.trim() ?? "";
     if (name === "" || name === props.value) {
@@ -52,9 +61,8 @@ function NameInput(props: {
         props.ref?.(el);
       }}
       class={`edit-row__name ${props.class ?? ""}`}
-      value={props.value}
       aria-label={props.label}
-      spellcheck={false}
+      spellcheck="false"
       onBlur={save}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
@@ -93,9 +101,9 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
   let list: HTMLDivElement | undefined;
   let focusAfterLoad: string | null = null;
 
-  onMount(() => {
+  onSettled(() => {
     const id = props.renameId;
-    queueMicrotask(() => {
+    afterUpdate(() => {
       select(id ? nameInputs.get(id) : undefined);
     });
   });
@@ -169,7 +177,7 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
     const id = await store.createSection(tr("newSection"));
     if (id) {
       focusAfterLoad = id;
-      queueMicrotask(() => {
+      afterUpdate(() => {
         select(focusAfterLoad ? nameInputs.get(focusAfterLoad) : undefined);
         focusAfterLoad = null;
       });
@@ -198,7 +206,7 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
   );
 
   return (
-    <div class="sidebar-editor" classList={{ "sidebar-editor--dragging": dragged() !== null }}>
+    <div class={["sidebar-editor", { "sidebar-editor--dragging": dragged() !== null }]}>
       <div class="sidebar-editor__bar">
         <span>{tr("editingViews")}</span>
         <button type="button" class="btn btn--primary btn--small" onClick={() => props.onDone()}>
@@ -213,8 +221,10 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
                 <div class="edit-row__drop" />
               </Show>
               <div
-                class="edit-row edit-row--section"
-                classList={{ "edit-row--dragged": dragged()?.id === section.id }}
+                class={[
+                  "edit-row edit-row--section",
+                  { "edit-row--dragged": dragged()?.id === section.id },
+                ]}
                 data-edit-row
                 data-kind="section"
                 data-section={section.id}
@@ -283,8 +293,7 @@ export function SidebarEditor(props: { renameId: string | null; onDone: () => vo
                       <div class="edit-row__drop" />
                     </Show>
                     <div
-                      class="edit-row"
-                      classList={{ "edit-row--dragged": dragged()?.id === view.id }}
+                      class={["edit-row", { "edit-row--dragged": dragged()?.id === view.id }]}
                       data-edit-row
                       data-kind="view"
                       data-section={section.id}

@@ -1,4 +1,4 @@
-import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
+import ChevronsUpDown from "@lucide/solid/icons/chevrons-up-down";
 import { createSignal, For, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import type { ScriptVariable } from "../bindings/ScriptVariable";
@@ -7,6 +7,7 @@ import { scriptsText } from "../i18n/scripts";
 import { groupVariables, type VariableSyntax } from "../lib/scripts";
 import { GamePicker } from "./GamePicker";
 import type { PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(scriptsText);
 
@@ -41,7 +42,7 @@ export function ScriptVariables(props: {
               type="button"
               role="radio"
               class="segmented__option"
-              aria-checked={props.syntax === "env"}
+              aria-checked={ariaBool(props.syntax === "env")}
               data-tooltip={tr("syntaxEnvTip")}
               onClick={() => props.onSyntax("env")}
             >
@@ -51,7 +52,7 @@ export function ScriptVariables(props: {
               type="button"
               role="radio"
               class="segmented__option"
-              aria-checked={props.syntax === "placeholder"}
+              aria-checked={ariaBool(props.syntax === "placeholder")}
               data-tooltip={tr("syntaxPlaceholderTip")}
               onClick={() => props.onSyntax("placeholder")}
             >

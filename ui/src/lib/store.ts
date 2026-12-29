@@ -1,16 +1,15 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  batch,
   createEffect,
   createMemo,
   createRoot,
   createSignal,
-  on,
-  onCleanup,
+  createStore,
   untrack,
+  flush,
 } from "solid-js";
-import { createStore } from "solid-js/store";
+
 import type { AccountWarning } from "../bindings/AccountWarning";
 import type { SidebarPage } from "../bindings/SidebarPage";
 import { setLanguage, translator } from "../i18n";
@@ -273,15 +272,13 @@ function createAppStore() {
     }
     if (seq === loadSeq && selectedId() === id) setLoadedGame({ id, game });
   }
-  createEffect(
-    on(selectedId, (id) => {
-      if (id === null || loadedGame()?.id === id) return;
-      // A game opened from elsewhere (a link, the tray) came with all its data.
-      const pinned = untrack(pinnedGame);
-      if (pinned?.id === id) setLoadedGame({ id, game: pinned });
-      else void loadSelectedGame(id);
-    }),
-  );
+  createEffect(selectedId, (id) => {
+    if (id === null || untrack(loadedGame)?.id === id) return;
+    // A game opened from elsewhere (a link, the tray) came with all its data.
+    const pinned = untrack(pinnedGame);
+    if (pinned?.id === id) setLoadedGame({ id, game: pinned });
+    else void loadSelectedGame(id);
+  });
   /** Loads the selected game again when the changed games `ids` include it (or a copy of it). */
   function reloadSelected(ids: readonly string[]) {
     const game = loadedGame()?.game;
@@ -354,23 +351,21 @@ function createAppStore() {
     }
     const target = viewForGame(sections(), drafts(), activeViewId(), game);
     nav.forceNextStep();
-    batch(() => {
-      setPage("library");
-      setKeyword(null);
-      if (!target) resetExplore();
-      setActiveViewId(target?.id ?? EXPLORE_ID);
-      setPinnedGame(target ? null : game);
-      // A group picked in the group list may not hold the game: show all groups.
-      if (target) {
-        updateUi(target.id, (state) =>
-          Object.keys(state.pickedGroup).length === 0 ? state : { ...state, pickedGroup: {} },
-        );
-      }
-      setLoadedGame({ id: game.id, game });
-      selectGame(game.id);
-      setDetailsOpen(true);
-      setActivityGame(null);
-    });
+    setPage("library");
+    setKeyword(null);
+    if (!target) resetExplore();
+    setActiveViewId(target?.id ?? EXPLORE_ID);
+    setPinnedGame(target ? null : game);
+    // A group picked in the group list may not hold the game: show all groups.
+    if (target) {
+      updateUi(target.id, (state) =>
+        Object.keys(state.pickedGroup).length === 0 ? state : { ...state, pickedGroup: {} },
+      );
+    }
+    setLoadedGame({ id: game.id, game });
+    selectGame(game.id, target?.id ?? EXPLORE_ID);
+    setDetailsOpen(true);
+    setActivityGame(null);
     scheduleRefresh(0);
   }
 
@@ -396,28 +391,22 @@ function createAppStore() {
 
   function showHome() {
     if (!showStartPage()) return;
-    batch(() => {
-      setPage("home");
-      setDetailsOpen(false);
-    });
+    setPage("home");
+    setDetailsOpen(false);
     void loadStart();
   }
 
   /** Shows an extension's page, if it is registered. */
   function showPluginPage(id: `plugin:${string}`) {
     if (!findPage(id)) return;
-    batch(() => {
-      setPage(id);
-      setDetailsOpen(false);
-    });
+    setPage(id);
+    setDetailsOpen(false);
   }
 
   function showStatistics() {
     if (!showStatisticsPage()) return;
-    batch(() => {
-      setPage("statistics");
-      setDetailsOpen(false);
-    });
+    setPage("statistics");
+    setDetailsOpen(false);
   }
 
   /** The game whose activity drawer is open. */
@@ -438,12 +427,10 @@ function createAppStore() {
 
   /** Opens the Activity page, filtered as asked (unfiltered without a request). */
   function showActivity(request: Omit<ActivityRequest, "seq"> = blankActivity()) {
-    batch(() => {
-      setActivityRequest({ ...request, seq: ++activitySeq });
-      setActivityGame(null);
-      setPage("activity");
-      setDetailsOpen(false);
-    });
+    setActivityRequest({ ...request, seq: ++activitySeq });
+    setActivityGame(null);
+    setPage("activity");
+    setDetailsOpen(false);
   }
 
   /** Who a store's sync is recorded as: the store, or the plugin that brings it. */
@@ -540,7 +527,8 @@ function createAppStore() {
 
   // Remember the open start page or view for "The page I had open last" (never settings).
   createEffect(
-    on([started, page, activeViewId], ([ready, current, viewId]) => {
+    () => [started(), page(), activeViewId()] as const,
+    ([ready, current, viewId]) => {
       // Plugin pages come and go with their plugin: never the page to reopen.
       if (!ready || current === "settings" || current === "statistics" || current === "activity")
         return;
@@ -551,16 +539,17 @@ function createAppStore() {
       void Promise.resolve()
         .then(() => api.setLastPage(value))
         .catch(() => undefined);
-    }),
+    },
   );
 
   // Today's playtime grows while a game runs.
   createEffect(
-    on([page, running], ([current, ids]) => {
+    () => [page(), running()] as const,
+    ([current, ids]) => {
       if (current !== "home" || ids.size === 0) return;
       const timer = setInterval(() => void loadStart(), 60_000);
-      onCleanup(() => clearInterval(timer));
-    }),
+      return () => clearInterval(timer);
+    },
   );
 
   async function loadSyncTimes() {
@@ -707,10 +696,8 @@ function createAppStore() {
 
   /** Replaces one game in the list with a fresher copy (e.g. a command result). */
   function upsertGame(game: GameListItem | Game) {
-    batch(() => {
-      setGames((list) => list.map((g) => (g.id === game.id ? game : g)));
-      if (isFullGame(game) && loadedGame()?.id === game.id) setLoadedGame({ id: game.id, game });
-    });
+    setGames((list) => list.map((g) => (g.id === game.id ? game : g)));
+    if (isFullGame(game) && loadedGame()?.id === game.id) setLoadedGame({ id: game.id, game });
   }
 
   /** The changed games `ids` (games or store copies) with the entries of the copies. */
@@ -724,14 +711,14 @@ function createAppStore() {
   }
 
   function bumpCover(ids: readonly string[]) {
-    batch(() => {
-      for (const id of withEntries(ids)) setCoverVersions(id, (v) => (v ?? 0) + 1);
+    setCoverVersions((versions) => {
+      for (const id of withEntries(ids)) versions[id] = (versions[id] ?? 0) + 1;
     });
   }
 
   function bumpGames(ids: readonly string[]) {
-    batch(() => {
-      for (const id of withEntries(ids)) setGameVersions(id, (v) => (v ?? 0) + 1);
+    setGameVersions((versions) => {
+      for (const id of withEntries(ids)) versions[id] = (versions[id] ?? 0) + 1;
     });
   }
 
@@ -959,12 +946,15 @@ function createAppStore() {
           setGroupMergesState(settings.groupMerges ?? {});
         }
         void loadSiteIcons();
+        // The startup page and the list below read what was just set.
+        flush();
         // After an update the window opens where it was; otherwise on the startup page.
         const resumed = parseLocation(resume);
         if (resumed) {
           await nav.goTo(resumed);
           setStarted(true);
         } else openStartupPage(settings?.startupPage ?? { kind: "start" }, lastPage ?? null);
+        flush();
         return refresh();
       }),
       loadSyncTimes(),
@@ -1017,61 +1007,59 @@ function createAppStore() {
     views.cancelScheduledRefresh();
     resetRegistry();
     views.supersedeRefresh();
-    batch(() => {
-      setSections([]);
-      setAccountWarnings([]);
-      notifications.setNotifications([]);
-      setScriptEditorId(null);
-      setBackupProgress(null);
-      setQuitDuringBackup(false);
-      setUpdateProgress(null);
-      setActiveViewId(null);
-      setDrafts({});
-      setKeyword(null);
-      setViewCounts({});
-      setEditingViews(false);
-      setSyncTimes({ all: null, providers: {} });
-      setLaunchers([]);
-      setSiteIcons({});
-      setCategories([]);
-      uiSaver.cancel();
-      setViewUi({});
-      setPinnedGame(null);
-      setGames([]);
-      setLoadedGame(null);
-      setLoading(false);
-      setDetailsOpen(false);
-      setPage("library");
-      setShowStartPage(true);
-      setShowStatisticsPage(true);
-      setStartData(null);
-      setStarted(false);
-      nav.resetHistory();
-      libraryScroll.grid = 0;
-      libraryScroll.list = 0;
-      libraryScroll.details = 0;
-      syncTracker.reset();
-      setBackgroundWork(IDLE_WORK);
-      setRunning(new Set<string>());
-      setProviders([]);
-      setPlugins([]);
-      setPluginUpdates([]);
-      setPluginUpdatesOpen(false);
-      setAppInfo(null);
-      setUpdate(null);
-      setUpdateOpen(false);
-      setSetup(null);
-      setContextMenu(null);
-      setCombining(null);
-      setMulti(new Set<string>());
-      setGroupJump(null);
-      setSettingsSection(null);
-      setActivityGame(null);
-      setActivityRequest({ ...blankActivity(), seq: 0 });
-      setActivityChange({ seq: 0, gameIds: [] });
-      setSeenSources(new Set<string>());
-      notifications.setToasts([]);
-    });
+    setSections([]);
+    setAccountWarnings([]);
+    notifications.setNotifications([]);
+    setScriptEditorId(null);
+    setBackupProgress(null);
+    setQuitDuringBackup(false);
+    setUpdateProgress(null);
+    setActiveViewId(null);
+    setDrafts({});
+    setKeyword(null);
+    setViewCounts({});
+    setEditingViews(false);
+    setSyncTimes({ all: null, providers: {} });
+    setLaunchers([]);
+    setSiteIcons({});
+    setCategories([]);
+    uiSaver.cancel();
+    setViewUi({});
+    setPinnedGame(null);
+    setGames([]);
+    setLoadedGame(null);
+    setLoading(false);
+    setDetailsOpen(false);
+    setPage("library");
+    setShowStartPage(true);
+    setShowStatisticsPage(true);
+    setStartData(null);
+    setStarted(false);
+    nav.resetHistory();
+    libraryScroll.grid = 0;
+    libraryScroll.list = 0;
+    libraryScroll.details = 0;
+    syncTracker.reset();
+    setBackgroundWork(IDLE_WORK);
+    setRunning(new Set<string>());
+    setProviders([]);
+    setPlugins([]);
+    setPluginUpdates([]);
+    setPluginUpdatesOpen(false);
+    setAppInfo(null);
+    setUpdate(null);
+    setUpdateOpen(false);
+    setSetup(null);
+    setContextMenu(null);
+    setCombining(null);
+    setMulti(new Set<string>());
+    setGroupJump(null);
+    setSettingsSection(null);
+    setActivityGame(null);
+    setActivityRequest({ ...blankActivity(), seq: 0 });
+    setActivityChange({ seq: 0, gameIds: [] });
+    setSeenSources(new Set<string>());
+    notifications.setToasts([]);
   }
 
   return {
@@ -1192,6 +1180,7 @@ function createAppStore() {
     siteIconsVersion,
     loadSiteIcons,
     showSettingsSection,
+    settingsSection,
     takeSettingsSection: () => {
       const section = settingsSection();
       setSettingsSection(null);

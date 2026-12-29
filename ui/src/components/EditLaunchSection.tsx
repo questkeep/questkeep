@@ -1,8 +1,8 @@
 import { translator } from "../i18n";
 import { gameLaunch } from "../i18n/gameLaunch";
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import Plus from "lucide-solid/icons/plus";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
+import Plus from "@lucide/solid/icons/plus";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 import type { Game } from "../bindings/Game";
 import type { LaunchProfile } from "../bindings/LaunchProfile";
@@ -16,6 +16,7 @@ import type { PopoverAnchor } from "./Popover";
 import { copyLabel } from "../lib/copies";
 import { SourceIcon, sourceName } from "./SourceIcon";
 import { EditToolsList } from "./EditToolsList";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(gameLaunch);
 
@@ -131,7 +132,7 @@ function ProfileForm(props: {
                   type="button"
                   role="radio"
                   class="segmented__option"
-                  aria-checked={basedOn() === copy.id}
+                  aria-checked={ariaBool(basedOn() === copy.id)}
                   onClick={() => setBasedOn(copy.id)}
                 >
                   {copyLabel(copy, (source) =>
@@ -144,7 +145,7 @@ function ProfileForm(props: {
               type="button"
               role="radio"
               class="segmented__option"
-              aria-checked={basedOn() === EXECUTABLE}
+              aria-checked={ariaBool(basedOn() === EXECUTABLE)}
               onClick={() => setBasedOn(EXECUTABLE)}
             >
               {tr("executable")}
@@ -153,7 +154,7 @@ function ProfileForm(props: {
               type="button"
               role="radio"
               class="segmented__option"
-              aria-checked={basedOn() === LINK}
+              aria-checked={ariaBool(basedOn() === LINK)}
               onClick={() => setBasedOn(LINK)}
             >
               {tr("link")}
@@ -420,11 +421,13 @@ export function EditLaunchSection(props: {
         <For each={list()}>
           {(profile, index) => (
             <li
-              class="profile"
-              classList={{
-                "profile--open": open() === profile.id,
-                "profile--dragging": dragged() === index(),
-              }}
+              class={[
+                "profile",
+                {
+                  "profile--open": open() === profile.id,
+                  "profile--dragging": dragged() === index(),
+                },
+              ]}
               onDragOver={(event) => {
                 if (dragged() !== null) event.preventDefault();
               }}
@@ -457,7 +460,7 @@ export function EditLaunchSection(props: {
                 <button
                   type="button"
                   class="profile__name"
-                  aria-expanded={open() === profile.id}
+                  aria-expanded={ariaBool(open() === profile.id)}
                   onClick={() => setOpen(open() === profile.id ? null : profile.id)}
                 >
                   {profile.name}

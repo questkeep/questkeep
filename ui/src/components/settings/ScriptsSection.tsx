@@ -1,5 +1,5 @@
-import Plus from "lucide-solid/icons/plus";
-import { createEffect, createSignal, For, on, onMount, Show } from "solid-js";
+import Plus from "@lucide/solid/icons/plus";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import type { GameListItem } from "../../bindings/GameListItem";
 import type { GlobalScripts } from "../../bindings/GlobalScripts";
 import type { RuntimeInfo } from "../../bindings/RuntimeInfo";
@@ -63,13 +63,15 @@ export function ScriptsSection() {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     void Promise.resolve(api.scriptRuntimes(false))
       .then((list) => setRuntimes(list ?? []))
       .catch(() => undefined);
   });
   // Loads once, and again after any change of scripts (also by the Edit dialog or the bell).
-  createEffect(on(store.scriptsRevision, () => void load()));
+  createEffect(store.scriptsRevision, () => {
+    void load();
+  });
 
   const rows = (kind: ScriptKind): ListRow[] => {
     const all = global();

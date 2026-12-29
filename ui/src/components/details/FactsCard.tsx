@@ -1,4 +1,4 @@
-import Copy from "lucide-solid/icons/copy";
+import Copy from "@lucide/solid/icons/copy";
 import { Show } from "solid-js";
 import type { Game } from "../../bindings/Game";
 import { translator } from "../../i18n";
@@ -8,6 +8,7 @@ import { formatDate, formatReleaseDate, formatSize } from "../../lib/format";
 import { Card } from "../GameSections";
 import type { PopoverAnchor } from "../Popover";
 import { Fact } from "./Fact";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(gamePage);
 const trSessions = translator(gameSessions);
@@ -100,7 +101,7 @@ export function FactsCard(props: {
             aria-label={tr("copyGameId")}
             data-tooltip={tr("copyGameId")}
             aria-haspopup="menu"
-            aria-expanded={props.idMenuOpen}
+            aria-expanded={ariaBool(props.idMenuOpen)}
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
               props.onToggleIdMenu({ rect, align: "start" });

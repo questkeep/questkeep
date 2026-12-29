@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
-import { Show } from "solid-js";
+import { fireEvent, render, screen, waitFor, within } from "../testing";
+import { Show, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as app from "../lib/api";
 import { createApi } from "../lib/extensions/api";
@@ -97,8 +97,10 @@ afterEach(() => {
 describe("title bar buttons", () => {
   it("shows an extension's button before Settings and calls it with the button", async () => {
     const api = makeApi();
+    flush();
     const onClick = vi.fn<(anchor: HTMLElement) => void>();
     api.ui.addTitleBarButton({ id: "dice", label: "Surprise me", icon: ICON, onClick });
+    flush();
     render(() => <TitleBar onAdd={() => undefined} />);
 
     const button = screen.getByRole("button", { name: "Surprise me" });
@@ -115,11 +117,13 @@ describe("title bar buttons", () => {
     expect(onClick).toHaveBeenCalledWith(button);
 
     disposePlugin("ext");
+    flush();
     expect(screen.queryByRole("button", { name: "Surprise me" })).toBeNull();
   });
 
   it("shows a badge and reads it again after events and refresh()", () => {
     const api = makeApi();
+    flush();
     let count: number | null = null;
     const handle = api.ui.addTitleBarButton({
       id: "inbox",
@@ -128,14 +132,17 @@ describe("title bar buttons", () => {
       onClick: () => undefined,
       badge: () => count,
     });
+    flush();
     render(() => <TitleBar onAdd={() => undefined} />);
     expect(document.querySelector(".titlebar__ext-badge")).toBeNull();
     count = 3;
     handle.refresh();
+    flush();
     expect(document.querySelector(".titlebar__ext-badge")).toHaveTextContent("3");
     expect(screen.getByRole("button", { name: "Inbox (3)" })).toBeInTheDocument();
     count = 4;
     store.handleCoreEvent({ type: "categoriesChanged" });
+    flush();
     expect(document.querySelector(".titlebar__ext-badge")).toHaveTextContent("4");
   });
 
@@ -300,6 +307,7 @@ describe("plugin settings", () => {
 
   it("mounts the extension's own sections and cleans them up", () => {
     const api = makeApi();
+    flush();
     const cleanup = vi.fn<() => void>();
     api.ui.addSettingsSection({
       id: "preview",
@@ -316,6 +324,7 @@ describe("plugin settings", () => {
         throw new Error("cannot draw");
       },
     });
+    flush();
     render(() => <PluginSettings plugin="ext" />);
     expect(screen.getByRole("heading", { name: "Preview" })).toBeInTheDocument();
     expect(screen.getByText("Live preview")).toHaveClass("ext-mount");
@@ -323,6 +332,7 @@ describe("plugin settings", () => {
       "This part of the plugin could not be shown: cannot draw",
     );
     disposePlugin("ext");
+    flush();
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Live preview")).toBeNull();
   });
@@ -332,6 +342,7 @@ describe("plugin settings", () => {
     await withPlugins(ext(), makePlugin({ id: "plain", name: "Plain" }));
     expect(pluginsWithSettings()).toEqual([]);
     makeApi();
+    flush();
     expect(pluginsWithSettings()).toEqual(["ext"]);
     render(() => <SettingsPage />);
     const nav = within(screen.getByRole("navigation", { name: "Settings sections" }));
@@ -348,6 +359,7 @@ describe("plugin settings", () => {
       within(section as HTMLElement).getByRole("switch", { name: "Say hello" }),
     ).toBeInTheDocument();
     disposePlugin("ext");
+    flush();
     expect(document.getElementById("settings-plugin-ext")).toBeNull();
   });
 });
@@ -356,8 +368,10 @@ describe("plugin pages", () => {
   it("lists pages in the sidebar's main section and opens them", async () => {
     render(() => <Sidebar />);
     const api = makeApi();
+    flush();
     api.ui.addPage({ id: "facts", title: "Library facts", icon: ICON, render: () => undefined });
     api.ui.addPage({ id: "plain", title: "No icon", render: () => undefined });
+    flush();
     expect(screen.queryByRole("heading", { name: "Plugins" })).toBeNull();
     const item = screen.getByRole("button", { name: "Library facts" });
     expect(item.querySelector(".ext-icon svg")).not.toBeNull();
@@ -370,11 +384,13 @@ describe("plugin pages", () => {
     expect(item).toHaveAttribute("aria-current", "page");
 
     disposePlugin("ext");
+    flush();
     expect(screen.queryByRole("button", { name: "Library facts" })).toBeNull();
   });
 
   it("renders the page with its title and cleans up when it goes", () => {
     const api = makeApi();
+    flush();
     const cleanup = vi.fn<() => void>();
     api.ui.addPage({
       id: "facts",
@@ -384,6 +400,7 @@ describe("plugin pages", () => {
         return cleanup;
       },
     });
+    flush();
     render(() => (
       <Show when={findPage("plugin:ext/facts")} keyed>
         {(entry) => <PluginPage entry={entry} />}
@@ -393,19 +410,27 @@ describe("plugin pages", () => {
     expect(document.querySelector(".plugin-page .ext-mount")).toHaveTextContent("42 games");
     expect(cleanup).not.toHaveBeenCalled();
     disposePlugin("ext");
+    flush();
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(document.querySelector(".plugin-page")).toBeNull();
   });
 
   it("cannot be opened once its plugin is gone, also not through the history", async () => {
     const api = makeApi();
+    flush();
     const page = api.ui.addPage({ id: "facts", title: "Facts", render: () => undefined });
+    flush();
     page.open();
+    flush();
     expect(store.page()).toBe("plugin:ext/facts");
     store.showSettings();
+    flush();
     disposePlugin("ext");
+    flush();
     page.open();
+    flush();
     store.showPluginPage("plugin:ext/facts");
+    flush();
     expect(store.page()).toBe("settings");
   });
 });
@@ -413,6 +438,7 @@ describe("plugin pages", () => {
 describe("dialogs and popup menus", () => {
   it("opens a dialog, closes it with Escape and runs the cleanup", async () => {
     const api = makeApi();
+    flush();
     const cleanup = vi.fn<() => void>();
     render(() => <ExtensionDialogs />);
     api.ui.showDialog({
@@ -425,6 +451,7 @@ describe("dialogs and popup menus", () => {
         return cleanup;
       },
     });
+    flush();
     const dialog = screen.getByRole("dialog", { name: "Surprise me" });
     expect(dialog).toHaveClass("modal--narrow");
     expect(within(dialog).getByRole("button", { name: "Another one" })).toBeInTheDocument();
@@ -435,6 +462,7 @@ describe("dialogs and popup menus", () => {
 
   it("closes through the close button, the render's close and the handle", async () => {
     const api = makeApi();
+    flush();
     render(() => <ExtensionDialogs />);
     let closeFromInside: (() => void) | undefined;
     api.ui.showDialog({
@@ -443,6 +471,7 @@ describe("dialogs and popup menus", () => {
         closeFromInside = close;
       },
     });
+    flush();
     await fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -452,12 +481,16 @@ describe("dialogs and popup menus", () => {
         closeFromInside = close;
       },
     });
+    flush();
     closeFromInside?.();
+    flush();
     expect(screen.queryByRole("dialog")).toBeNull();
 
     const handle = api.ui.showDialog({ title: "Three", width: "large", render: () => undefined });
+    flush();
     expect(screen.getByRole("dialog", { name: "Three" })).toHaveClass("modal--wide");
     handle.close();
+    flush();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -471,6 +504,7 @@ describe("dialogs and popup menus", () => {
 
   it("opens a popup menu under an element", async () => {
     const api = makeApi();
+    flush();
     const chosen = vi.fn<() => void>();
     render(() => <ExtensionDialogs />);
     const anchor = document.createElement("button");
@@ -480,6 +514,7 @@ describe("dialogs and popup menus", () => {
       { separator: true },
       { label: "Second", disabled: true, onSelect: chosen },
     ]);
+    flush();
     expect(screen.getByRole("menu", { name: "ext menu" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Second" })).toBeDisabled();
     await fireEvent.click(screen.getByRole("menuitem", { name: "First" }));

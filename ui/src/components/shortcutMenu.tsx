@@ -1,4 +1,4 @@
-import Link from "lucide-solid/icons/link";
+import Link from "@lucide/solid/icons/link";
 import type { ShortcutPlace } from "../bindings/ShortcutPlace";
 import { translator } from "../i18n";
 import { shortcutsText } from "../i18n/shortcuts";

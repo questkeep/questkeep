@@ -1,4 +1,4 @@
-import Ellipsis from "lucide-solid/icons/ellipsis";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
 import { For, Show } from "solid-js";
 import type { Game } from "../../bindings/Game";
 import type { GameCopy } from "../../bindings/GameCopy";
@@ -11,6 +11,7 @@ import { Card } from "../GameSections";
 import type { PopoverAnchor } from "../Popover";
 import { SourceIcon } from "../SourceIcon";
 import { label } from "./copyName";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(gamePage);
 
@@ -55,7 +56,7 @@ export function LibraryCard(props: {
                   aria-label={tr("actionsOf", { name: label(copy) })}
                   data-tooltip={tr("storeActions")}
                   aria-haspopup="menu"
-                  aria-expanded={props.openCopyId === copy.id}
+                  aria-expanded={ariaBool(props.openCopyId === copy.id)}
                   onClick={(event) => {
                     const rect = event.currentTarget.getBoundingClientRect();
                     props.onToggleCopyMenu(copy, { rect, align: "end" });

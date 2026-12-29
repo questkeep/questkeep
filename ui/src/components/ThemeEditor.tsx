@@ -1,6 +1,6 @@
-import Crosshair from "lucide-solid/icons/crosshair";
-import RotateCcw from "lucide-solid/icons/rotate-ccw";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import Crosshair from "@lucide/solid/icons/crosshair";
+import RotateCcw from "@lucide/solid/icons/rotate-ccw";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { themeEditorText } from "../i18n/themeEditor";
@@ -28,6 +28,7 @@ import { CssEditor } from "./CssEditor";
 import { Modal } from "./Modal";
 import { Select } from "./Select";
 import { WindowControls } from "./WindowControls";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(themeEditorText);
 const trCommon = translator(shellCommon);
@@ -100,6 +101,12 @@ function VariableCell(props: {
   baseVars: Map<string, string>;
 }) {
   const [invalid, setInvalid] = createSignal(false);
+  /** The field's text while it is being typed (or when it is no value); null shows the value. */
+  const [text, setText] = createSignal<string | null>(null);
+  const settle = () => {
+    setInvalid(false);
+    setText(null);
+  };
   const name = () => props.variable.name;
   const value = () => overrideValue(overrides(), name(), themeEditor.scheme());
   const source = () => overrideSource(overrides(), name(), themeEditor.scheme());
@@ -114,13 +121,14 @@ function VariableCell(props: {
     return hex !== null && hex !== inherited().trim().toLowerCase() ? inherited() : undefined;
   };
 
-  function typed(text: string) {
-    if (text.trim() === "") {
+  function typed(typedText: string) {
+    setText(typedText);
+    if (typedText.trim() === "") {
       setInvalid(false);
       themeEditor.setOverride(props.variable, undefined);
-    } else if (isOverrideValue(text)) {
+    } else if (isOverrideValue(typedText)) {
       setInvalid(false);
-      themeEditor.setOverride(props.variable, text);
+      themeEditor.setOverride(props.variable, typedText);
     } else {
       setInvalid(true);
     }
@@ -135,12 +143,12 @@ function VariableCell(props: {
     );
     if (next === null) return;
     event.preventDefault();
-    setInvalid(false);
+    settle();
     themeEditor.setOverride(props.variable, next, true);
   }
 
   return (
-    <li class="theme-var" classList={{ "theme-var--changed": source() !== null }}>
+    <li class={["theme-var", { "theme-var--changed": source() !== null }]}>
       <div class="theme-var__head">
         <label class="theme-var__label" for={inputId(name())} data-tooltip={name()}>
           {props.variable.label}
@@ -162,7 +170,7 @@ function VariableCell(props: {
           aria-label={tr("resetVariable", { label: props.variable.label })}
           data-tooltip={tr("reset")}
           onClick={() => {
-            setInvalid(false);
+            settle();
             themeEditor.setOverride(props.variable, undefined, true);
           }}
         >
@@ -177,7 +185,7 @@ function VariableCell(props: {
             aria-label={tr("pickColor", { label: props.variable.label })}
             value={(resolvedHex(name(), props.vars) ?? "#000000").slice(0, 7)}
             onInput={(e) => {
-              setInvalid(false);
+              settle();
               themeEditor.setOverride(props.variable, e.currentTarget.value, true);
             }}
           />
@@ -186,13 +194,14 @@ function VariableCell(props: {
           type="text"
           id={inputId(name())}
           class="input"
-          spellcheck={false}
+          spellcheck="false"
           autocomplete="off"
           aria-invalid={invalid() ? "true" : undefined}
           placeholder={inheritedHex() ?? inherited()}
           data-tooltip={expression()}
-          value={value() ?? ""}
+          value={text() ?? value() ?? ""}
           onInput={(e) => typed(e.currentTarget.value)}
+          onBlur={() => !invalid() && setText(null)}
           onKeyDown={onKeyDown}
         />
       </div>
@@ -243,13 +252,13 @@ export function ThemeEditor() {
   }
 
   // The window's own close (Alt+F4) asks about unsaved changes like the Close button does.
-  onMount(() => {
+  onSettled(() => {
     const stop = api.onWindowCloseRequested((event) => {
       if (!themeEditor.isDirty()) return;
       event.preventDefault();
       setAsking(true);
     });
-    onCleanup(() => void stop.then((off) => off()).catch(() => undefined));
+    return () => void stop.then((off) => off()).catch(() => undefined);
   });
 
   /** Arrow keys, Home and End move between the tabs (the focused one is the selected one). */
@@ -316,8 +325,8 @@ export function ThemeEditor() {
                 id={`theme-editor-tab-${entry.id}`}
                 aria-controls="theme-editor-panel"
                 class="tabs__tab"
-                aria-selected={tab() === entry.id}
-                tabIndex={tab() === entry.id ? 0 : -1}
+                aria-selected={ariaBool(tab() === entry.id)}
+                tabindex={tab() === entry.id ? 0 : -1}
                 ref={(el) => (tabButtons[entry.id] = el)}
                 onClick={() => setTab(entry.id)}
               >
@@ -436,7 +445,7 @@ export function ThemeEditor() {
                   type="text"
                   id="theme-editor-name"
                   class="input"
-                  maxLength={MAX_NAME_LENGTH}
+                  maxlength={MAX_NAME_LENGTH}
                   autocomplete="off"
                   value={draft().name}
                   onInput={(e) => themeEditor.update({ name: e.currentTarget.value })}

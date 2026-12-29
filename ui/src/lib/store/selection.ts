@@ -1,4 +1,4 @@
-import { batch, createMemo, createSignal, type Accessor, type Setter } from "solid-js";
+import { type Accessor, createMemo, createSignal, type Setter } from "solid-js";
 import type { Game } from "../../bindings/Game";
 import type { GameListItem } from "../../bindings/GameListItem";
 import type { ViewUiState } from "../../bindings/ViewUiState";
@@ -86,46 +86,41 @@ export function createSelection(deps: SelectionDeps) {
     return previous;
   });
 
-  /** Selects a game in the open view (remembered per view). */
-  function setSelectedId(id: string | null) {
-    if (selectedId() === id) return;
-    updateUi(activeViewId(), (state) => ({ ...state, selected: id }));
+  /** Selects a game in a view (the open one, or the one that is about to open); remembered. */
+  function setSelectedId(id: string | null, viewId = activeViewId()) {
+    if (viewId === activeViewId() && selectedId() === id) return;
+    updateUi(viewId, (state) => ({ ...state, selected: id }));
   }
 
-  function selectGame(id: string | null) {
+  /** Selects one game, ending a multi-selection; `viewId` as in `setSelectedId`. */
+  function selectGame(id: string | null, viewId = activeViewId()) {
     setMulti(new Set<string>());
     rangeAnchor = id;
-    setSelectedId(id);
+    setSelectedId(id, viewId);
     if (id === null) setDetailsOpen(false);
   }
 
   function selectAndOpen(id: string) {
-    batch(() => {
-      setPage("library");
-      setMulti(new Set<string>());
-      rangeAnchor = id;
-      setSelectedId(id);
-      setDetailsOpen(true);
-    });
+    setPage("library");
+    setMulti(new Set<string>());
+    rangeAnchor = id;
+    setSelectedId(id);
+    setDetailsOpen(true);
   }
 
   /** Ctrl+click: adds the game to the selection or takes it out. */
   function toggleSelect(id: string) {
     const next = toggleSelected(multi(), selectedId(), id);
-    batch(() => {
-      setMulti(next);
-      rangeAnchor = id;
-      setSelectedId(next.has(id) ? id : ([...next].at(-1) ?? null));
-    });
+    setMulti(next);
+    rangeAnchor = id;
+    setSelectedId(next.has(id) ? id : ([...next].at(-1) ?? null));
   }
 
   /** Shift+click and Shift+arrows: selects from the anchor to `id` in the view's order. */
   function selectRange(order: readonly string[], id: string) {
     const ids = rangeSelection(order, rangeAnchor ?? selectedId(), id);
-    batch(() => {
-      setMulti(new Set(ids));
-      setSelectedId(id);
-    });
+    setMulti(new Set(ids));
+    setSelectedId(id);
   }
 
   /** Ctrl+A: selects every game in the view. */

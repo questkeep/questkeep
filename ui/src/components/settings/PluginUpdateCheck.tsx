@@ -5,6 +5,7 @@ import * as api from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { store } from "../../lib/store";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(pluginUpdates);
 
@@ -65,7 +66,7 @@ export function PluginUpdateCheck(props: { model: SettingsModel }) {
           class="btn"
           data-plugin-check-now
           disabled={checking()}
-          aria-busy={checking()}
+          aria-busy={ariaBool(checking())}
           onClick={() => void checkNow()}
         >
           {checking() ? tr("checking") : tr("checkNow")}

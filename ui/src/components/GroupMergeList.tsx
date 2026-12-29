@@ -1,5 +1,5 @@
-import Pencil from "lucide-solid/icons/pencil";
-import Split from "lucide-solid/icons/split";
+import Pencil from "@lucide/solid/icons/pencil";
+import Split from "@lucide/solid/icons/split";
 import { For, Show } from "solid-js";
 import type { GroupBy } from "../bindings/GroupBy";
 import { translator } from "../i18n";

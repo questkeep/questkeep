@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { store } from "../lib/store";
 import { hueFor, initialsFor } from "./Cover";
@@ -7,7 +7,13 @@ import { hueFor, initialsFor } from "./Cover";
 export function GameIcon(props: { game: GameListItem }) {
   const [failed, setFailed] = createSignal(false);
   const url = createMemo(() => store.iconUrl(props.game));
-  createEffect(on(url, () => setFailed(false), { defer: true }));
+  createEffect(
+    url,
+    () => {
+      setFailed(false);
+    },
+    { defer: true },
+  );
 
   return (
     <Show
@@ -29,7 +35,7 @@ export function GameIcon(props: { game: GameListItem }) {
           alt=""
           loading="lazy"
           decoding="async"
-          draggable={false}
+          draggable="false"
           onError={() => setFailed(true)}
         />
       )}

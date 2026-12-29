@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createLiveSignal } from "../lib/liveSignal";
 
 /** The UI languages, English first (the fallback). */
 export const LOCALES = ["en", "de", "fr", "it", "es", "pt"] as const;
@@ -53,10 +53,10 @@ function storedChoice(): string | null {
   }
 }
 
-const [locale, setLocaleSignal] = createSignal<Locale>(
+const [locale, setLocaleSignal] = createLiveSignal<Locale>(
   resolveLocale(storedChoice(), systemLanguages()),
 );
-const [choice, setChoiceSignal] = createSignal<string | null>(storedChoice());
+const [choice, setChoiceSignal] = createLiveSignal<string | null>(storedChoice());
 
 /** The UI language now. */
 export { locale };

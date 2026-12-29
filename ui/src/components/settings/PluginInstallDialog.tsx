@@ -1,5 +1,5 @@
-import LoaderCircle from "lucide-solid/icons/loader-circle";
-import { createSignal, For, Index, Show } from "solid-js";
+import LoaderCircle from "@lucide/solid/icons/loader-circle";
+import { createSignal, For, Show } from "solid-js";
 import type { PluginPreview } from "../../bindings/PluginPreview";
 import { translator } from "../../i18n";
 import { settingsPlugins } from "../../i18n/settingsPlugins";
@@ -26,6 +26,7 @@ import { TrustedSurface } from "../TrustedSurface";
 import { PluginFolderRow } from "./PluginFolderRow";
 import { PluginIcon } from "./PluginIcon";
 import { pickPluginFolder } from "./pluginFolderPicker";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsPlugins);
 const trCommon = translator(shellCommon);
@@ -333,7 +334,7 @@ export function PluginInstallDialog(props: PluginInstallDialogProps) {
               <span class="plugin__perm-title">{tr("installFolders")}</span>
               <p class="muted plugin-folders__intro">{tr("installFoldersHint")}</p>
               {/* By position, so a row (and its focus) stays while its folder changes. */}
-              <Index each={folders()}>
+              <For keyed={false} each={folders()}>
                 {(folder) => (
                   <PluginFolderRow
                     folder={folder()}
@@ -343,7 +344,7 @@ export function PluginInstallDialog(props: PluginInstallDialogProps) {
                     onUseDefault={useDefaultFolder}
                   />
                 )}
-              </Index>
+              </For>
             </div>
           </Show>
           <p class="muted plugin-preview__trust">{tr("installMessage")}</p>
@@ -356,7 +357,7 @@ export function PluginInstallDialog(props: PluginInstallDialogProps) {
             type="button"
             class="btn btn--primary"
             disabled={installing()}
-            aria-busy={installing()}
+            aria-busy={ariaBool(installing())}
             onClick={() => void install()}
           >
             <Show when={installing()}>

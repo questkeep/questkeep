@@ -1,4 +1,5 @@
-import { createSignal, type Accessor } from "solid-js";
+import { type Accessor } from "solid-js";
+import { createLiveSignal } from "../liveSignal";
 import { coerceValue, type DeclaredSetting } from "./declaredSettings";
 
 /**
@@ -31,7 +32,7 @@ export function createSettingsController(options: {
   const declared = new Map(options.declared.map((setting) => [setting.key, setting]));
   const initial =
     typeof options.initial === "object" && options.initial !== null ? options.initial : {};
-  const [stored, setStored] = createSignal<Readonly<Record<string, unknown>>>({ ...initial });
+  const [stored, setStored] = createLiveSignal<Readonly<Record<string, unknown>>>({ ...initial });
   const listeners = new Set<(key: string, value: unknown) => void>();
   // One save at a time, in order, so an older object never overwrites a newer one.
   let saving: Promise<unknown> = Promise.resolve();

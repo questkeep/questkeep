@@ -1,9 +1,10 @@
-import ChevronDown from "lucide-solid/icons/chevron-down";
-import ChevronUp from "lucide-solid/icons/chevron-up";
-import Plus from "lucide-solid/icons/plus";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Trash from "lucide-solid/icons/trash";
-import { createResource, createSignal, For, Show } from "solid-js";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
+import ChevronUp from "@lucide/solid/icons/chevron-up";
+import Plus from "@lucide/solid/icons/plus";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import Trash from "@lucide/solid/icons/trash";
+import { createSignal, For, Show } from "solid-js";
+import { createResource } from "../../lib/resource";
 import type { PriceSite } from "../../bindings/PriceSite";
 import { intlLocale, translator } from "../../i18n";
 import { shopping } from "../../i18n/shopping";
@@ -12,6 +13,7 @@ import { checkSite, moveSite, openSuggestions, type SiteProblem } from "../../li
 import { errorMessage } from "../../lib/errors";
 import { SiteIcon } from "../SiteIcon";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(shopping);
 
@@ -147,7 +149,7 @@ export function PriceSitesSection(props: { model: SettingsModel }) {
             class="input price-sites__address"
             aria-label={tr("siteAddress")}
             placeholder="https://isthereanydeal.com/"
-            aria-invalid={problem() !== null}
+            aria-invalid={ariaBool(problem() !== null)}
             value={address()}
             onInput={(e) => {
               setAddress(e.currentTarget.value);

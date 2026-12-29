@@ -1,8 +1,8 @@
-import BadgePercent from "lucide-solid/icons/badge-percent";
-import KeyRound from "lucide-solid/icons/key-round";
-import Plus from "lucide-solid/icons/plus";
-import ShoppingCart from "lucide-solid/icons/shopping-cart";
-import type { JSX } from "solid-js";
+import BadgePercent from "@lucide/solid/icons/badge-percent";
+import KeyRound from "@lucide/solid/icons/key-round";
+import Plus from "@lucide/solid/icons/plus";
+import ShoppingCart from "@lucide/solid/icons/shopping-cart";
+import type { JSX } from "@solidjs/web";
 import { translator } from "../i18n";
 import { shellTitleBar } from "../i18n/shellTitleBar";
 import { shopping } from "../i18n/shopping";

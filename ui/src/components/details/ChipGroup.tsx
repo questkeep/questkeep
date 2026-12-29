@@ -1,9 +1,10 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import type { ListField } from "../../bindings/ListField";
 import { translator } from "../../i18n";
 import { gamePage } from "../../i18n/gamePage";
 import { chipsThatFit } from "../../lib/gamePage";
 import { FilterChip } from "../GameSections";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(gamePage);
 
@@ -35,15 +36,15 @@ export function ChipGroup(props: {
     setFit(chipsThatFit(widths, list.clientWidth, more, gap, CHIP_ROWS));
   }
 
-  onMount(() => {
+  onSettled(() => {
     refit();
     // The list's width, and the copy's: other values or language change what fits.
     const observer = new ResizeObserver(() => refit());
     if (list) observer.observe(list);
     if (measure) observer.observe(measure);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
-  createEffect(on(() => props.values, refit, { defer: true }));
+  createEffect(() => props.values, refit, { defer: true });
 
   const shown = () => (all() ? props.values : props.values.slice(0, fit()));
   const rest = () => props.values.length - shown().length;
@@ -76,7 +77,7 @@ export function ChipGroup(props: {
               <button
                 type="button"
                 class="chip chip--plain chip--link"
-                aria-expanded={all()}
+                aria-expanded={ariaBool(all())}
                 onClick={() => setAll((open) => !open)}
               >
                 {all() ? tr("fewer") : `+${rest()}`}

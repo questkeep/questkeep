@@ -2,11 +2,12 @@ import { translator } from "../i18n";
 import { libraryList } from "../i18n/libraryList";
 import { Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
-import Star from "lucide-solid/icons/star";
+import Star from "@lucide/solid/icons/star";
 import { store } from "../lib/store";
 import { GameIcon } from "./GameIcon";
 import { SourceIcons, storeNames } from "./SourceIcon";
 import { rowDomId } from "./GameRow";
+import { ariaBool } from "../lib/ariaBool";
 
 interface GameRowCompactProps {
   game: GameListItem;
@@ -28,12 +29,14 @@ export function GameRowCompact(props: GameRowCompactProps) {
     <div
       role="option"
       id={rowDomId(props.domKey ?? props.game.id)}
-      class="compact-row"
-      classList={{
-        "compact-row--selected": props.selected,
-        "compact-row--missing": !props.game.installed,
-      }}
-      aria-selected={props.selected}
+      class={[
+        "compact-row",
+        {
+          "compact-row--selected": props.selected,
+          "compact-row--missing": !props.game.installed,
+        },
+      ]}
+      aria-selected={ariaBool(props.selected)}
       aria-label={
         props.game.installed ? props.game.name : tr("notInstalledName", { name: props.game.name })
       }

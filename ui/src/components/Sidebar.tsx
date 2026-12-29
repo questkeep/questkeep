@@ -1,9 +1,9 @@
-import Compass from "lucide-solid/icons/compass";
-import Copy from "lucide-solid/icons/copy";
-import Pencil from "lucide-solid/icons/pencil";
-import PencilLine from "lucide-solid/icons/pencil-line";
-import Shapes from "lucide-solid/icons/shapes";
-import Trash from "lucide-solid/icons/trash";
+import Compass from "@lucide/solid/icons/compass";
+import Copy from "@lucide/solid/icons/copy";
+import Pencil from "@lucide/solid/icons/pencil";
+import PencilLine from "@lucide/solid/icons/pencil-line";
+import Shapes from "@lucide/solid/icons/shapes";
+import Trash from "@lucide/solid/icons/trash";
 import { createSignal, For, Show } from "solid-js";
 import type { LibraryView } from "../bindings/LibraryView";
 import { translator } from "../i18n";
@@ -54,8 +54,7 @@ function PageItem(props: { pageKey: string; name: string }) {
     <li>
       <button
         type="button"
-        class="nav-item nav-item--icon view-item"
-        classList={{ "nav-item--active": active() }}
+        class={["nav-item nav-item--icon view-item", { "nav-item--active": active() }]}
         aria-current={active() ? "page" : undefined}
         onClick={() => go(props.pageKey)}
       >
@@ -128,8 +127,7 @@ export function Sidebar() {
       <li>
         <button
           type="button"
-          class="nav-item nav-item--icon view-item"
-          classList={{ "nav-item--active": active() }}
+          class={["nav-item nav-item--icon view-item", { "nav-item--active": active() }]}
           aria-current={active() ? "page" : undefined}
           onClick={() => store.selectView(view().id)}
           onContextMenu={(event) => {
@@ -154,8 +152,7 @@ export function Sidebar() {
 
   return (
     <nav
-      class="sidebar"
-      classList={{ "sidebar--editing": store.editingViews() }}
+      class={["sidebar", { "sidebar--editing": store.editingViews() }]}
       aria-label={tr("libraryViews")}
       onContextMenu={(event) => {
         if (store.editingViews()) return;
@@ -173,8 +170,7 @@ export function Sidebar() {
         <For each={sidebarSections()}>
           {(section) => (
             <div
-              class="sidebar__group"
-              classList={{ "sidebar__group--main": section.id === MAIN_SECTION }}
+              class={["sidebar__group", { "sidebar__group--main": section.id === MAIN_SECTION }]}
             >
               <Show when={section.id !== MAIN_SECTION}>
                 <h2 class="sidebar__heading">{shownName(section)}</h2>
@@ -198,8 +194,10 @@ export function Sidebar() {
           <li>
             <button
               type="button"
-              class="nav-item nav-item--icon view-item"
-              classList={{ "nav-item--active": store.page() === "library" && store.isExplore() }}
+              class={[
+                "nav-item nav-item--icon view-item",
+                { "nav-item--active": store.page() === "library" && store.isExplore() },
+              ]}
               aria-current={store.page() === "library" && store.isExplore() ? "page" : undefined}
               data-tooltip={tr("exploreTitle")}
               onClick={() => store.openExplore()}

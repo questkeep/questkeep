@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, within } from "../testing";
 import { listen } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameQuery } from "../bindings/GameQuery";
@@ -31,9 +31,12 @@ vi.mock("./CodeEditor", async () => {
     }) => {
       const el = document.createElement("textarea");
       el.setAttribute("aria-label", props.label);
-      createEffect(() => {
-        el.value = props.value;
-      });
+      createEffect(
+        () => props.value,
+        (value) => {
+          el.value = value;
+        },
+      );
       el.addEventListener("input", () => props.onChange(el.value));
       el.addEventListener("focus", () => props.onFocus?.());
       props.ref?.({

@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { fireEvent, render, screen } from "../testing";
+import { createSignal, flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { Modal } from "./Modal";
 
@@ -53,6 +53,7 @@ describe("Modal", () => {
     expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).toBeNull();
 
     setDirty(false);
+    flush();
     await fireEvent.keyDown(dialog, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });

@@ -1,6 +1,7 @@
-import Plus from "lucide-solid/icons/plus";
-import { createEffect, createSignal, For, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import Plus from "@lucide/solid/icons/plus";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { Portal } from "@solidjs/web";
+
 import type { GameListItem } from "../bindings/GameListItem";
 import type { GameScripts } from "../bindings/GameScripts";
 import type { RuntimeInfo } from "../bindings/RuntimeInfo";
@@ -37,10 +38,9 @@ export function ScriptsTab(props: {
   const [dialog, setDialog] = createSignal<Script | "new" | null>(null);
   const [menu, setMenu] = createSignal<{ script: Script; rect: DOMRect } | null>(null);
   const [deleting, setDeleting] = createSignal<Script | null>(null);
-  const [runGlobal, setRunGlobal] = createSignal(props.scripts?.runGlobal ?? true);
-  createEffect(() => setRunGlobal(props.scripts?.runGlobal ?? true));
+  const [runGlobal, setRunGlobal] = createSignal(() => props.scripts?.runGlobal ?? true);
 
-  onMount(() => {
+  onSettled(() => {
     void Promise.resolve(api.scriptRuntimes(false))
       .then((list) => setRuntimes(list ?? []))
       .catch(() => undefined);

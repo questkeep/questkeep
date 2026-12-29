@@ -1,5 +1,6 @@
-import ChevronDown from "lucide-solid/icons/chevron-down";
-import { createSignal, For, onMount, Show, type JSX } from "solid-js";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { HiddenFilter } from "../bindings/HiddenFilter";
 import type { KindFilter } from "../bindings/KindFilter";
@@ -22,6 +23,8 @@ import {
 import { FilterTree } from "./FilterTree";
 import { Popover, type PopoverAnchor } from "./Popover";
 import { SearchPicker, type PickerItem } from "./SearchPicker";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(libraryFilterPanel);
 const trCommon = translator(libraryCommon);
@@ -45,9 +48,8 @@ function Choice<T extends string>(props: {
             <button
               type="button"
               role="radio"
-              class="segmented__option"
-              classList={{ "segmented__option--on": props.value === value }}
-              aria-checked={props.value === value}
+              class={["segmented__option", { "segmented__option--on": props.value === value }]}
+              aria-checked={ariaBool(props.value === value)}
               onClick={() => props.onChange(value)}
             >
               {text}
@@ -88,11 +90,10 @@ function PickRow(props: {
       <button
         ref={(el) => (button = el)}
         type="button"
-        class="filters__pick"
-        classList={{ "filters__pick--on": picked().length > 0 }}
+        class={["filters__pick", { "filters__pick--on": picked().length > 0 }]}
         aria-labelledby={`filter-${props.id} filter-${props.id}-value`}
         aria-haspopup="dialog"
-        aria-expanded={anchor() !== null}
+        aria-expanded={ariaBool(anchor() !== null)}
         onClick={() => {
           const rect = button?.getBoundingClientRect();
           setAnchor(anchor() || !rect ? null : { rect, align: "start" });
@@ -241,7 +242,9 @@ export function FilterPanel(props: {
 }): JSX.Element {
   let panel: HTMLDivElement | undefined;
 
-  onMount(() => queueMicrotask(() => panel?.querySelector<HTMLElement>("button")?.focus()));
+  onSettled(() => {
+    afterUpdate(() => panel?.querySelector<HTMLElement>("button")?.focus());
+  });
 
   return (
     <Popover

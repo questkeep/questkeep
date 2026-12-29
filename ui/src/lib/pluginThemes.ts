@@ -6,8 +6,8 @@
  * An entry is what the theme editor exports (crates/questkeep-core/src/user_themes.rs):
  * `{ id, name, description?, css: "<file in the plugin folder>", params?, preview? }`.
  */
-import { createSignal } from "solid-js";
 import { isInlineReference, mapCssUrls } from "./cssUrls";
+import { createLiveSignal } from "./liveSignal";
 import type { PluginInfo } from "../bindings/PluginInfo";
 import { translator } from "../i18n";
 import { settingsPlugins } from "../i18n/settingsPlugins";
@@ -331,7 +331,7 @@ const queues = new Map<string, Promise<void>>();
 /** Counts resets, so work that was under way before one does not register anything after it. */
 let generation = 0;
 
-const [pluginThemeProblems, setProblems] = createSignal<
+const [pluginThemeProblems, setProblems] = createLiveSignal<
   Readonly<Record<string, readonly PluginThemeProblem[]>>
 >({});
 /** The themes that could not be loaded, by plugin id (plugins without problems are missing). */

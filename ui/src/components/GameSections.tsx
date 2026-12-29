@@ -1,6 +1,7 @@
 import { intlLocale, translator } from "../i18n";
 import { gameSections } from "../i18n/gameSections";
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { Achievements } from "../bindings/Achievements";
 import type { Game } from "../bindings/Game";
 import type { GameActivity } from "../bindings/GameActivity";
@@ -56,8 +57,7 @@ export function FilterChip(props: { field: ListField; value: string; plain?: boo
   return (
     <button
       type="button"
-      class="chip chip--link"
-      classList={{ "chip--plain": props.plain }}
+      class={["chip chip--link", { "chip--plain": props.plain }]}
       data-tooltip={tr("showGamesWith", { value: props.value })}
       onClick={() => store.openExplore(exploreFor(props.field, props.value))}
     >
@@ -161,8 +161,7 @@ export function TimeToBeatCard(props: { game: Game }) {
             <Show when={b().you}>
               {(you) => (
                 <div
-                  class="ttb-bar__you"
-                  classList={{ "ttb-bar__you--end": b().youAtEnd }}
+                  class={["ttb-bar__you", { "ttb-bar__you--end": b().youAtEnd }]}
                   style={{ left: `${you()}%` }}
                 >
                   <b>{tr("you", { hours: formatHours(props.game.playtimeSeconds) })}</b>
@@ -285,8 +284,7 @@ export function ActivityCard(props: { activity: GameActivity | null | undefined 
             <For each={props.activity?.weeks ?? []}>
               {(week, index) => (
                 <li
-                  class="act__bar"
-                  classList={{ "act__bar--zero": week.seconds === 0 }}
+                  class={["act__bar", { "act__bar--zero": week.seconds === 0 }]}
                   data-tooltip={tr("weekOf", {
                     date: weekLabel(week.start),
                     time: formatPlaytime(week.seconds),

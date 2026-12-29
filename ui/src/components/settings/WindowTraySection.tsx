@@ -7,6 +7,7 @@ import { QuickAccessPicker } from "./QuickAccessPicker";
 import { CheckOption, saveWhole } from "./SettingsControls";
 import { TraySettings } from "./TraySettings";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsGeneral);
 
@@ -38,8 +39,10 @@ export function WindowTraySection(props: { model: SettingsModel }) {
               checked={current().startWithSystem}
             />
             <label
-              class="check check--switch check--nested"
-              classList={{ "check--disabled": !current().startWithSystem }}
+              class={[
+                "check check--switch check--nested",
+                { "check--disabled": !current().startWithSystem },
+              ]}
             >
               <input
                 type="checkbox"
@@ -90,7 +93,7 @@ export function WindowTraySection(props: { model: SettingsModel }) {
                       type="button"
                       role="radio"
                       class="segmented__option"
-                      aria-checked={current().windowOnGameStart === value}
+                      aria-checked={ariaBool(current().windowOnGameStart === value)}
                       onClick={() => void props.model.update({ windowOnGameStart: value })}
                     >
                       {tr(label)}
@@ -100,8 +103,10 @@ export function WindowTraySection(props: { model: SettingsModel }) {
               </div>
             </div>
             <label
-              class="check check--switch"
-              classList={{ "check--disabled": current().windowOnGameStart === "nothing" }}
+              class={[
+                "check check--switch",
+                { "check--disabled": current().windowOnGameStart === "nothing" },
+              ]}
             >
               <input
                 type="checkbox"

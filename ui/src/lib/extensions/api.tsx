@@ -1,5 +1,6 @@
-import { createEffect, createRoot, createSignal, on, untrack } from "solid-js";
-import { render } from "solid-js/web";
+import { createEffect, createRoot, createSignal, untrack, flush, runWithOwner } from "solid-js";
+import { render } from "@solidjs/web";
+
 import type { Game as AppGame } from "../../bindings/Game";
 import { Cover } from "../../components/Cover";
 import { GameIcon } from "../../components/GameIcon";
@@ -186,27 +187,31 @@ export function createApi(plugin: ApiPlugin, settings: SettingsController): Ques
           return undefined; // no such game
         }
       },
-      selected: () => untrack(() => [...store.selectedGames()]),
+      selected: () => {
+        // A plugin reads back what it just opened.
+        flush();
+        return untrack(() => [...store.selectedGames()]);
+      },
       onSelectionChange(listener) {
         need(isFunction(listener), "games.onSelectionChange: the listener must be a function");
         const call = safe("selection listener failed", listener);
         // The list reloads often; only another set of games is a change.
         let last = untrack(() => idsOf(store.selectedGames()));
-        const dispose = createRoot((disposeRoot) => {
+        const watch = (disposeRoot: () => void) => {
           createEffect(
-            on(
-              store.selectedGames,
-              (games) => {
-                const now = idsOf(games);
-                if (now === last) return;
-                last = now;
-                call([...games]);
-              },
-              { defer: true },
-            ),
+            store.selectedGames,
+            (games) => {
+              const now = idsOf(games);
+              if (now === last) return;
+              last = now;
+              call([...games]);
+            },
+            { defer: true },
           );
           return disposeRoot;
-        });
+        };
+        // Without an owner: it ends with the plugin, not with whatever runs right now.
+        const dispose = runWithOwner(null, () => createRoot(watch));
         return track(id, dispose);
       },
       open(gameId) {

@@ -1,10 +1,13 @@
-import Check from "lucide-solid/icons/check";
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Search from "lucide-solid/icons/search";
-import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
+import Check from "@lucide/solid/icons/check";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Search from "@lucide/solid/icons/search";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { translator } from "../i18n";
 import { libraryCommon } from "../i18n/libraryCommon";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(libraryCommon);
 
@@ -56,7 +59,9 @@ export function SearchPicker(props: {
       : props.items.filter((item) => item.label.toLocaleLowerCase().includes(needle));
   });
 
-  onMount(() => queueMicrotask(() => input?.focus()));
+  onSettled(() => {
+    afterUpdate(() => input?.focus());
+  });
 
   function move(by: number) {
     const count = shown().length;
@@ -135,16 +140,18 @@ export function SearchPicker(props: {
               </Show>
               <div
                 role="option"
-                class="picker__item"
-                classList={{
-                  "picker__item--active": active() === index(),
-                  "picker__item--special": item.special,
-                  "picker__item--disabled": item.disabled,
-                  "picker__item--dragging": dragged() === item.id,
-                }}
-                aria-selected={item.checked ?? active() === index()}
-                aria-disabled={item.disabled}
-                draggable={item.movable === true && props.onMove !== undefined}
+                class={[
+                  "picker__item",
+                  {
+                    "picker__item--active": active() === index(),
+                    "picker__item--special": item.special,
+                    "picker__item--disabled": item.disabled,
+                    "picker__item--dragging": dragged() === item.id,
+                  },
+                ]}
+                aria-selected={ariaBool(item.checked ?? active() === index())}
+                aria-disabled={ariaBool(item.disabled)}
+                draggable={ariaBool(item.movable === true && props.onMove !== undefined)}
                 onDragStart={(event) => {
                   setDragged(item.id);
                   event.dataTransfer?.setData("text/plain", item.id);
@@ -171,7 +178,7 @@ export function SearchPicker(props: {
                   </span>
                 </Show>
                 <Show when={item.checked !== undefined}>
-                  <span class="picker__check" classList={{ "picker__check--on": item.checked }}>
+                  <span class={["picker__check", { "picker__check--on": item.checked }]}>
                     <Show when={item.checked}>
                       <Check class="icon" aria-hidden="true" />
                     </Show>

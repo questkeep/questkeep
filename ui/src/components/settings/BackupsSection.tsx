@@ -1,7 +1,7 @@
-import ArchiveRestore from "lucide-solid/icons/archive-arrow-up";
-import DatabaseBackup from "lucide-solid/icons/database-backup";
-import FolderInput from "lucide-solid/icons/folder-input";
-import { createEffect, createSignal, For, on, Show } from "solid-js";
+import ArchiveRestore from "@lucide/solid/icons/archive-arrow-up";
+import DatabaseBackup from "@lucide/solid/icons/database-backup";
+import FolderInput from "@lucide/solid/icons/folder-input";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { BackupFrequency } from "../../bindings/BackupFrequency";
 import type { BackupImportCheck } from "../../bindings/BackupImportCheck";
 import type { BackupInfo } from "../../bindings/BackupInfo";
@@ -67,7 +67,9 @@ export function BackupsSection(props: { model: SettingsModel }) {
   }
 
   // Loads on open and again after every finished backup.
-  createEffect(on(store.backupsChanged, () => void load()));
+  createEffect(store.backupsChanged, () => {
+    void load();
+  });
 
   function change(patch: Partial<BackupSettings>) {
     const current = props.model.settings()?.backups;
@@ -105,7 +107,7 @@ export function BackupsSection(props: { model: SettingsModel }) {
               />
               <span>{tr("auto")}</span>
             </label>
-            <div class="settings-row" classList={{ "check--disabled": !current().enabled }}>
+            <div class={["settings-row", { "check--disabled": !current().enabled }]}>
               <label for="backup-frequency">{tr("howOften")}</label>
               <Select
                 id="backup-frequency"

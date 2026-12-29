@@ -59,3 +59,10 @@ test("a resource whose errors nothing handles is a break unless allowed", () => 
   assert.deepEqual(check("ui/src/components/StatisticsPage.tsx", unhandled), []);
   assert.deepEqual(check("ui/src/components/X.test.tsx", unhandled), []);
 });
+
+test("queueMicrotask is a break outside afterUpdate", () => {
+  const line = "queueMicrotask(() => input.focus());";
+  assert.match(check("ui/src/components/X.tsx", line)[0], /afterUpdate/);
+  assert.deepEqual(check("ui/src/lib/afterUpdate.ts", line), []);
+  assert.deepEqual(check("ui/src/components/X.test.tsx", line), []);
+});

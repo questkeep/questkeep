@@ -1,5 +1,6 @@
 import { createEffect, onCleanup, type ParentProps } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Portal } from "@solidjs/web";
+
 import { appCssForShadow, rootToHost } from "../lib/trustedCss";
 import { DEFAULT_THEME_ID, effectiveScheme, getTheme, paramProperties } from "../lib/themes";
 
@@ -66,8 +67,7 @@ export function TrustedSurface(props: ParentProps) {
   document.body.append(host);
   onCleanup(() => host.remove());
 
-  createEffect(() => {
-    const scheme = effectiveScheme();
+  createEffect(effectiveScheme, (scheme) => {
     host.dataset.scheme = scheme;
     host.dataset.theme = DEFAULT_THEME_ID;
     // The default theme's parameters with their defaults; the active theme's ones are undone.

@@ -56,7 +56,7 @@ format of the Meta app's local cache was worked out independently from the files
 
 ## Lucide
 
-Icons come from the Lucide icon set via the `lucide-solid` package.
+Icons come from the Lucide icon set via the `@lucide/solid` package.
 
 - https://lucide.dev
 - License: ISC (some icons derived from Feather, MIT)

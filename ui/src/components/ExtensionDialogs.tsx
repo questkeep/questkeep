@@ -16,6 +16,7 @@ import { ExtensionMount } from "./ExtensionMount";
 import { Menu } from "./Menu";
 import { Modal } from "./Modal";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(extensions);
 
@@ -29,7 +30,7 @@ function PopupMenuHost(props: { menu: PopupMenu }) {
     : { x: (anchor as { x: number }).x, y: (anchor as { y: number }).y };
   const name = () => store.plugins().find((p) => p.id === plugin)?.name ?? plugin;
   if (entries.length === 0) {
-    queueMicrotask(closePopupMenu);
+    afterUpdate(closePopupMenu);
     return null;
   }
   return (

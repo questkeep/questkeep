@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch } from "solid-js";
+import { createMemo, For, Match, Show, Switch } from "solid-js";
 import { translator } from "../../i18n";
 import { extensions } from "../../i18n/extensions";
 import { errorMessage } from "../../lib/errors";
@@ -31,7 +31,8 @@ function SettingRow(props: {
   const { controller, setting } = props;
   const id = `plugin-${props.plugin}-setting-${setting.key}`;
   const hintId = setting.hint === null ? undefined : `${id}-hint`;
-  const value = () => controller.get(setting.key);
+  // A memo: another setting's change must not write the saved value over what is being typed.
+  const value = createMemo(() => controller.get(setting.key));
 
   function save(next: unknown) {
     controller.set(setting.key, next).catch((error: unknown) => {
@@ -138,7 +139,7 @@ function SettingRow(props: {
               type="text"
               class="input plugin-setting__hex"
               aria-label={tr("colorHex", { name: setting.label })}
-              spellcheck={false}
+              spellcheck="false"
               value={String(value())}
               onChange={(event) => change(event.currentTarget, event.currentTarget.value)}
             />

@@ -1,7 +1,7 @@
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Pencil from "lucide-solid/icons/pencil";
-import Trash from "lucide-solid/icons/trash";
-import { createSignal, For, onMount, Show } from "solid-js";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Pencil from "@lucide/solid/icons/pencil";
+import Trash from "@lucide/solid/icons/trash";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import type { CompletionSettings } from "../../bindings/CompletionSettings";
 import type { CompletionStatus } from "../../bindings/CompletionStatus";
 import { translator } from "../../i18n";
@@ -10,6 +10,7 @@ import { moveBefore, nudge } from "../../lib/categoryOrder";
 import { createPointerDrag, reorderKey, rowDropIndex } from "../../lib/pointerDrag";
 import { store } from "../../lib/store";
 import { Select } from "../Select";
+import { afterUpdate } from "../../lib/afterUpdate";
 
 const tr = translator(settingsLibrary);
 
@@ -43,7 +44,9 @@ export function CompletionSection() {
   const [replacement, setReplacement] = createSignal(NONE);
   let list: HTMLOListElement | undefined;
   // Fresh game counts.
-  onMount(() => void store.loadCompletion());
+  onSettled(() => {
+    void store.loadCompletion();
+  });
 
   function rename(status: CompletionStatus, name: string) {
     const trimmed = name.trim();
@@ -112,8 +115,7 @@ export function CompletionSection() {
     <div class="form">
       <p class="muted">{tr("completionIntro")}</p>
       <ol
-        class="category-list"
-        classList={{ "category-list--dragging": dragged() !== null }}
+        class={["category-list", { "category-list--dragging": dragged() !== null }]}
         aria-label={tr("statusList")}
         ref={(el) => (list = el)}
       >
@@ -232,15 +234,14 @@ function StatusRow(props: {
   function finish(value: string | null) {
     setEditing(false);
     if (value !== null) props.onRename(value);
-    queueMicrotask(() => renameButton?.focus());
+    afterUpdate(() => renameButton?.focus());
   }
 
   return (
     <li
-      class="category-list__row"
-      classList={{ "category-list__row--dragged": props.dragged }}
+      class={["category-list__row", { "category-list__row--dragged": props.dragged }]}
       data-status={props.status.id}
-      tabIndex={-1}
+      tabindex={-1}
       onKeyDown={(event) => props.onKeyDown(event)}
     >
       <span
@@ -256,10 +257,10 @@ function StatusRow(props: {
         fallback={<span class="category-list__name">{props.status.name}</span>}
       >
         <input
-          ref={(el) => queueMicrotask(() => el.select())}
+          ref={(el) => afterUpdate(() => el.select())}
           class="input category-list__input"
           aria-label={tr("statusNameOf", { name: props.status.name })}
-          value={props.status.name}
+          defaultValue={props.status.name}
           onBlur={(event) => {
             if (editing()) finish(event.currentTarget.value);
           }}

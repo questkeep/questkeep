@@ -1,4 +1,5 @@
-import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellCombine } from "../i18n/shellCombine";
@@ -7,6 +8,8 @@ import { defaultQuery } from "../lib/query";
 import { GameIcon } from "./GameIcon";
 import { Popover, type PopoverAnchor } from "./Popover";
 import { SourceIcons, storeNames } from "./SourceIcon";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(shellCombine);
 
@@ -31,12 +34,12 @@ export function CombinePicker(props: {
   let input: HTMLInputElement | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
-  onMount(() =>
-    queueMicrotask(() => {
+  onSettled(() => {
+    afterUpdate(() => {
       input?.focus();
       input?.select();
-    }),
-  );
+    });
+  });
 
   const [results] = createResource(search, async (term) => {
     // One more than shown: the game itself may be among them.
@@ -46,7 +49,7 @@ export function CombinePicker(props: {
       .catch(() => []);
     return games.filter((g) => g.id !== props.game.id).slice(0, MAX_RESULTS);
   });
-  const options = () => results.latest ?? [];
+  const options = () => results() ?? [];
 
   function pick(index: number) {
     const game = options()[index];
@@ -84,7 +87,7 @@ export function CombinePicker(props: {
         aria-controls="combine-options"
         aria-activedescendant={options().length > 0 ? optionId(active()) : undefined}
         placeholder={tr("findGameEllipsis")}
-        spellcheck={false}
+        spellcheck="false"
         autocomplete="off"
         value={text()}
         onInput={(event) => {
@@ -102,10 +105,12 @@ export function CombinePicker(props: {
             <li
               id={optionId(index())}
               role="option"
-              aria-selected={index() === active()}
+              aria-selected={ariaBool(index() === active())}
               aria-label={`${game.name} (${storeNames(game)})`}
-              class="combine-picker__option"
-              classList={{ "combine-picker__option--active": index() === active() }}
+              class={[
+                "combine-picker__option",
+                { "combine-picker__option--active": index() === active() },
+              ]}
               onPointerMove={() => setActive(index())}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => pick(index())}

@@ -1,6 +1,6 @@
-import Combine from "lucide-solid/icons/combine";
-import Pencil from "lucide-solid/icons/pencil";
-import Split from "lucide-solid/icons/split";
+import Combine from "@lucide/solid/icons/combine";
+import Pencil from "@lucide/solid/icons/pencil";
+import Split from "@lucide/solid/icons/split";
 import { createSignal, Show } from "solid-js";
 import { translator } from "../i18n";
 import { libraryGroupMerge } from "../i18n/libraryGroupMerge";

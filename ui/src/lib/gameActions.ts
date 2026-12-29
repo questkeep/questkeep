@@ -1,4 +1,4 @@
-import { createResource } from "solid-js";
+import { createResource } from "./resource";
 import type { Script } from "../bindings/Script";
 import * as api from "./api";
 import { errorMessage } from "./errors";

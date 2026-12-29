@@ -1,6 +1,6 @@
-import ChartColumn from "lucide-solid/icons/chart-column";
-import House from "lucide-solid/icons/house";
-import Puzzle from "lucide-solid/icons/puzzle";
+import ChartColumn from "@lucide/solid/icons/chart-column";
+import House from "@lucide/solid/icons/house";
+import Puzzle from "@lucide/solid/icons/puzzle";
 import { Match, Show, Switch } from "solid-js";
 import { pages } from "../lib/extensions/registry";
 import { ExtensionIcon } from "./ExtensionIcon";

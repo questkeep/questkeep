@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, settled } from "../testing";
 import { open } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
@@ -53,6 +53,7 @@ describe("AddGameDialog", () => {
     const onClose = vi.fn<() => void>();
     render(() => <AddGameDialog onClose={onClose} />);
     await fireEvent.click(screen.getByRole("button", { name: "Choose executable…" }));
+    await settled();
     await waitFor(() => expect(screen.getByRole("button", { name: "Add game" })).toBeEnabled());
     await fireEvent.click(screen.getByRole("button", { name: "Add game" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -65,6 +66,22 @@ describe("AddGameDialog", () => {
     });
     expect(store.selectedId()).toBe("g9");
     expect(store.detailsOpen()).toBe(true);
+  });
+
+  it("keeps a space typed in the arguments, and saves them without it", async () => {
+    vi.mocked(open).mockResolvedValue("C:\\Games\\Hades\\Hades.exe");
+    vi.mocked(api.addManualGame).mockResolvedValue(makeGame({ id: "g9" }));
+    render(() => <AddGameDialog onClose={vi.fn<() => void>()} />);
+    await fireEvent.click(screen.getByRole("button", { name: "Choose executable…" }));
+    await settled();
+    const args = screen.getByRole("textbox", { name: /^Arguments/ });
+    await fireEvent.input(args, { target: { value: "-fast" } });
+    await fireEvent.input(args, { target: { value: "-fast " } });
+    expect(args).toHaveValue("-fast ");
+    await fireEvent.click(screen.getByRole("button", { name: "Add game" }));
+    await waitFor(() =>
+      expect(api.addManualGame).toHaveBeenCalledWith(expect.objectContaining({ args: "-fast" })),
+    );
   });
 
   it("fills in a picked installed program", async () => {

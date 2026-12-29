@@ -2,8 +2,8 @@ import { translator } from "../i18n";
 import { gameChrome } from "../i18n/gameChrome";
 import { Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
-import Download from "lucide-solid/icons/download";
-import Play from "lucide-solid/icons/play";
+import Download from "@lucide/solid/icons/download";
+import Play from "@lucide/solid/icons/play";
 import { installWithToast, launchWithToast } from "../lib/actions";
 import { primaryAction } from "../lib/primaryAction";
 import { store } from "../lib/store";
@@ -34,8 +34,7 @@ export function QuickAction(props: QuickActionProps) {
       {(kind) => (
         <button
           type="button"
-          class="quick-action"
-          classList={{ "quick-action--running": kind() === "running" }}
+          class={["quick-action", { "quick-action--running": kind() === "running" }]}
           tabindex={props.tabbable ? 0 : -1}
           disabled={kind() === "running"}
           aria-label={

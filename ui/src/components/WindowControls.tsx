@@ -1,8 +1,8 @@
-import Copy from "lucide-solid/icons/copy";
-import Minus from "lucide-solid/icons/minus";
-import Square from "lucide-solid/icons/square";
-import X from "lucide-solid/icons/x";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import Copy from "@lucide/solid/icons/copy";
+import Minus from "@lucide/solid/icons/minus";
+import Square from "@lucide/solid/icons/square";
+import X from "@lucide/solid/icons/x";
+import { createSignal, onSettled, Show } from "solid-js";
 import { translator } from "../i18n";
 import { shellTitleBar } from "../i18n/shellTitleBar";
 import * as api from "../lib/api";
@@ -23,14 +23,14 @@ export function WindowControls(props: { onClose?: () => void }) {
       .then((value) => setMaximized(value === true))
       .catch(() => {});
 
-  onMount(() => {
+  onSettled(() => {
     sync();
     const unlisten = api.onWindowResized(sync);
-    onCleanup(() => {
+    return () => {
       void Promise.resolve(unlisten)
         .then((fn) => fn?.())
         .catch(() => {});
-    });
+    };
   });
 
   return (
@@ -38,7 +38,7 @@ export function WindowControls(props: { onClose?: () => void }) {
       <button
         type="button"
         class="titlebar__button"
-        tabIndex={-1}
+        tabindex={-1}
         aria-label={tr("minimize")}
         data-tooltip={tr("minimize")}
         onClick={() => void api.minimizeWindow()}
@@ -48,7 +48,7 @@ export function WindowControls(props: { onClose?: () => void }) {
       <button
         type="button"
         class="titlebar__button"
-        tabIndex={-1}
+        tabindex={-1}
         aria-label={maximized() ? tr("restore") : tr("maximize")}
         data-tooltip={maximized() ? tr("restore") : tr("maximize")}
         onClick={() => void api.toggleMaximizeWindow()}
@@ -66,7 +66,7 @@ export function WindowControls(props: { onClose?: () => void }) {
       <button
         type="button"
         class="titlebar__button titlebar__button--close"
-        tabIndex={-1}
+        tabindex={-1}
         aria-label={tr("close")}
         data-tooltip={tr("close")}
         onClick={() => (props.onClose ? props.onClose() : void api.closeWindow())}

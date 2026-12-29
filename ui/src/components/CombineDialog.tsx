@@ -1,4 +1,5 @@
-import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { CombinePlan } from "../bindings/CombinePlan";
 import type { Game } from "../bindings/Game";
 import { translator } from "../i18n";
@@ -164,10 +165,12 @@ export function CombineDialog(props: { ids: string[]; onClose: () => void }) {
                                       fallback={<span class="combine__empty">{tr("none")}</span>}
                                     >
                                       <label
-                                        class="combine__option"
-                                        classList={{
-                                          "combine__option--on": isChosen(row, game.id, value()),
-                                        }}
+                                        class={[
+                                          "combine__option",
+                                          {
+                                            "combine__option--on": isChosen(row, game.id, value()),
+                                          },
+                                        ]}
                                       >
                                         <input
                                           type={row.kind === "multi" ? "checkbox" : "radio"}

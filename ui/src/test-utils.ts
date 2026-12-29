@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@solidjs/testing-library";
+import { fireEvent, screen, within } from "./testing";
 import type { RuntimeInfo } from "./bindings/RuntimeInfo";
 import type { Script } from "./bindings/Script";
 import type { ScriptVariable } from "./bindings/ScriptVariable";

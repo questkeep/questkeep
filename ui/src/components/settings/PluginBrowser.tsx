@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Match, onMount, Show, Switch } from "solid-js";
+import { createMemo, createSignal, Match, onSettled, Show, Switch } from "solid-js";
 import type { RegistryListing } from "../../bindings/RegistryListing";
 import { translator } from "../../i18n";
 import { pluginBrowser } from "../../i18n/pluginBrowser";
@@ -11,6 +11,7 @@ import { Modal } from "../Modal";
 import { createRegistryInstall } from "../RegistryInstall";
 import { PluginBrowserDetail } from "./PluginBrowserDetail";
 import { PluginBrowserList } from "./PluginBrowserList";
+import { afterUpdate } from "../../lib/afterUpdate";
 
 const tr = translator(pluginBrowser);
 
@@ -38,7 +39,7 @@ export function PluginBrowser(props: { initial?: string; onClose: () => void }) 
       setState({ status: "ready", listing });
       void store.loadPluginUpdates().catch(() => undefined);
       if (!quiet) {
-        queueMicrotask(() => root()?.querySelector<HTMLElement>("[data-plugin-search]")?.focus());
+        afterUpdate(() => root()?.querySelector<HTMLElement>("[data-plugin-search]")?.focus());
       }
     } catch (error) {
       if (!quiet || state().status !== "ready") {
@@ -46,7 +47,9 @@ export function PluginBrowser(props: { initial?: string; onClose: () => void }) 
       }
     }
   }
-  onMount(() => void load(false));
+  onSettled(() => {
+    void load(false);
+  });
 
   const install = createRegistryInstall(() => void load(true));
 
@@ -67,7 +70,7 @@ export function PluginBrowser(props: { initial?: string; onClose: () => void }) 
     const id = selected();
     setSelected(null);
     // The list stays mounted while a plugin is open: focus returns to its card.
-    queueMicrotask(() =>
+    afterUpdate(() =>
       root()
         ?.querySelector<HTMLElement>(`[data-plugin-card="${CSS.escape(id ?? "")}"]`)
         ?.focus(),

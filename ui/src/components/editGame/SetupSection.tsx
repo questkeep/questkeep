@@ -77,7 +77,7 @@ export function SetupSection(props: {
           <input
             class="input"
             value={props.action.args ?? ""}
-            onInput={(event) => props.onChange({ args: event.currentTarget.value.trim() || null })}
+            onInput={(event) => props.onChange({ args: event.currentTarget.value || null })}
           />
         </label>
         <label class="field">
@@ -86,9 +86,7 @@ export function SetupSection(props: {
             <input
               class="input"
               value={props.action.workingDir ?? ""}
-              onInput={(event) =>
-                props.onChange({ workingDir: event.currentTarget.value.trim() || null })
-              }
+              onInput={(event) => props.onChange({ workingDir: event.currentTarget.value || null })}
             />
             <button type="button" class="btn" onClick={() => void chooseWorkingDir()}>
               {trAdd("browse")}

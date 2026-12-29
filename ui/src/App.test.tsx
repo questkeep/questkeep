@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor, within } from "./testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import * as api from "./lib/api";
@@ -187,7 +188,7 @@ describe("App", () => {
     vi.mocked(api.listGames).mockResolvedValue([makeGame({ id: "1", name: "Hades" })]);
     render(() => <App />);
     const gridButton = await screen.findByRole("button", { name: "Grid view" });
-    expect(gridButton).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(gridButton).toHaveAttribute("aria-pressed", "true"));
     await fireEvent.click(screen.getByRole("button", { name: "List view" }));
     expect(screen.getByRole("button", { name: "List view" })).toHaveAttribute(
       "aria-pressed",
@@ -220,6 +221,7 @@ describe("App", () => {
       makeGame({ id: "2", name: "Celeste" }),
     ]);
     render(() => <App />);
+    await waitFor(() => expect(store.activeViewId()).toBe("all"));
     await fireEvent.click(await screen.findByRole("button", { name: "Details view" }));
     expect(screen.getByRole("button", { name: "Details view" })).toHaveAttribute(
       "aria-pressed",
@@ -367,6 +369,7 @@ describe("App", () => {
     );
     expect(store.selectedId()).toBe("2");
     store.setGroupBy("source");
+    flush();
     expect(store.collapsedGroups().has("steam")).toBe(true);
   });
 
@@ -397,7 +400,13 @@ describe("App", () => {
     await fireEvent.keyDown(grid, { key: "F10", shiftKey: true });
     expect(screen.getByRole("menu", { name: "Celeste actions" })).toBeInTheDocument();
     await fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    // An entry that opens a dialog keeps it open once the menu is gone.
+    await fireEvent.keyDown(grid, { key: "F10", shiftKey: true });
+    await fireEvent.click(screen.getByRole("menuitem", { name: /^Edit/ }));
+    await fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     await fireEvent.keyDown(grid, { key: "Delete" });
     await waitFor(() =>
@@ -414,6 +423,7 @@ describe("App", () => {
     vi.mocked(api.playtimeChart).mockResolvedValue(undefined as never);
     render(() => <App />);
     store.showStatistics();
+    flush();
     const view = await screen.findByRole("alert", { name: "Statistics couldn't load" });
     expect(view).toHaveTextContent("The database is locked.");
     expect(view).toHaveTextContent("The details are in the notification bell.");
@@ -454,6 +464,7 @@ describe("App", () => {
       ).toBeNull();
 
       shelf.focus();
+      flush();
       await fireEvent.keyDown(shelf, { key: "Enter" });
       await waitFor(() => expect(store.page()).toBe("library"));
       expect(store.activeViewId()).toBe("all");

@@ -1,11 +1,12 @@
-import Eye from "lucide-solid/icons/eye";
-import EyeOff from "lucide-solid/icons/eye-off";
+import Eye from "@lucide/solid/icons/eye";
+import EyeOff from "@lucide/solid/icons/eye-off";
 import { createSignal, Show } from "solid-js";
 import { translator } from "../../i18n";
 import { settingsGeneral } from "../../i18n/settingsGeneral";
 import { settingsKeys } from "../../i18n/settingsKeys";
 import { openLink } from "./openLink";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsKeys);
 const general = translator(settingsGeneral);
@@ -50,7 +51,7 @@ export function ArtworkSection(props: { model: SettingsModel }) {
               class="input"
               type={showKey() ? "text" : "password"}
               autocomplete="off"
-              spellcheck={false}
+              spellcheck="false"
               value={props.model.gridDbKey()}
               onInput={(e) => props.model.setGridDbKey(e.currentTarget.value)}
             />
@@ -58,7 +59,7 @@ export function ArtworkSection(props: { model: SettingsModel }) {
               type="button"
               class="icon-btn icon-btn--bordered"
               aria-label={showKey() ? tr("hideGriddbKey") : tr("showGriddbKey")}
-              aria-pressed={showKey()}
+              aria-pressed={ariaBool(showKey())}
               data-tooltip={showKey() ? tr("hideKey") : tr("showKey")}
               onClick={() => setShowKey((v) => !v)}
             >

@@ -1,14 +1,14 @@
-import X from "lucide-solid/icons/x";
-import { Portal } from "solid-js/web";
+import X from "@lucide/solid/icons/x";
 import {
   createSignal,
   createUniqueId,
-  type JSX,
   onCleanup,
-  onMount,
+  onSettled,
   type ParentProps,
   Show,
 } from "solid-js";
+import { type JSX, Portal } from "@solidjs/web";
+
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { shellNotifications } from "../i18n/shellNotifications";
@@ -44,25 +44,26 @@ interface ModalProps {
  * when `dirty`). A button of the dialog itself that discards (Cancel) calls `onClose` directly.
  */
 export function Modal(props: ParentProps<ModalProps>) {
-  const [dialog, setDialog] = createSignal<HTMLDivElement>();
+  let dialog: HTMLDivElement | undefined;
   const [asking, setAsking] = createSignal(false);
   const titleId = createUniqueId();
   const previouslyFocused = document.activeElement;
 
-  const focusables = () => Array.from(dialog()?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+  const focusables = () => Array.from(dialog?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
 
-  onMount(() => {
-    const preferred = dialog()?.querySelector<HTMLElement>("[data-autofocus]");
-    (preferred ?? focusables()[0] ?? dialog())?.focus();
+  onSettled(() => {
+    const preferred = dialog?.querySelector<HTMLElement>("[data-autofocus]");
+    (preferred ?? focusables()[0] ?? dialog)?.focus();
     // Solid's delegated handlers listen on the document, which keys typed in a TrustedSurface
     // never reach (its shadow host stops them), so there the dialog listens on its own element.
     // Elsewhere it keeps the delegated handler, so handlers inside it (a search box's Esc) run
     // first.
-    const element = dialog();
+    const element = dialog;
     if (element?.getRootNode() instanceof ShadowRoot) {
       element.addEventListener("keydown", onKeyDown);
-      onCleanup(() => element.removeEventListener("keydown", onKeyDown));
+      return () => element.removeEventListener("keydown", onKeyDown);
     }
+    return undefined;
   });
   onCleanup(() => {
     if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
@@ -89,9 +90,9 @@ export function Modal(props: ParentProps<ModalProps>) {
       return;
     }
     // Inside a shadow root (TrustedSurface) the document only sees the host as focused.
-    const root = dialog()?.getRootNode();
+    const root = dialog?.getRootNode();
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
-    if (event.shiftKey && (active === first || active === dialog())) {
+    if (event.shiftKey && (active === first || active === dialog)) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && active === last) {
@@ -108,13 +109,15 @@ export function Modal(props: ParentProps<ModalProps>) {
       }}
     >
       <div
-        ref={setDialog}
-        class="modal"
-        classList={{
-          "modal--wide": props.wide === true,
-          "modal--narrow": props.narrow === true,
-          "modal--tall": props.tall === true,
-        }}
+        ref={(el) => (dialog = el)}
+        class={[
+          "modal",
+          {
+            "modal--wide": props.wide === true,
+            "modal--narrow": props.narrow === true,
+            "modal--tall": props.tall === true,
+          },
+        ]}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

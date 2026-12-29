@@ -1,5 +1,5 @@
-import ArrowLeft from "lucide-solid/icons/arrow-left";
-import { createSignal, For, onMount, Show } from "solid-js";
+import ArrowLeft from "@lucide/solid/icons/arrow-left";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import type { RegistryPluginView } from "../../bindings/RegistryPluginView";
 import type { RegistryVersionView } from "../../bindings/RegistryVersionView";
 import { translator } from "../../i18n";
@@ -15,6 +15,7 @@ import {
 } from "../../lib/pluginRegistry";
 import { openLink } from "./openLink";
 import { PluginIcon } from "./PluginIcon";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(pluginBrowser);
 const trPlugins = translator(settingsPlugins);
@@ -39,7 +40,9 @@ export function PluginBrowserDetail(props: {
   const plugin = () => props.plugin;
   const versions = () => listedVersions(plugin(), showAll());
   const [back, setBack] = createSignal<HTMLButtonElement>();
-  onMount(() => back()?.focus());
+  onSettled(() => {
+    back()?.focus();
+  });
 
   const reason = (version: RegistryVersionView) =>
     versionBlock(version) === "yanked"
@@ -155,10 +158,7 @@ export function PluginBrowserDetail(props: {
                 plugin().installed?.fromRegistry === true &&
                 plugin().installed?.version === version.version;
               return (
-                <li
-                  class="plugin-version"
-                  classList={{ "plugin-version--blocked": block() !== null }}
-                >
+                <li class={["plugin-version", { "plugin-version--blocked": block() !== null }]}>
                   <div class="plugin-version__info">
                     <span class="plugin-version__title">
                       <span class="account__name">v{version.version}</span>
@@ -185,15 +185,17 @@ export function PluginBrowserDetail(props: {
                   </div>
                   <button
                     type="button"
-                    class="btn btn--small"
-                    classList={{
-                      "btn--primary":
-                        block() === null &&
-                        version.version === plugin().latest &&
-                        action() !== "reinstall",
-                    }}
+                    class={[
+                      "btn btn--small",
+                      {
+                        "btn--primary":
+                          block() === null &&
+                          version.version === plugin().latest &&
+                          action() !== "reinstall",
+                      },
+                    ]}
                     disabled={block() !== null || props.busy}
-                    aria-busy={props.preparing === key()}
+                    aria-busy={ariaBool(props.preparing === key())}
                     aria-label={tr("actionLabel", {
                       action: tr(action()),
                       name: plugin().name,

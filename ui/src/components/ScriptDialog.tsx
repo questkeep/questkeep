@@ -1,9 +1,8 @@
-import Copy from "lucide-solid/icons/copy";
-import Play from "lucide-solid/icons/play";
-import SquareTerminal from "lucide-solid/icons/square-terminal";
+import Copy from "@lucide/solid/icons/copy";
+import Play from "@lucide/solid/icons/play";
+import SquareTerminal from "@lucide/solid/icons/square-terminal";
 import {
   createMemo,
-  createResource,
   createSignal,
   createUniqueId,
   For,
@@ -11,8 +10,11 @@ import {
   onCleanup,
   Show,
   Switch,
+  flush,
 } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Portal } from "@solidjs/web";
+import { createResource } from "../lib/resource";
+
 import type { CoreEvent } from "../bindings/CoreEvent";
 import type { GameListItem } from "../bindings/GameListItem";
 import type { GameQuery } from "../bindings/GameQuery";
@@ -60,6 +62,7 @@ import { ScriptRunOutput } from "./ScriptRunOutput";
 import { Select } from "./Select";
 import { iconLabel, SCRIPT_ICON_NAMES, ScriptIcon } from "./ScriptIcon";
 import { ScriptVariables } from "./ScriptVariables";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(scriptsText);
 
@@ -93,7 +96,7 @@ function Choice<T extends string>(props: {
             type="button"
             role="radio"
             class="segmented__option"
-            aria-checked={props.value === value}
+            aria-checked={ariaBool(props.value === value)}
             onClick={() => props.onChange(value)}
           >
             {text}
@@ -444,13 +447,15 @@ export function ScriptDialog(props: {
             <button
               ref={(el) => (outputButton = el)}
               type="button"
-              class="btn btn--ghost run-output-btn"
-              classList={{
-                "run-output-btn--running": !last().ended,
-                "run-output-btn--failed": last().ended && !succeeded(last()),
-              }}
+              class={[
+                "btn btn--ghost run-output-btn",
+                {
+                  "run-output-btn--running": !last().ended,
+                  "run-output-btn--failed": last().ended && !succeeded(last()),
+                },
+              ]}
               aria-haspopup="dialog"
-              aria-expanded={showRun()}
+              aria-expanded={ariaBool(showRun())}
               onClick={() => setShowRun((open) => !open)}
             >
               <SquareTerminal class="icon" aria-hidden="true" />
@@ -533,6 +538,7 @@ export function ScriptDialog(props: {
                       patch({
                         filter: value === "all" ? null : (draft().filter ?? defaultQuery()),
                       });
+                      flush();
                       if (value === "matching" && filterLine() === null) setFiltering(true);
                     }}
                   />
@@ -573,7 +579,7 @@ export function ScriptDialog(props: {
                         type="button"
                         role="radio"
                         class="script-icons__icon"
-                        aria-checked={draft().icon === name}
+                        aria-checked={ariaBool(draft().icon === name)}
                         aria-label={iconLabel(name)}
                         data-tooltip={iconLabel(name)}
                         onClick={() => patch({ icon: name })}

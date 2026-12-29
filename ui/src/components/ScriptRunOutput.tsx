@@ -1,10 +1,10 @@
-import CircleCheck from "lucide-solid/icons/circle-check";
-import CircleX from "lucide-solid/icons/circle-x";
-import Copy from "lucide-solid/icons/copy";
-import LoaderCircle from "lucide-solid/icons/loader-circle";
-import RotateCcw from "lucide-solid/icons/rotate-ccw";
-import Square from "lucide-solid/icons/square";
-import { createEffect, For, on, Show } from "solid-js";
+import CircleCheck from "@lucide/solid/icons/circle-check";
+import CircleX from "@lucide/solid/icons/circle-x";
+import Copy from "@lucide/solid/icons/copy";
+import LoaderCircle from "@lucide/solid/icons/loader-circle";
+import RotateCcw from "@lucide/solid/icons/rotate-ccw";
+import Square from "@lucide/solid/icons/square";
+import { createEffect, For, Show } from "solid-js";
 import { translator } from "../i18n";
 import { scriptsText } from "../i18n/scripts";
 import { outputText, type ScriptRun, succeeded, tokenStyle } from "../lib/scriptRun";
@@ -34,12 +34,10 @@ export function ScriptRunOutput(props: {
 
   // New output scrolls into view while the reader is at the bottom.
   createEffect(
-    on(
-      () => props.run.output,
-      () => {
-        if (follow && output) output.scrollTop = output.scrollHeight;
-      },
-    ),
+    () => props.run.output,
+    () => {
+      if (follow && output) output.scrollTop = output.scrollHeight;
+    },
   );
 
   async function copy() {
@@ -72,11 +70,13 @@ export function ScriptRunOutput(props: {
           {tr("runTitle", { name: props.run.name, game: props.run.game.name })}
         </b>
         <span
-          class="run-output__status"
-          classList={{
-            "run-output__status--ok": succeeded(props.run),
-            "run-output__status--failed": props.run.ended && !succeeded(props.run),
-          }}
+          class={[
+            "run-output__status",
+            {
+              "run-output__status--ok": succeeded(props.run),
+              "run-output__status--failed": props.run.ended && !succeeded(props.run),
+            },
+          ]}
           role="status"
         >
           <Show
@@ -111,7 +111,7 @@ export function ScriptRunOutput(props: {
         >
           <For each={props.run.output}>
             {(line) => (
-              <span classList={{ "run-output__stderr": line.stream === "stderr" }}>
+              <span class={{ "run-output__stderr": line.stream === "stderr" }}>
                 <For each={line.tokens}>
                   {(token) => <span style={tokenStyle(token)}>{token.value}</span>}
                 </For>

@@ -1,8 +1,8 @@
-import Check from "lucide-solid/icons/check";
-import Plus from "lucide-solid/icons/plus";
-import Tag from "lucide-solid/icons/tag";
-import X from "lucide-solid/icons/x";
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import Check from "@lucide/solid/icons/check";
+import Plus from "@lucide/solid/icons/plus";
+import Tag from "@lucide/solid/icons/tag";
+import X from "@lucide/solid/icons/x";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { Category } from "../bindings/Category";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
@@ -10,6 +10,8 @@ import { shellCategories } from "../i18n/shellCategories";
 import { store } from "../lib/store";
 import { Popover, type PopoverAnchor } from "./Popover";
 import { sourceName } from "./SourceIcon";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(shellCategories);
 
@@ -84,7 +86,7 @@ export function CategoryEditor(props: { game: GameListItem }) {
             type="button"
             class="categories__add"
             aria-haspopup="dialog"
-            aria-expanded={picker() !== null}
+            aria-expanded={ariaBool(picker() !== null)}
             onClick={() => {
               const rect = addButton?.getBoundingClientRect();
               if (rect) setPicker(picker() ? null : { rect, align: "start" });
@@ -136,7 +138,9 @@ function CategoryPicker(props: {
   const [text, setText] = createSignal("");
   const [active, setActive] = createSignal(0);
   let input: HTMLInputElement | undefined;
-  onMount(() => queueMicrotask(() => input?.focus()));
+  onSettled(() => {
+    afterUpdate(() => input?.focus());
+  });
 
   const term = () => text().trim();
   const matches = createMemo(() => {
@@ -187,7 +191,7 @@ function CategoryPicker(props: {
         aria-controls="category-options"
         aria-activedescendant={count() > 0 ? optionId(active()) : undefined}
         placeholder={tr("findOrCreatePlaceholder")}
-        spellcheck={false}
+        spellcheck="false"
         autocomplete="off"
         value={text()}
         onInput={(event) => {
@@ -209,9 +213,11 @@ function CategoryPicker(props: {
               <li
                 id={optionId(index())}
                 role="option"
-                aria-selected={on()}
-                class="category-picker__option"
-                classList={{ "category-picker__option--active": index() === active() }}
+                aria-selected={ariaBool(on())}
+                class={[
+                  "category-picker__option",
+                  { "category-picker__option--active": index() === active() },
+                ]}
                 onPointerMove={() => setActive(index())}
                 onPointerDown={(event) => event.preventDefault()}
                 onClick={() => choose(index())}
@@ -231,9 +237,11 @@ function CategoryPicker(props: {
           <li
             id={optionId(matches().length)}
             role="option"
-            aria-selected={false}
-            class="category-picker__option"
-            classList={{ "category-picker__option--active": active() === matches().length }}
+            aria-selected="false"
+            class={[
+              "category-picker__option",
+              { "category-picker__option--active": active() === matches().length },
+            ]}
             onPointerMove={() => setActive(matches().length)}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => choose(matches().length)}

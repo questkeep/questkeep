@@ -1,6 +1,7 @@
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import X from "lucide-solid/icons/x";
-import { createResource, createSignal, For, Show } from "solid-js";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import X from "@lucide/solid/icons/x";
+import { createSignal, For, Show } from "solid-js";
+import { createResource } from "../../lib/resource";
 import type { GameListItem } from "../../bindings/GameListItem";
 import type { QuickLaunchItem } from "../../bindings/QuickLaunchItem";
 import type { TrayIconStyle } from "../../bindings/TrayIconStyle";
@@ -23,6 +24,7 @@ import { Select, type SelectItem } from "../Select";
 import { SourceIcon, sourceName } from "../SourceIcon";
 import { ControllerGlyph, QuestkeepGlyph } from "./TrayGlyphs";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsGeneral);
 
@@ -137,7 +139,7 @@ export function TraySettings(props: { model: SettingsModel }) {
                 type="button"
                 role="radio"
                 class="segmented__option segmented__option--icon"
-                aria-checked={tray().icon === value}
+                aria-checked={ariaBool(tray().icon === value)}
                 aria-label={tr(text)}
                 data-tooltip={tr(text)}
                 onClick={() => void props.model.update({ tray: { ...tray(), icon: value } })}
@@ -167,7 +169,7 @@ export function TraySettings(props: { model: SettingsModel }) {
                 type="button"
                 role="radio"
                 class="segmented__option"
-                aria-checked={tray().quickLaunchRows === n}
+                aria-checked={ariaBool(tray().quickLaunchRows === n)}
                 onClick={() => void props.model.update({ tray: { ...tray(), quickLaunchRows: n } })}
               >
                 {n}
@@ -195,11 +197,13 @@ export function TraySettings(props: { model: SettingsModel }) {
               <For each={items()}>
                 {(item, index) => (
                   <li
-                    class="quick-launch__item"
-                    classList={{ "quick-launch__item--dragging": dragged() === quickKey(item) }}
+                    class={[
+                      "quick-launch__item",
+                      { "quick-launch__item--dragging": dragged() === quickKey(item) },
+                    ]}
                     data-quick-key={quickKey(item)}
-                    tabIndex={0}
-                    draggable={true}
+                    tabindex={0}
+                    draggable="true"
                     onDragStart={(event) => {
                       setDragged(quickKey(item));
                       event.dataTransfer?.setData("text/plain", quickKey(item));

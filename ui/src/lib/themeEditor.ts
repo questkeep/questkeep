@@ -9,8 +9,8 @@
  * The editor can also live in a window of its own (`undock`, see themeEditorWindow.ts): that page
  * holds the session and tells the main window what to show, and the main window only previews.
  */
-import { createSignal } from "solid-js";
 import type { Appearance } from "../bindings/Appearance";
+import { createLiveSignal } from "./liveSignal";
 import type { Settings } from "../bindings/Settings";
 import type { UserTheme } from "../bindings/UserTheme";
 import { translator } from "../i18n";
@@ -85,17 +85,17 @@ interface Session {
 
 const NO_THEME: UserTheme = { id: "", name: "", base: "", overrides: emptyOverrides(), css: "" };
 
-const [session, setSession] = createSignal<Session | null>(null);
-const [draft, setDraft] = createSignal<UserTheme>(NO_THEME);
-const [scheme, setScheme] = createSignal<Scheme>("dark");
-const [target, setTarget] = createSignal<EditTarget>("auto");
+const [session, setSession] = createLiveSignal<Session | null>(null);
+const [draft, setDraft] = createLiveSignal<UserTheme>(NO_THEME);
+const [scheme, setScheme] = createLiveSignal<Scheme>("dark");
+const [target, setTarget] = createLiveSignal<EditTarget>("auto");
 /** Counts up when this module saved the settings, so a settings page can load them again. */
-const [settingsSaved, setSettingsSaved] = createSignal(0);
+const [settingsSaved, setSettingsSaved] = createLiveSignal(0);
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** This page is the editor's own window. */
 const inWindow = isEditorWindow();
 /** Main window: the editor is open in its own window. */
-const [undocked, setUndocked] = createSignal(false);
+const [undocked, setUndocked] = createLiveSignal(false);
 /** Main window: the id of the draft the editor window showed last. */
 let remoteId: string | undefined;
 

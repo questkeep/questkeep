@@ -1,4 +1,4 @@
-import { cleanup } from "@solidjs/testing-library";
+import { cleanup } from "./testing";
 import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
 import { setLanguage } from "./i18n";
