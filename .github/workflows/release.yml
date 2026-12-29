@@ -50,7 +50,7 @@ jobs:
           fetch-tags: true
 
       # Node and pnpm for the changeset command (@questkeep/changeset, a root dev dependency).
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           install_args: node pnpm
 
@@ -152,7 +152,7 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev build-essential file patchelf libfuse2 `
             libdbus-1-dev pkg-config
 
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           working_directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
 
@@ -234,7 +234,7 @@ jobs:
           persist-credentials: false
 
       # Node and pnpm for the Tauri CLI and latest-json.mjs. No cache in the job with the key.
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           install_args: node pnpm
           cache: false
@@ -357,7 +357,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       # Node and pnpm for the changeset command and example-lock.mjs.
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           install_args: node pnpm
 
