@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Match, on, onMount, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { BackupImportCheck } from "../bindings/BackupImportCheck";
 import { translator } from "../i18n";
 import { setup } from "../i18n/setup";
@@ -15,6 +15,7 @@ import { GridDbField, IgdbFields, IgdbSteps } from "./settings/KeyFields";
 import { createSettingsModel } from "./settings/useSettings";
 import { Modal } from "./Modal";
 import { PluginBrowser } from "./settings/PluginBrowser";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(setup);
 
@@ -51,7 +52,9 @@ export function FirstRunDialog() {
   }
 
   // Closing the app during the setup counts as skipping it: it never shows again.
-  onMount(() => void api.finishSetup().catch(() => undefined));
+  onSettled(() => {
+    void api.finishSetup().catch(() => undefined);
+  });
 
   const hasIgdb = () =>
     model.igdbClientId().trim() !== "" && model.igdbClientSecret().trim() !== "";
@@ -97,7 +100,13 @@ export function FirstRunDialog() {
   }
 
   // Each step starts on its primary button, so Enter and Tab work right away.
-  createEffect(on(step, () => queueMicrotask(() => primary?.focus()), { defer: true }));
+  createEffect(
+    step,
+    () => {
+      afterUpdate(() => primary?.focus());
+    },
+    { defer: true },
+  );
 
   const dots = () =>
     step() === "welcome" ? 1 : step() === "stores" ? 2 : step() === "plugins" ? 3 : 4;
@@ -107,7 +116,7 @@ export function FirstRunDialog() {
       <div class="setup" onKeyDown={onKeyDown}>
         <div class="setup__dots" aria-label={tr("step", { n: dots() })} role="img">
           <For each={[1, 2, 3, 4]}>
-            {(n) => <span class="setup__dot" classList={{ "setup__dot--on": n <= dots() }} />}
+            {(n) => <span class={["setup__dot", { "setup__dot--on": n <= dots() }]} />}
           </For>
         </div>
         <div class="setup__content">

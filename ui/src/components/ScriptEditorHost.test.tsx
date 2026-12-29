@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor } from "../testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
 import { store } from "../lib/store";
@@ -26,6 +27,7 @@ describe("the bell's Edit script", () => {
       makeScript({ id: "s1", name: "Broken script", source: "program", program: "x.exe" }),
     );
     store.openScriptEditor("s1");
+    flush();
     expect(store.scriptEditorId()).toBe("s1");
     render(() => <ScriptEditorHost id="s1" />);
     const dialog = await screen.findByRole("dialog", { name: "Edit script" });

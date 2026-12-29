@@ -1,4 +1,5 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { GroupBy } from "../bindings/GroupBy";
 import type { GroupMerge } from "../bindings/GroupMerge";
 import type { GroupMergeMember } from "../bindings/GroupMergeMember";
@@ -147,7 +148,7 @@ export function GroupMergeDialog(props: {
             <For each={choices()}>
               {(choice) => (
                 <li>
-                  <label class="check" classList={{ "check--disabled": busy() }}>
+                  <label class={["check", { "check--disabled": busy() }]}>
                     <input
                       type="checkbox"
                       checked={picked().has(choice.key)}

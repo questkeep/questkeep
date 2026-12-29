@@ -1,4 +1,4 @@
-import { batch, type Setter } from "solid-js";
+import type { Setter } from "solid-js";
 import type { CoreEvent } from "../../bindings/CoreEvent";
 import type { GameListItem } from "../../bindings/GameListItem";
 import { translator } from "../../i18n";
@@ -115,12 +115,10 @@ export function createEvents(deps: EventsDeps) {
         break;
       case "gamesRemoved": {
         const removed = new Set(event.ids);
-        batch(() => {
-          setGames((list) => list.filter((g) => !removed.has(g.id)));
-          for (const id of event.ids) setRunningState(id, false);
-          const selected = selectedId();
-          if (selected !== null && removed.has(selected)) selectGame(null);
-        });
+        setGames((list) => list.filter((g) => !removed.has(g.id)));
+        for (const id of event.ids) setRunningState(id, false);
+        const selected = selectedId();
+        if (selected !== null && removed.has(selected)) selectGame(null);
         scheduleRefresh();
         break;
       }
@@ -191,10 +189,8 @@ export function createEvents(deps: EventsDeps) {
         setBackupProgress({ done: event.done, total: event.total });
         break;
       case "backupFinished":
-        batch(() => {
-          setBackupProgress(null);
-          setBackupsChanged((n) => n + 1);
-        });
+        setBackupProgress(null);
+        setBackupsChanged((n) => n + 1);
         if (event.error !== null) pushToast("error", tr("backupFailed", { error: event.error }));
         break;
       case "quitDuringBackup":

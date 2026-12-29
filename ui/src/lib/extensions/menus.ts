@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { MenuEntry } from "../../components/Menu";
 import { guard, menuItemsFor } from "./registry";
 import type { MenuContext, MenuItem, MenuLocation } from "./types";

@@ -1,14 +1,16 @@
-import CalendarDays from "lucide-solid/icons/calendar-days";
-import ChartColumn from "lucide-solid/icons/chart-column";
-import CircleCheck from "lucide-solid/icons/circle-check";
-import Clock from "lucide-solid/icons/clock";
-import Cpu from "lucide-solid/icons/cpu";
-import HardDrive from "lucide-solid/icons/hard-drive";
-import Sparkles from "lucide-solid/icons/sparkles";
-import Store from "lucide-solid/icons/store";
-import Tags from "lucide-solid/icons/tags";
-import Trophy from "lucide-solid/icons/trophy";
-import { createMemo, createResource, createSignal, For, type JSX, Show } from "solid-js";
+import CalendarDays from "@lucide/solid/icons/calendar-days";
+import ChartColumn from "@lucide/solid/icons/chart-column";
+import CircleCheck from "@lucide/solid/icons/circle-check";
+import Clock from "@lucide/solid/icons/clock";
+import Cpu from "@lucide/solid/icons/cpu";
+import HardDrive from "@lucide/solid/icons/hard-drive";
+import Sparkles from "@lucide/solid/icons/sparkles";
+import Store from "@lucide/solid/icons/store";
+import Tags from "@lucide/solid/icons/tags";
+import Trophy from "@lucide/solid/icons/trophy";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createResource } from "../lib/resource";
 import type { ChartRange } from "../bindings/ChartRange";
 import type { ChartSplit } from "../bindings/ChartSplit";
 import type { DriveKind } from "../bindings/DriveKind";
@@ -32,6 +34,7 @@ import {
 } from "../lib/statistics";
 import { store } from "../lib/store";
 import { SourceIcon, sourceName } from "./SourceIcon";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(dict);
 
@@ -61,7 +64,7 @@ function Card(props: {
   children: JSX.Element;
 }) {
   return (
-    <section class="stats-card" classList={{ "stats-card--wide": props.wide }}>
+    <section class={["stats-card", { "stats-card--wide": props.wide }]}>
       <header class="stats-card__head">
         <h2 class="stats-card__title">
           {props.icon}
@@ -89,9 +92,8 @@ function Segmented<T extends string>(props: {
           <button
             type="button"
             role="radio"
-            class="segmented__item"
-            classList={{ "segmented__item--on": props.value === option.value }}
-            aria-checked={props.value === option.value}
+            class={["segmented__item", { "segmented__item--on": props.value === option.value }]}
+            aria-checked={ariaBool(props.value === option.value)}
             onClick={() => props.onChange(option.value)}
           >
             {option.label}
@@ -206,7 +208,7 @@ function PlaytimeCard(props: { history: string | null }) {
                 </For>
               </ul>
             </Show>
-            <div class="stats-chart" classList={{ "stats-chart--empty": empty() }}>
+            <div class={["stats-chart", { "stats-chart--empty": empty() }]}>
               <div class="stats-chart__axis" aria-hidden="true">
                 <span>{hoursText(scale())}</span>
                 <span>{hoursText(scale() / 2)}</span>
@@ -375,10 +377,7 @@ function DrivesCard(props: { stats: Statistics }) {
                 <span class="stats-drive__name">
                   <b>{usage.drive.mount.replace(/\\$/, "")}</b>
                   <Show when={usage.drive.label}>{(label) => <span>{label()}</span>}</Show>
-                  <span
-                    class="stats-chip"
-                    classList={{ "stats-chip--warn": usage.drive.kind === "hdd" }}
-                  >
+                  <span class={["stats-chip", { "stats-chip--warn": usage.drive.kind === "hdd" }]}>
                     {tr(KIND_KEYS[usage.drive.kind])}
                   </span>
                 </span>
@@ -623,7 +622,7 @@ export function StatisticsPage() {
                   <div class="stats-kpi">
                     <span class="stats-kpi__label">{tr("thisWeek")}</span>
                     <span class="stats-kpi__value">{hoursText(s().thisWeekSeconds)}</span>
-                    <span class="stats-kpi__sub" classList={{ "stats-kpi__sub--up": delta() > 0 }}>
+                    <span class={["stats-kpi__sub", { "stats-kpi__sub--up": delta() > 0 }]}>
                       {delta() === 0
                         ? tr("sameAsLastWeek")
                         : tr(delta() > 0 ? "moreThanLastWeek" : "lessThanLastWeek", {

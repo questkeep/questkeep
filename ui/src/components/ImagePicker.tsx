@@ -1,9 +1,9 @@
 import { translator } from "../i18n";
 import { gameImages } from "../i18n/gameImages";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import Check from "lucide-solid/icons/check";
-import Search from "lucide-solid/icons/search";
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import Check from "@lucide/solid/icons/check";
+import Search from "@lucide/solid/icons/search";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { ImageOption } from "../bindings/ImageOption";
 import type { ImageSlot } from "../bindings/ImageSlot";
 import type { ImageSource } from "../bindings/ImageSource";
@@ -11,6 +11,7 @@ import * as api from "../lib/api";
 import { webQuery } from "../lib/editGame";
 import { errorMessage } from "../lib/errors";
 import { Modal } from "./Modal";
+import { ariaBool } from "../lib/ariaBool";
 
 const TITLES = {
   cover: "chooseCover",
@@ -62,7 +63,7 @@ export function ImagePicker(props: {
   const [searching, setSearching] = createSignal(false);
   let searched = false;
 
-  onMount(() => {
+  onSettled(() => {
     const gameId = props.gameId;
     if (gameId === null) {
       openTab(WEB);
@@ -147,8 +148,7 @@ export function ImagePicker(props: {
     }
   }
 
-  function use() {
-    const option = selected();
+  function use(option = selected()) {
     if (option) props.onPick(option.url);
   }
 
@@ -160,7 +160,7 @@ export function ImagePicker(props: {
             type="button"
             role="tab"
             class="segmented__option"
-            aria-selected={tab() === ALL}
+            aria-selected={ariaBool(tab() === ALL)}
             onClick={() => openTab(ALL)}
           >
             {tr("all", { count: all().length })}
@@ -171,7 +171,7 @@ export function ImagePicker(props: {
                 type="button"
                 role="tab"
                 class="segmented__option"
-                aria-selected={tab() === entry.source.id}
+                aria-selected={ariaBool(tab() === entry.source.id)}
                 onClick={() => openTab(entry.source.id)}
               >
                 {entry.source.name} {entry.options === null ? "…" : entry.options.length}
@@ -182,7 +182,7 @@ export function ImagePicker(props: {
             type="button"
             role="tab"
             class="segmented__option"
-            aria-selected={tab() === WEB}
+            aria-selected={ariaBool(tab() === WEB)}
             onClick={() => openTab(WEB)}
           >
             <Search class="icon icon--xs" aria-hidden="true" /> {tr("web")}
@@ -207,7 +207,7 @@ export function ImagePicker(props: {
                 type="button"
                 role="radio"
                 class="segmented__option"
-                aria-checked={!large()}
+                aria-checked={ariaBool(!large())}
                 onClick={() => setLarge(false)}
               >
                 {tr("anySize")}
@@ -216,7 +216,7 @@ export function ImagePicker(props: {
                 type="button"
                 role="radio"
                 class="segmented__option"
-                aria-checked={large()}
+                aria-checked={ariaBool(large())}
                 onClick={() => setLarge(true)}
               >
                 {tr("large")}
@@ -253,12 +253,12 @@ export function ImagePicker(props: {
                 type="button"
                 role="option"
                 class="image-picker__item"
-                aria-selected={selected()?.url === option.url}
+                aria-selected={ariaBool(selected()?.url === option.url)}
                 aria-label={option.label}
                 onClick={() => setSelected(option)}
                 onDblClick={() => {
                   setSelected(option);
-                  use();
+                  use(option);
                 }}
               >
                 <img
@@ -300,7 +300,12 @@ export function ImagePicker(props: {
             <button type="button" class="btn" onClick={props.onClose}>
               {tr("cancel")}
             </button>
-            <button type="button" class="btn btn--primary" disabled={!selected()} onClick={use}>
+            <button
+              type="button"
+              class="btn btn--primary"
+              disabled={!selected()}
+              onClick={() => use()}
+            >
               {tr("useImage")}
             </button>
           </span>

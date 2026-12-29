@@ -1,5 +1,5 @@
-import Search from "lucide-solid/icons/search";
-import { createSignal, For, onCleanup, onMount } from "solid-js";
+import Search from "@lucide/solid/icons/search";
+import { createSignal, For, onCleanup, onSettled } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { scriptsText } from "../i18n/scripts";
@@ -8,6 +8,8 @@ import { rankMatches } from "../lib/commandBar";
 import { defaultQuery } from "../lib/query";
 import { GameIcon } from "./GameIcon";
 import { Popover, type PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(scriptsText);
 
@@ -56,8 +58,8 @@ export function GamePicker(props: {
     }
   }
 
-  onMount(() => {
-    queueMicrotask(() => input?.focus());
+  onSettled(() => {
+    afterUpdate(() => input?.focus());
     void load("");
   });
   onCleanup(() => clearTimeout(timer));
@@ -110,9 +112,8 @@ export function GamePicker(props: {
           {(game, index) => (
             <div
               role="option"
-              class="picker__item"
-              classList={{ "picker__item--active": active() === index() }}
-              aria-selected={active() === index()}
+              class={["picker__item", { "picker__item--active": active() === index() }]}
+              aria-selected={ariaBool(active() === index())}
               onPointerMove={() => setActive(index())}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => pick(game)}

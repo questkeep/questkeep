@@ -1,4 +1,4 @@
-import ChevronRight from "lucide-solid/icons/chevron-right";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
 import { Show } from "solid-js";
 import { translator } from "../i18n";
 import { libraryCommon } from "../i18n/libraryCommon";
@@ -7,6 +7,7 @@ import { store } from "../lib/store";
 import { groupSummary, type GameGroup } from "../lib/grouping";
 import { createGroupMenu } from "./GroupMenu";
 import { SourceIcon } from "./SourceIcon";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(libraryGrouping);
 const trCommon = translator(libraryCommon);
@@ -34,7 +35,7 @@ export function GroupHeader(props: {
         type="button"
         class="group-header"
         tabindex={props.tabbable === false ? -1 : undefined}
-        aria-expanded={!props.collapsed}
+        aria-expanded={ariaBool(!props.collapsed)}
         aria-label={`${props.group.label}, ${trCommon("gamesCount", { count: count() })}`}
         data-tooltip={props.collapsed ? tr("showGroup") : tr("collapseGroup")}
         onClick={() => props.onToggle()}
@@ -42,8 +43,7 @@ export function GroupHeader(props: {
         onKeyDown={(event) => menu.onKeyDown(event)}
       >
         <ChevronRight
-          class="icon group-header__chevron"
-          classList={{ "group-header__chevron--open": !props.collapsed }}
+          class={`icon group-header__chevron ${!props.collapsed ? "group-header__chevron--open" : ""}`}
           aria-hidden="true"
         />
         <Show when={props.group.source}>{(source) => <SourceIcon source={source()} />}</Show>

@@ -1,4 +1,5 @@
-import { createResource, Show } from "solid-js";
+import { Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import * as api from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { store } from "../lib/store";

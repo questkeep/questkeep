@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor, settled } from "../testing";
 import { open } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
@@ -79,6 +79,7 @@ describe("Edit game dialog: unsaved changes", () => {
     const onClose = vi.fn<() => void>();
     render(() => <AddGameDialog onClose={onClose} />);
     await fireEvent.click(screen.getByRole("button", { name: "Choose executable…" }));
+    await settled();
     await waitFor(() => expect(screen.getByRole("button", { name: "Add game" })).toBeEnabled());
     await fireEvent.keyDown(dialog(), { key: "Escape" });
     await fireEvent.click(await screen.findByRole("button", { name: "Save" }));

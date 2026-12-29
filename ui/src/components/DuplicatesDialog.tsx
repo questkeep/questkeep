@@ -1,4 +1,5 @@
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { shellDuplicates } from "../i18n/shellDuplicates";
@@ -23,7 +24,7 @@ export function DuplicatesDialog(props: { onClose: () => void }) {
   const [groups, { mutate }] = createResource(() => api.findDuplicates());
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const shown = () => groups.latest ?? [];
+  const shown = () => groups() ?? [];
 
   async function settle(group: readonly GameListItem[], work: () => Promise<unknown>) {
     setBusy(true);

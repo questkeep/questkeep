@@ -1,7 +1,8 @@
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Pencil from "lucide-solid/icons/pencil";
-import { createEffect, createSignal, For, type JSX, on, Show } from "solid-js";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Pencil from "@lucide/solid/icons/pencil";
+import { createEffect, createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { RuntimeInfo } from "../bindings/RuntimeInfo";
 import type { Script } from "../bindings/Script";
@@ -9,6 +10,8 @@ import { translator } from "../i18n";
 import { scriptsText } from "../i18n/scripts";
 import { filterSummary, ownSummary, runsText, scopeText } from "../lib/scripts";
 import { store } from "../lib/store";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(scriptsText);
 
@@ -52,19 +55,17 @@ export function ScriptList(props: {
   let refocus: string | null = null;
 
   createEffect(
-    on(
-      () => props.rows,
-      () => {
-        const key = refocus;
-        if (key === null) return;
-        refocus = null;
-        queueMicrotask(() => {
-          const rows = Array.from(list?.querySelectorAll<HTMLElement>("[data-row-key]") ?? []);
-          rows.find((el) => el.dataset.rowKey === key)?.focus();
-        });
-      },
-      { defer: true },
-    ),
+    () => props.rows,
+    () => {
+      const key = refocus;
+      if (key === null) return;
+      refocus = null;
+      afterUpdate(() => {
+        const rows = Array.from(list?.querySelectorAll<HTMLElement>("[data-row-key]") ?? []);
+        rows.find((el) => el.dataset.rowKey === key)?.focus();
+      });
+    },
+    { defer: true },
   );
 
   const title = (row: ListRow) => (row.kind === "script" ? row.script.name : row.title);
@@ -88,16 +89,18 @@ export function ScriptList(props: {
         <For each={props.rows}>
           {(row) => (
             <li
-              class="script-row"
-              classList={{
-                "script-row--placeholder": row.kind === "placeholder",
-                "script-row--off": row.kind === "script" && !row.script.enabled,
-                "script-row--dragging": dragged() === row.key,
-                "script-row--over": over() === row.key && dragged() !== row.key,
-              }}
+              class={[
+                "script-row",
+                {
+                  "script-row--placeholder": row.kind === "placeholder",
+                  "script-row--off": row.kind === "script" && !row.script.enabled,
+                  "script-row--dragging": dragged() === row.key,
+                  "script-row--over": over() === row.key && dragged() !== row.key,
+                },
+              ]}
               data-row-key={row.key}
               tabindex="0"
-              draggable={props.reorderable}
+              draggable={ariaBool(props.reorderable)}
               onDragStart={(event) => {
                 setDragged(row.key);
                 event.dataTransfer?.setData("text/plain", row.key);
@@ -126,8 +129,7 @@ export function ScriptList(props: {
               }}
             >
               <span
-                class="script-row__grip"
-                classList={{ "script-row__grip--off": !props.reorderable }}
+                class={["script-row__grip", { "script-row__grip--off": !props.reorderable }]}
                 data-tooltip={props.reorderable ? tr("dragTooltip") : undefined}
               >
                 <GripVertical class="icon" aria-hidden="true" />
@@ -184,10 +186,7 @@ export function ScriptRowContent(props: {
         <small class="script-row__summary">{summary()}</small>
       </div>
       <Show when={!props.own && badge()}>
-        <span
-          class="script-badge"
-          classList={{ "script-badge--filter": props.script.filter !== null }}
-        >
+        <span class={["script-badge", { "script-badge--filter": props.script.filter !== null }]}>
           {badge()}
         </span>
       </Show>

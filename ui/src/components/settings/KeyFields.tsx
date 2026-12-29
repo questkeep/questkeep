@@ -1,12 +1,13 @@
-import Eye from "lucide-solid/icons/eye";
-import EyeOff from "lucide-solid/icons/eye-off";
-import { createEffect, createSignal, createUniqueId, Match, on, Show, Switch } from "solid-js";
+import Eye from "@lucide/solid/icons/eye";
+import EyeOff from "@lucide/solid/icons/eye-off";
+import { createEffect, createSignal, createUniqueId, Match, Show, Switch } from "solid-js";
 import { translator } from "../../i18n";
 import { settingsKeys } from "../../i18n/settingsKeys";
 import * as api from "../../lib/api";
 import { errorMessage } from "../../lib/errors";
 import { openLink } from "./openLink";
 import type { SettingsModel } from "./useSettings";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsKeys);
 
@@ -48,11 +49,11 @@ export function IgdbFields(props: { model: SettingsModel }) {
 
   // A result is about the values it tested; typing clears it.
   createEffect(
-    on(
-      () => [props.model.igdbClientId(), props.model.igdbClientSecret()],
-      () => setResult({ kind: "idle" }),
-      { defer: true },
-    ),
+    () => [props.model.igdbClientId(), props.model.igdbClientSecret()],
+    () => {
+      setResult({ kind: "idle" });
+    },
+    { defer: true },
   );
 
   async function test() {
@@ -85,7 +86,7 @@ export function IgdbFields(props: { model: SettingsModel }) {
             class="input"
             type="text"
             autocomplete="off"
-            spellcheck={false}
+            spellcheck="false"
             value={props.model.igdbClientId()}
             onInput={(e) => props.model.setIgdbClientId(e.currentTarget.value)}
           />
@@ -100,7 +101,7 @@ export function IgdbFields(props: { model: SettingsModel }) {
               class="input"
               type={showSecret() ? "text" : "password"}
               autocomplete="off"
-              spellcheck={false}
+              spellcheck="false"
               value={props.model.igdbClientSecret()}
               onInput={(e) => props.model.setIgdbClientSecret(e.currentTarget.value)}
             />
@@ -108,7 +109,7 @@ export function IgdbFields(props: { model: SettingsModel }) {
               type="button"
               class="icon-btn icon-btn--bordered"
               aria-label={showSecret() ? tr("hideIgdbSecret") : tr("showIgdbSecret")}
-              aria-pressed={showSecret()}
+              aria-pressed={ariaBool(showSecret())}
               data-tooltip={showSecret() ? tr("hideSecret") : tr("showSecret")}
               onClick={() => setShowSecret((v) => !v)}
             >
@@ -168,7 +169,7 @@ export function GridDbField(props: { model: SettingsModel }) {
             class="input"
             type={showKey() ? "text" : "password"}
             autocomplete="off"
-            spellcheck={false}
+            spellcheck="false"
             value={props.model.gridDbKey()}
             onInput={(e) => props.model.setGridDbKey(e.currentTarget.value)}
           />
@@ -176,7 +177,7 @@ export function GridDbField(props: { model: SettingsModel }) {
             type="button"
             class="icon-btn icon-btn--bordered"
             aria-label={showKey() ? tr("hideGriddbKey") : tr("showGriddbKey")}
-            aria-pressed={showKey()}
+            aria-pressed={ariaBool(showKey())}
             data-tooltip={showKey() ? tr("hideKey") : tr("showKey")}
             onClick={() => setShowKey((v) => !v)}
           >

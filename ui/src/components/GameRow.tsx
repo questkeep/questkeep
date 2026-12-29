@@ -1,6 +1,6 @@
 import { translator } from "../i18n";
 import { libraryList } from "../i18n/libraryList";
-import { Index, Match, Show, Switch } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { shownColumns, type ShownColumn } from "../lib/columns";
 import { store } from "../lib/store";
@@ -8,8 +8,9 @@ import { GameIcon } from "./GameIcon";
 import { QuickAction } from "./QuickAction";
 import { storesOf } from "../lib/copies";
 import { SourceIcons, sourceName, storeNames } from "./SourceIcon";
-import Download from "lucide-solid/icons/download";
-import Star from "lucide-solid/icons/star";
+import Download from "@lucide/solid/icons/download";
+import Star from "@lucide/solid/icons/star";
+import { ariaBool } from "../lib/ariaBool";
 
 interface GameRowProps {
   game: GameListItem;
@@ -48,13 +49,15 @@ export function GameRow(props: GameRowProps) {
     <div
       role="option"
       id={rowDomId(props.domKey ?? props.game.id)}
-      class="list-row"
-      classList={{
-        "list-row--selected": props.selected,
-        "list-row--open": props.open === true,
-        "list-row--missing": !props.game.installed,
-      }}
-      aria-selected={props.selected}
+      class={[
+        "list-row",
+        {
+          "list-row--selected": props.selected,
+          "list-row--open": props.open === true,
+          "list-row--missing": !props.game.installed,
+        },
+      ]}
+      aria-selected={ariaBool(props.selected)}
       aria-label={
         props.game.installed ? props.game.name : tr("notInstalledName", { name: props.game.name })
       }
@@ -88,15 +91,17 @@ export function GameRow(props: GameRowProps) {
           <QuickAction game={props.game} tabbable={props.selected} />
         </div>
       </div>
-      <Index each={props.columns ?? DEFAULT_SHOWN}>
+      <For keyed={false} each={props.columns ?? DEFAULT_SHOWN}>
         {(column) => (
           <Switch
             fallback={(() => {
               const text = () => column().def.text?.(props.game, names) ?? "";
               return (
                 <div
-                  class="list-row__cell"
-                  classList={{ "list-row__cell--numeric": column().def.numeric === true }}
+                  class={[
+                    "list-row__cell",
+                    { "list-row__cell--numeric": column().def.numeric === true },
+                  ]}
                   data-tooltip={text()}
                 >
                   {text()}
@@ -126,7 +131,7 @@ export function GameRow(props: GameRowProps) {
                     </span>
                   }
                 >
-                  <span classList={{ "state state--running": running() }}>
+                  <span class={{ "state state--running": running() }}>
                     {running() ? tr("running") : tr("installed")}
                   </span>
                 </Show>
@@ -134,7 +139,7 @@ export function GameRow(props: GameRowProps) {
             </Match>
           </Switch>
         )}
-      </Index>
+      </For>
     </div>
   );
 }

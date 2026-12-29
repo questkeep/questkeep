@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { storesOf } from "../lib/copies";
-import Store from "lucide-solid/icons/store";
+import Store from "@lucide/solid/icons/store";
 import { sourceInfo } from "../lib/sources";
 import { store } from "../lib/store";
 import { SafeSvg } from "./SafeSvg";

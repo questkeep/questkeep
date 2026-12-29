@@ -1,4 +1,4 @@
-import { createMemo, createSignal, type Accessor } from "solid-js";
+import { type Accessor, createMemo, createSignal } from "solid-js";
 import type { ViewUiState } from "../../bindings/ViewUiState";
 import * as api from "../api";
 import { EXPLORE_ID } from "../views";
@@ -30,8 +30,12 @@ export function createViewUi({ activeViewId }: ViewUiDeps) {
   /** Changes what a view remembers; saved shortly after (never for Explore). */
   function updateUi(id: string | null, change: (state: ViewUiState) => ViewUiState) {
     const key = id ?? NO_VIEW;
-    const next = change(uiOf(key));
-    setViewUi((current) => ({ ...current, [key]: next }));
+    let next: ViewUiState = DEFAULT_VIEW_UI;
+    // Worked out in the setter: an earlier change of this task isn't in `uiOf` yet.
+    setViewUi((current) => {
+      next = change(current[key] ?? DEFAULT_VIEW_UI);
+      return { ...current, [key]: next };
+    });
     if (key !== EXPLORE_ID && key !== NO_VIEW) uiSaver.schedule(key, next);
   }
 

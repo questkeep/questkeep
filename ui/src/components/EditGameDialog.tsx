@@ -2,18 +2,10 @@ import { translator } from "../i18n";
 import { gameEdit } from "../i18n/gameEdit";
 import { gameSetup } from "../i18n/gameSetup";
 import { scriptsText } from "../i18n/scripts";
-import {
-  createEffect,
-  createResource,
-  createSignal,
-  For,
-  Match,
-  onMount,
-  Show,
-  Switch,
-  untrack,
-} from "solid-js";
-import { Portal } from "solid-js/web";
+import { createEffect, createSignal, For, Match, onSettled, Show, Switch, flush } from "solid-js";
+import { Portal } from "@solidjs/web";
+import { createResource } from "../lib/resource";
+
 import type { Game } from "../bindings/Game";
 import type { GameEditInfo } from "../bindings/GameEditInfo";
 import type { GameLink } from "../bindings/GameLink";
@@ -48,6 +40,7 @@ import {
   newGameInfo,
   newGameProfiles,
   profilesDraft,
+  cleanAction,
   sameAction,
 } from "../lib/editDrafts";
 import { errorMessage } from "../lib/errors";
@@ -122,6 +115,10 @@ function listedAction(copyId: string): PlayAction | null {
   const listed = store.games().find((g) => g.id === copyId);
   return listed && isFullGame(listed) ? listed.playAction : null;
 }
+
+/** The metadata fields and number texts as one string, to see whether anything was changed. */
+const snapshotOf = (meta: GameMetadata | null, texts: Record<string, string>) =>
+  JSON.stringify([meta, texts]);
 
 /**
  * The Edit game dialog: every metadata field (edits are kept through refreshes), links, launch
@@ -224,7 +221,7 @@ export function EditGameDialog(props: {
     isNew ? newGameProfiles(trSetup("executableProfile")) : undefined,
   );
   const [profilesChanged, setProfilesChanged] = createSignal(false);
-  onMount(() => {
+  onSettled(() => {
     if (isNew) return;
     Promise.resolve()
       .then(() => api.launchProfiles(id))
@@ -240,7 +237,7 @@ export function EditGameDialog(props: {
   // Tools: a draft saved with the rest.
   const [tools, setTools] = createSignal<GameTool[] | undefined>(isNew ? [] : undefined);
   const [toolsChanged, setToolsChanged] = createSignal(false);
-  onMount(() => {
+  onSettled(() => {
     if (isNew) return;
     Promise.resolve()
       .then(() => api.gameTools(id))
@@ -308,18 +305,17 @@ export function EditGameDialog(props: {
     hidden() === prev.edits.hiddenLinks &&
     sortingName() === prev.sortingName &&
     metadataName() === prev.metadataName;
-  createEffect(() => {
-    const loaded = info();
+  createEffect(info, (loaded) => {
     if (!loaded || loaded === base) return;
-    if (base !== undefined && !untrack(() => untouched(base as GameEditInfo))) return;
+    if (base !== undefined && !untouched(base)) return;
     base = loaded;
-    untrack(() => startDrafts(loaded));
+    startDrafts(loaded);
   });
   const ready = () => info() !== undefined && values() !== null;
 
   // The metadata fields and number texts as the drafts started with them.
   let startSnapshot = "";
-  const snapshot = () => JSON.stringify([values(), numbers()]);
+  const snapshot = () => snapshotOf(values(), numbers());
 
   /** Whether anything differs from what the dialog opened with (asked before Esc discards it). */
   const dirty = (): boolean => {
@@ -346,23 +342,24 @@ export function EditGameDialog(props: {
   };
 
   function startDrafts(loaded: GameEditInfo) {
+    const start = startValues(loaded);
     {
-      const start = startValues(loaded);
       setValues(start);
       setEdited(new Set(loaded.edits.edited));
       setOwnLinks(loaded.edits.meta.links);
       setHidden(loaded.edits.hiddenLinks);
       setSortingName(loaded.sortingName);
       setMetadataName(loaded.metadataName);
-      setNumbers({
+      const startNumbers = {
         criticScore: start.criticScore ? String(start.criticScore.value) : "",
         communityScore: start.communityScore ? String(start.communityScore.value) : "",
         ttbMain: hoursText(start.timeToBeat?.main),
         ttbExtra: hoursText(start.timeToBeat?.extra),
         ttbComplete: hoursText(start.timeToBeat?.complete),
         installSize: gigabytesText(start.installSize),
-      });
-      startSnapshot = snapshot();
+      };
+      setNumbers(startNumbers);
+      startSnapshot = snapshotOf(start, startNumbers);
       for (const f of LIST_FIELDS) void store.loadValues(f.values);
     }
   }
@@ -451,7 +448,7 @@ export function EditGameDialog(props: {
   /** Changes plain fields of a game row; throws the error message. */
   /** Add game: creates the game from the Setup fields; returns its id. */
   async function create(gameName: string): Promise<string> {
-    const action = setupAction();
+    const action = cleanAction(setupAction());
     const created = await api.addManualGame({
       name: gameName,
       executable: action.target,
@@ -483,6 +480,8 @@ export function EditGameDialog(props: {
       return;
     }
     const failedInput = readNumbers();
+    // `values()` below includes what the number fields said.
+    flush();
     if (failedInput) {
       setError(failedInput);
       return;
@@ -499,7 +498,8 @@ export function EditGameDialog(props: {
         steps.push(() => patch(gameId, { name: trimmed }));
       }
       if (!isNew) {
-        for (const [copyId, action] of actions()) {
+        for (const [copyId, typed] of actions()) {
+          const action = cleanAction(typed);
           const before = copyId === id ? props.game.playAction : listedAction(copyId);
           if (!sameAction(action, before)) {
             steps.push(() => patch(copyId, { playAction: action }));

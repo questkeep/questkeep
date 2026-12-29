@@ -1,5 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { createResource, type Accessor } from "solid-js";
+import type { Accessor } from "solid-js";
+import { createResource } from "./resource";
 import type { GameListItem } from "../bindings/GameListItem";
 import { toolIcons } from "./api";
 import { store } from "./store";
@@ -32,5 +33,5 @@ export function createToolIcons(game: Accessor<GameListItem>): Accessor<Map<stri
         .catch(() => new Map<string, string>());
     },
   );
-  return () => icons.latest ?? new Map<string, string>();
+  return () => icons() ?? new Map<string, string>();
 }

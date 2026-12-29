@@ -1,14 +1,6 @@
-import AppWindow from "lucide-solid/icons/app-window";
-import {
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  For,
-  Match,
-  Show,
-  Switch,
-} from "solid-js";
+import AppWindow from "@lucide/solid/icons/app-window";
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { InstalledProgram } from "../bindings/InstalledProgram";
 import { translator } from "../i18n";
 import { gameSetup } from "../i18n/gameSetup";
@@ -38,32 +30,34 @@ export function ProgramPicker(props: {
   // Executable -> icon (data URL, or null without one), filled in after the list shows.
   const [icons, setIcons] = createSignal<ReadonlyMap<string, string | null>>(new Map());
   let iconsAsked = false;
-  createEffect(() => {
-    const list = programs()?.list;
-    if (!list || list.length === 0 || iconsAsked) return;
-    iconsAsked = true;
-    const paths = list.map((program) => program.executable);
-    const batches: string[][] = [];
-    for (let start = 0; start < paths.length; start += ICON_BATCH) {
-      batches.push(paths.slice(start, start + ICON_BATCH));
-    }
-    // One batch after the other, in list order; a failure stops the rest.
-    void batches
-      .reduce<Promise<void>>(
-        (previous, batch) =>
-          previous
-            .then(() => api.executableIcons(batch))
-            .then((found) => {
-              setIcons((current) => {
-                const next = new Map(current);
-                batch.forEach((path, index) => next.set(path, found[index] ?? null));
-                return next;
-              });
-            }),
-        Promise.resolve(),
-      )
-      .catch(() => undefined);
-  });
+  createEffect(
+    () => programs()?.list,
+    (list) => {
+      if (!list || list.length === 0 || iconsAsked) return;
+      iconsAsked = true;
+      const paths = list.map((program) => program.executable);
+      const batches: string[][] = [];
+      for (let start = 0; start < paths.length; start += ICON_BATCH) {
+        batches.push(paths.slice(start, start + ICON_BATCH));
+      }
+      // One batch after the other, in list order; a failure stops the rest.
+      void batches
+        .reduce<Promise<void>>(
+          (previous, batch) =>
+            previous
+              .then(() => api.executableIcons(batch))
+              .then((found) => {
+                setIcons((current) => {
+                  const next = new Map(current);
+                  batch.forEach((path, index) => next.set(path, found[index] ?? null));
+                  return next;
+                });
+              }),
+          Promise.resolve(),
+        )
+        .catch(() => undefined);
+    },
+  );
   const shown = createMemo(() => {
     const words = filter().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return (programs()?.list ?? []).filter((program) => {

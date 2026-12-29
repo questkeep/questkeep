@@ -1,4 +1,4 @@
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing";
 import { describe, expect, it, vi } from "vitest";
 import { makeGame } from "../test-utils";
 import {

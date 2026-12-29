@@ -1,4 +1,6 @@
-import { createResource, Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createResource } from "../lib/resource";
 import type { Game } from "../bindings/Game";
 import * as api from "../lib/api";
 import { errorMessage } from "../lib/errors";

@@ -15,14 +15,14 @@ updates:
     versioning-strategy: increase-if-necessary
     commit-message:
       prefix: build(deps)
-    ignore:
-      # Solid 2 is a migration by hand: a new API and renamed packages (`@solidjs/web`,
-      # `@solidjs/vite-plugin`, `@lucide/solid`). Remove this with the migration.
-      - dependency-name: solid-js
-        update-types: ["version-update:semver-major"]
     groups:
+      # Solid's packages must match each other, majors included (see `wasmtime` below for why
+      # `npm-minor-patch` excludes them).
+      solid:
+        patterns: ["solid-js", "@solidjs/*"]
       npm-minor-patch:
         update-types: [minor, patch]
+        exclude-patterns: ["solid-js", "@solidjs/*"]
 
   # Cargo workspace (crates/, src-tauri/).
   - package-ecosystem: cargo

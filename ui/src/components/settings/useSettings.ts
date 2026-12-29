@@ -1,4 +1,5 @@
-import { createSignal, onMount } from "solid-js";
+import { onSettled } from "solid-js";
+import { createLiveSignal } from "../../lib/liveSignal";
 import type { Settings } from "../../bindings/Settings";
 import type { StoreCredentials } from "../../bindings/StoreCredentials";
 import { translator } from "../../i18n";
@@ -21,18 +22,18 @@ const keyValue = (text: string) => (text.trim() === "" ? null : text.trim());
 
 /** Loaded settings plus the actions that persist them. Shared by all settings sections. */
 export function createSettingsModel() {
-  const [settings, setSettings] = createSignal<Settings | null>(null);
+  const [settings, setSettings] = createLiveSignal<Settings | null>(null);
   /** Typed but not yet saved credential values: provider id → field key → value. */
-  const [drafts, setDrafts] = createSignal<Record<string, Record<string, string>>>({});
+  const [drafts, setDrafts] = createLiveSignal<Record<string, Record<string, string>>>({});
   /** The provider whose credentials are being saved. */
-  const [savingCredentials, setSavingCredentials] = createSignal<string | null>(null);
-  const [gridDbKey, setGridDbKey] = createSignal("");
-  const [savingGridDb, setSavingGridDb] = createSignal(false);
-  const [igdbClientId, setIgdbClientId] = createSignal("");
-  const [igdbClientSecret, setIgdbClientSecret] = createSignal("");
-  const [savingIgdb, setSavingIgdb] = createSignal(false);
+  const [savingCredentials, setSavingCredentials] = createLiveSignal<string | null>(null);
+  const [gridDbKey, setGridDbKey] = createLiveSignal("");
+  const [savingGridDb, setSavingGridDb] = createLiveSignal(false);
+  const [igdbClientId, setIgdbClientId] = createLiveSignal("");
+  const [igdbClientSecret, setIgdbClientSecret] = createLiveSignal("");
+  const [savingIgdb, setSavingIgdb] = createLiveSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     api
       .getSettings()
       .then((loaded) => {

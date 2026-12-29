@@ -1,11 +1,12 @@
 import { translator } from "../i18n";
 import { gameChrome } from "../i18n/gameChrome";
-import ChevronDown from "lucide-solid/icons/chevron-down";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
 import { createSignal, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { store } from "../lib/store";
 import { Menu } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(gameChrome);
 
@@ -26,15 +27,13 @@ export function CompletionPicker(props: { game: GameListItem }) {
         class="status-btn"
         aria-label={tr("completionAria", { status: current()?.name ?? tr("none") })}
         aria-haspopup="menu"
-        aria-expanded={anchor() !== null}
+        aria-expanded={ariaBool(anchor() !== null)}
         onClick={() => {
           const rect = button?.getBoundingClientRect();
           setAnchor(anchor() || !rect ? null : { rect, align: "start" });
         }}
       >
-        <span classList={{ "status-btn__none": !current() }}>
-          {current()?.name ?? tr("noStatus")}
-        </span>
+        <span class={{ "status-btn__none": !current() }}>{current()?.name ?? tr("noStatus")}</span>
         <ChevronDown class="icon" aria-hidden="true" />
       </button>
       <Show when={anchor()}>

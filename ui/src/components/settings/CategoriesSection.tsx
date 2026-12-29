@@ -1,9 +1,9 @@
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Merge from "lucide-solid/icons/merge";
-import Pencil from "lucide-solid/icons/pencil";
-import Trash from "lucide-solid/icons/trash";
-import Unlink from "lucide-solid/icons/link-broken";
-import WandSparkles from "lucide-solid/icons/wand-sparkles";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Merge from "@lucide/solid/icons/merge";
+import Pencil from "@lucide/solid/icons/pencil";
+import Trash from "@lucide/solid/icons/trash";
+import Unlink from "@lucide/solid/icons/link-broken";
+import WandSparkles from "@lucide/solid/icons/wand-sparkles";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { Category } from "../../bindings/Category";
 import { translator } from "../../i18n";
@@ -15,6 +15,8 @@ import { CategoryFilterDialog } from "../CategoryFilterDialog";
 import { Menu } from "../Menu";
 import type { PopoverAnchor } from "../Popover";
 import { SourceIcon, sourceName } from "../SourceIcon";
+import { ariaBool } from "../../lib/ariaBool";
+import { afterUpdate } from "../../lib/afterUpdate";
 
 const tr = translator(settingsLibrary);
 
@@ -74,8 +76,7 @@ export function CategoriesSection() {
       <p class="muted">{tr("categoriesIntro")}</p>
       <Show when={ids().length > 0} fallback={<p class="muted">{tr("noCategories")}</p>}>
         <ul
-          class="category-list"
-          classList={{ "category-list--dragging": dragged() !== null }}
+          class={["category-list", { "category-list--dragging": dragged() !== null }]}
           ref={(el) => (list = el)}
         >
           <For each={ids()}>
@@ -148,8 +149,7 @@ function CategoryRow(props: {
 
   return (
     <li
-      class="category-list__row"
-      classList={{ "category-list__row--dragged": props.dragged }}
+      class={["category-list__row", { "category-list__row--dragged": props.dragged }]}
       data-category-row
       onKeyDown={(event) => props.onKeyDown(event)}
     >
@@ -166,10 +166,10 @@ function CategoryRow(props: {
         fallback={<span class="category-list__name">{props.category.name}</span>}
       >
         <input
-          ref={(el) => queueMicrotask(() => el.select())}
+          ref={(el) => afterUpdate(() => el.select())}
           class="input category-list__input"
           aria-label={tr("categoryName")}
-          value={props.category.name}
+          defaultValue={props.category.name}
           onBlur={(event) => void rename(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -231,8 +231,7 @@ function CategoryRow(props: {
       <span class="category-list__count">{games()}</span>
       <button
         type="button"
-        class="icon-btn icon-btn--small"
-        classList={{ "icon-btn--on": props.category.autoFilter !== null }}
+        class={["icon-btn icon-btn--small", { "icon-btn--on": props.category.autoFilter !== null }]}
         aria-label={tr("autoAria", { name: props.category.name })}
         data-tooltip={tr("autoButtonTitle")}
         aria-haspopup="dialog"
@@ -247,7 +246,7 @@ function CategoryRow(props: {
         aria-label={tr("mergeAria", { name: props.category.name })}
         data-tooltip={tr("mergeTitle")}
         aria-haspopup="menu"
-        aria-expanded={mergeMenu() !== null}
+        aria-expanded={ariaBool(mergeMenu() !== null)}
         disabled={others().length === 0}
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();

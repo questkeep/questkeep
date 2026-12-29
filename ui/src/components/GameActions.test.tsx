@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor, within } from "../testing";
 import { listen } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../lib/api";
@@ -102,6 +103,7 @@ describe("action buttons on the game page", () => {
 
   it("appears in the game's details panel", async () => {
     give(saves);
+    flush();
     render(() => <DetailsPanel game={game} onClose={vi.fn<() => void>()} />);
     await fireEvent.click(await screen.findByRole("button", { name: "Open save folder" }));
     expect(api.runScript).toHaveBeenCalledWith("a1", "g1");

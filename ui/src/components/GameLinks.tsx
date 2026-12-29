@@ -1,21 +1,23 @@
 import { translator } from "../i18n";
 import { gameSections } from "../i18n/gameSections";
-import BookOpen from "lucide-solid/icons/book-open";
-import Globe from "lucide-solid/icons/globe";
-import LifeBuoy from "lucide-solid/icons/life-buoy";
-import MessagesSquare from "lucide-solid/icons/messages-square";
-import Newspaper from "lucide-solid/icons/newspaper";
-import ShoppingBag from "lucide-solid/icons/shopping-bag";
-import Trophy from "lucide-solid/icons/trophy";
-import Wrench from "lucide-solid/icons/wrench";
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import BookOpen from "@lucide/solid/icons/book-open";
+import Globe from "@lucide/solid/icons/globe";
+import LifeBuoy from "@lucide/solid/icons/life-buoy";
+import MessagesSquare from "@lucide/solid/icons/messages-square";
+import Newspaper from "@lucide/solid/icons/newspaper";
+import ShoppingBag from "@lucide/solid/icons/shopping-bag";
+import Trophy from "@lucide/solid/icons/trophy";
+import Wrench from "@lucide/solid/icons/wrench";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
+import { Dynamic, type JSX } from "@solidjs/web";
+
 import type { GameLink } from "../bindings/GameLink";
 import { linkKind, linksThatFit, type CopyLinks, type LinkKind } from "../lib/gamePage";
 import { createLinkIcons } from "../lib/linkIcons";
 import { openLink } from "./settings/openLink";
 import { Menu, type MenuEntry } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
 
 const ICONS: Record<LinkKind, (props: { class?: string }) => JSX.Element> = {
   store: ShoppingBag,
@@ -32,11 +34,11 @@ const ICONS: Record<LinkKind, (props: { class?: string }) => JSX.Element> = {
 function LinkIcon(props: { link: GameLink; favicon?: string }) {
   const [broken, setBroken] = createSignal(false);
   createEffect(
-    on(
-      () => props.favicon,
-      () => setBroken(false),
-      { defer: true },
-    ),
+    () => props.favicon,
+    () => {
+      setBroken(false);
+    },
+    { defer: true },
   );
   return (
     <Show
@@ -54,7 +56,7 @@ function LinkIcon(props: { link: GameLink; favicon?: string }) {
         src={props.favicon}
         alt=""
         aria-hidden="true"
-        draggable={false}
+        draggable="false"
         onError={() => setBroken(true)}
       />
     </Show>
@@ -102,16 +104,16 @@ export function GameLinks(props: { links: GameLink[]; others?: CopyLinks[] }) {
     setVisible(withNames ? named : linksThatFit(widths("[data-icon]"), room, reserve, gap));
   }
 
-  onMount(() => {
+  onSettled(() => {
     fit();
     // The row's width, and the copy's: other links, names or language change what fits while
     // the row keeps its width.
     const observer = new ResizeObserver(() => fit());
     if (row) observer.observe(row);
     if (measure) observer.observe(measure);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
-  createEffect(on(() => [props.links, props.others], fit, { defer: true }));
+  createEffect(() => [props.links, props.others], fit, { defer: true });
 
   const menuEntry = (link: GameLink): MenuEntry => ({
     label: link.name,
@@ -137,8 +139,7 @@ export function GameLinks(props: { links: GameLink[]; others?: CopyLinks[] }) {
       <div class="game-links-wrap">
         <div
           ref={(el) => (row = el)}
-          class="game-links"
-          classList={{ "game-links--labels": labels() }}
+          class={["game-links", { "game-links--labels": labels() }]}
           role="list"
           aria-label={tr("links")}
         >
@@ -166,7 +167,7 @@ export function GameLinks(props: { links: GameLink[]; others?: CopyLinks[] }) {
               type="button"
               class="game-link game-link--more"
               aria-haspopup="menu"
-              aria-expanded={menu() !== null}
+              aria-expanded={ariaBool(menu() !== null)}
               onClick={() => {
                 const rect = more?.getBoundingClientRect();
                 setMenu(menu() || !rect ? null : { rect, align: "end" });

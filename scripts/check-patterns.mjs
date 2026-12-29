@@ -42,6 +42,13 @@ export const rules = [
     multiline: true,
   },
   {
+    name: "queueMicrotask in the UI",
+    rule: "rule 11: work on the updated page goes through afterUpdate (lib/afterUpdate.ts)",
+    files: /^ui\/src\/(?!.*\.test\.).*\.(ts|tsx)$/,
+    pattern: /\bqueueMicrotask\(/,
+    allow: ["ui/src/lib/afterUpdate.ts"],
+  },
+  {
     name: "resource whose errors nothing handles",
     rule: "rule 11: the fetcher catches, the component reads .error, or an error view is around it",
     files: /^ui\/src\/(?!.*\.test\.).*\.(ts|tsx)$/,

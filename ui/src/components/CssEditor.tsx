@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onSettled, Show } from "solid-js";
 import type { CssEditorHandle } from "../lib/cssEditor";
 
 /**
@@ -16,7 +16,7 @@ export function CssEditor(props: {
   const [engine, setEngine] = createSignal<CssEditorHandle | null>(null);
   let disposed = false;
 
-  onMount(() => {
+  onSettled(() => {
     void import("../lib/cssEditor")
       .then((module) => {
         if (disposed || !host) return;
@@ -37,7 +37,12 @@ export function CssEditor(props: {
     engine()?.destroy();
   });
 
-  createEffect(() => engine()?.setDoc(props.value));
+  createEffect(
+    () => [engine(), props.value] as const,
+    ([editor, value]) => {
+      editor?.setDoc(value);
+    },
+  );
 
   return (
     <div class="css-editor">
@@ -47,7 +52,7 @@ export function CssEditor(props: {
           class="input css-editor__fallback"
           aria-label={props.label}
           placeholder={props.placeholder}
-          spellcheck={false}
+          spellcheck="false"
           value={props.value}
           onInput={(event) => props.onChange(event.currentTarget.value)}
         />

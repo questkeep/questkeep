@@ -1,22 +1,15 @@
 import { translator } from "../i18n";
 import { gameLaunch } from "../i18n/gameLaunch";
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import Globe from "lucide-solid/icons/globe";
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import Plus from "lucide-solid/icons/plus";
-import AppWindow from "lucide-solid/icons/app-window";
+import Ellipsis from "@lucide/solid/icons/ellipsis";
+import Globe from "@lucide/solid/icons/globe";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import Plus from "@lucide/solid/icons/plus";
+import AppWindow from "@lucide/solid/icons/app-window";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import {
-  createEffect,
-  createResource,
-  createSignal,
-  createUniqueId,
-  For,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js";
-import { Portal } from "solid-js/web";
+import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
+import { Portal } from "@solidjs/web";
+import { createResource } from "../lib/resource";
+
 import type { ActionKind } from "../bindings/ActionKind";
 import type { Game } from "../bindings/Game";
 import type { GameTool } from "../bindings/GameTool";
@@ -29,6 +22,8 @@ import { createToolIcons } from "../lib/toolIcons";
 import { ImagePicker } from "./ImagePicker";
 import { Menu } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(gameLaunch);
 
@@ -41,11 +36,11 @@ function emptyToNull(value: string): string | null {
 export function ToolIcon(props: { kind: ActionKind; src?: string | null }) {
   const [failed, setFailed] = createSignal(false);
   createEffect(
-    on(
-      () => props.src,
-      () => setFailed(false),
-      { defer: true },
-    ),
+    () => props.src,
+    () => {
+      setFailed(false);
+    },
+    { defer: true },
   );
   const symbol = () => (
     <Show when={props.kind === "uri"} fallback={<AppWindow class="icon" aria-hidden="true" />}>
@@ -59,7 +54,7 @@ export function ToolIcon(props: { kind: ActionKind; src?: string | null }) {
           class="tool-icon"
           src={src()}
           alt=""
-          draggable={false}
+          draggable="false"
           onError={() => setFailed(true)}
         />
       )}
@@ -94,17 +89,15 @@ function ToolForm(props: {
   // The program or link the automatic icon is looked up for, once typing pauses.
   const [lookup, setLookup] = createSignal({ kind: kind(), target: target().trim() });
   createEffect(
-    on(
-      [kind, target],
-      ([k, t]) => {
-        const timer = setTimeout(
-          () => setLookup({ kind: k, target: t.trim() }),
-          ICON_LOOKUP_DELAY_MS,
-        );
-        onCleanup(() => clearTimeout(timer));
-      },
-      { defer: true },
-    ),
+    () => [kind(), target()] as const,
+    ([k, t]) => {
+      const timer = setTimeout(
+        () => setLookup({ kind: k, target: t.trim() }),
+        ICON_LOOKUP_DELAY_MS,
+      );
+      return () => clearTimeout(timer);
+    },
+    { defer: true },
   );
   // A string key: the lookup is a fresh object each time, the same values load nothing again.
   const [automatic] = createResource(
@@ -141,7 +134,7 @@ function ToolForm(props: {
     if (current !== null) {
       return pickedSrc() ?? (current === props.tool?.icon ? props.iconSrc : undefined);
     }
-    if (automatic.state === "ready") return automatic();
+    if (automatic.ready) return automatic();
     return props.tool?.icon === null ? props.iconSrc : undefined;
   };
   const [args, setArgs] = createSignal(props.tool?.action.args ?? "");
@@ -218,7 +211,7 @@ function ToolForm(props: {
             type="button"
             role="radio"
             class="segmented__option"
-            aria-checked={kind() === "file"}
+            aria-checked={ariaBool(kind() === "file")}
             onClick={() => setKind("file")}
           >
             {tr("program")}
@@ -227,7 +220,7 @@ function ToolForm(props: {
             type="button"
             role="radio"
             class="segmented__option"
-            aria-checked={kind() === "uri"}
+            aria-checked={ariaBool(kind() === "uri")}
             onClick={() => setKind("uri")}
           >
             {tr("link")}
@@ -392,7 +385,7 @@ export function EditToolsList(props: {
     const moved = moveItem(props.tools, index, by);
     props.onChange(moved);
     const id = props.tools[index]?.id;
-    if (id !== undefined) queueMicrotask(() => nameButtons.get(id)?.focus());
+    if (id !== undefined) afterUpdate(() => nameButtons.get(id)?.focus());
   }
 
   return (
@@ -404,11 +397,13 @@ export function EditToolsList(props: {
           <For each={props.tools}>
             {(tool, index) => (
               <li
-                class="profile"
-                classList={{
-                  "profile--open": open() === tool.id,
-                  "profile--dragging": dragged() === index(),
-                }}
+                class={[
+                  "profile",
+                  {
+                    "profile--open": open() === tool.id,
+                    "profile--dragging": dragged() === index(),
+                  },
+                ]}
                 onDragOver={(event) => {
                   if (dragged() !== null) event.preventDefault();
                 }}
@@ -442,7 +437,7 @@ export function EditToolsList(props: {
                     ref={(el) => nameButtons.set(tool.id, el)}
                     type="button"
                     class="profile__name"
-                    aria-expanded={open() === tool.id}
+                    aria-expanded={ariaBool(open() === tool.id)}
                     onClick={() => setOpen(open() === tool.id ? null : tool.id)}
                     onKeyDown={(event) => {
                       if (!event.altKey) return;

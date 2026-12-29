@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onSettled, Show } from "solid-js";
 import { Toasts } from "./components/Toasts";
 import { ThemeEditor } from "./components/ThemeEditor";
 import { TooltipLayer } from "./components/Tooltip";
@@ -18,7 +18,7 @@ import { loadUserThemes } from "./lib/userThemeStore";
 export function ThemeEditorWindow() {
   const [ready, setReady] = createSignal(false);
   onCleanup(themeEditor.connectWindow());
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       try {
         const settings = await api.getSettings();

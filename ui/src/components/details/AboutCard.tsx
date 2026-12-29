@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import type { Game } from "../../bindings/Game";
 import { translator } from "../../i18n";
 import { gamePage } from "../../i18n/gamePage";
 import { isLongText } from "../../lib/detailsLayout";
 import { Card } from "../GameSections";
 import { ChipGroup } from "./ChipGroup";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(gamePage);
 
@@ -12,7 +13,13 @@ const tr = translator(gamePage);
 export function AboutCard(props: { game: Game }) {
   const [descriptionOpen, setDescriptionOpen] = createSignal(false);
   const gameId = createMemo(() => props.game.id);
-  createEffect(on(gameId, () => setDescriptionOpen(false), { defer: true }));
+  createEffect(
+    gameId,
+    () => {
+      setDescriptionOpen(false);
+    },
+    { defer: true },
+  );
 
   const hasChips = () =>
     props.game.genres.length + props.game.features.length + props.game.tags.length > 0;
@@ -23,10 +30,12 @@ export function AboutCard(props: { game: Game }) {
         <Show when={description() !== ""}>
           <div class="description">
             <p
-              class="description__text"
-              classList={{
-                "description__text--clamped": isLongText(description()) && !descriptionOpen(),
-              }}
+              class={[
+                "description__text",
+                {
+                  "description__text--clamped": isLongText(description()) && !descriptionOpen(),
+                },
+              ]}
             >
               {description()}
             </p>
@@ -34,7 +43,7 @@ export function AboutCard(props: { game: Game }) {
               <button
                 type="button"
                 class="link-btn"
-                aria-expanded={descriptionOpen()}
+                aria-expanded={ariaBool(descriptionOpen())}
                 onClick={() => setDescriptionOpen((open) => !open)}
               >
                 {descriptionOpen() ? tr("showLess") : tr("showMore")}

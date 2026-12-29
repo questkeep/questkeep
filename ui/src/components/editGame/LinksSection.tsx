@@ -59,10 +59,7 @@ export function LinksSection(props: {
         </For>
         <For each={props.links}>
           {(entry) => (
-            <li
-              class="edit-link"
-              classList={{ "edit-link--hidden": props.isHidden(entry.link.url) }}
-            >
+            <li class={["edit-link", { "edit-link--hidden": props.isHidden(entry.link.url) }]}>
               <div class="edit-link__text">
                 <span>
                   {entry.link.name}

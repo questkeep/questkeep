@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor, within } from "../testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Notification } from "../bindings/Notification";
 import * as api from "../lib/api";
@@ -180,6 +181,7 @@ describe("NotificationBell", () => {
 describe("error toasts and the bell", () => {
   it("records the app's own error toasts but not information or the core's errors", async () => {
     store.pushToast("info", "Synced 12 games");
+    flush();
     expect(api.addNotification).not.toHaveBeenCalled();
     store.pushToast("error", "Could not save");
     await waitFor(() =>
@@ -194,6 +196,7 @@ describe("error toasts and the bell", () => {
     );
     vi.mocked(api.addNotification).mockClear();
     store.handleCoreEvent({ type: "gameError", id: "g1", message: "Failed to start" });
+    flush();
     expect(store.toasts().at(-1)?.message).toBe("Failed to start");
     expect(api.addNotification).not.toHaveBeenCalled();
   });

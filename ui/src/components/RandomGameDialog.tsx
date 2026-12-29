@@ -1,7 +1,7 @@
-import Dices from "lucide-solid/icons/dices";
-import Download from "lucide-solid/icons/download";
-import Play from "lucide-solid/icons/play";
-import { createMemo, createSignal, Show } from "solid-js";
+import Dices from "@lucide/solid/icons/dices";
+import Download from "@lucide/solid/icons/download";
+import Play from "@lucide/solid/icons/play";
+import { createMemo, createSignal, Show, flush } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
 import { randomGame } from "../i18n/randomGame";
@@ -31,15 +31,15 @@ export function RandomGameDialog(props: { onClose: () => void }) {
   const games: readonly GameListItem[] = store.games();
   const view = store.activeView();
   const pool = createMemo(() => randomPool(games, installedOnly()));
-  const [seen, setSeen] = createSignal<string[]>([]);
-  const [game, setGame] = createSignal<GameListItem | null>(null);
+  const first = nextPick(randomPool(games, installedOnly()), []);
+  const [seen, setSeen] = createSignal<string[]>(first.seen);
+  const [game, setGame] = createSignal<GameListItem | null>(first.game);
 
   function pickAnother() {
     const next = nextPick(pool(), seen());
     setSeen(next.seen);
     setGame(next.game);
   }
-  pickAnother();
 
   const action = () => {
     const current = game();
@@ -137,6 +137,7 @@ export function RandomGameDialog(props: { onClose: () => void }) {
           onChange={(event) => {
             setInstalledOnly(event.currentTarget.checked);
             setSeen([]);
+            flush();
             pickAnother();
           }}
         />

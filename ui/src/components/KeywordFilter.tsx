@@ -1,10 +1,12 @@
-import Search from "lucide-solid/icons/search";
-import X from "lucide-solid/icons/x";
+import Search from "@lucide/solid/icons/search";
+import X from "@lucide/solid/icons/x";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { translator } from "../i18n";
 import { libraryKeyword } from "../i18n/libraryKeyword";
 import { normalizeSearch } from "../lib/query";
 import { store } from "../lib/store";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const DEBOUNCE_MS = 80;
 
@@ -29,12 +31,14 @@ export function KeywordFilter(props: { ref?: (handle: KeywordFilterHandle) => vo
   onCleanup(() => clearTimeout(timer));
 
   // The store clears the keyword when another view opens; the field follows.
-  createEffect(() => {
-    if (store.keyword() === null && text() !== "" && !timer) {
+  createEffect(
+    () => store.keyword() === null && text() !== "",
+    (cleared) => {
+      if (!cleared || timer) return;
       setText("");
       if (document.activeElement !== input) setExpanded(false);
-    }
-  });
+    },
+  );
 
   function apply(value: string) {
     clearTimeout(timer);
@@ -49,7 +53,7 @@ export function KeywordFilter(props: { ref?: (handle: KeywordFilterHandle) => vo
   function open(initial?: string) {
     setExpanded(true);
     if (initial !== undefined) apply(text() + initial);
-    queueMicrotask(() => {
+    afterUpdate(() => {
       input?.focus();
       if (initial === undefined) input?.select();
     });
@@ -69,15 +73,14 @@ export function KeywordFilter(props: { ref?: (handle: KeywordFilterHandle) => vo
 
   return (
     <div
-      class="keyword"
-      classList={{ "keyword--open": expanded() || active(), "keyword--active": active() }}
+      class={["keyword", { "keyword--open": expanded() || active(), "keyword--active": active() }]}
     >
       <button
         type="button"
         class="keyword__icon"
         aria-label={tr("iconLabel")}
         data-tooltip={tr("iconTitle")}
-        aria-expanded={expanded() || active()}
+        aria-expanded={ariaBool(expanded() || active())}
         // Keeps focus in the field, so clicking the icon of an open, empty field closes it.
         onPointerDown={(event) => event.preventDefault()}
         onClick={() => (expanded() && !active() ? clear() : open())}
@@ -90,9 +93,9 @@ export function KeywordFilter(props: { ref?: (handle: KeywordFilterHandle) => vo
         type="text"
         placeholder={tr("placeholder")}
         aria-label={tr("inputLabel")}
-        spellcheck={false}
+        spellcheck="false"
         autocomplete="off"
-        tabIndex={expanded() || active() ? 0 : -1}
+        tabindex={expanded() || active() ? 0 : -1}
         value={text()}
         onInput={(event) => apply(event.currentTarget.value)}
         onKeyDown={(event) => {
@@ -112,7 +115,7 @@ export function KeywordFilter(props: { ref?: (handle: KeywordFilterHandle) => vo
         class="keyword__clear"
         aria-label={tr("clearLabel")}
         data-tooltip={tr("clearTitle")}
-        tabIndex={expanded() || active() ? 0 : -1}
+        tabindex={expanded() || active() ? 0 : -1}
         onClick={clear}
       >
         <X class="icon" aria-hidden="true" />

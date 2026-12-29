@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { flush } from "solid-js";
+import { fireEvent, render, screen, waitFor, within } from "../testing";
 import { open } from "@tauri-apps/plugin-dialog";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Appearance } from "../bindings/Appearance";
@@ -176,6 +177,9 @@ describe("ThemeEditor", () => {
     expect(screen.queryByLabelText(/^Background/, { selector: "input[type=text]" })).toBeNull();
 
     vi.useFakeTimers();
+    // What is no value yet, or a value with a space after it, stays as typed.
+    await fireEvent.input(field, { target: { value: "300px " } });
+    expect(field).toHaveValue("300px ");
     await fireEvent.input(field, { target: { value: "300px" } });
     expect(themeCss()).not.toContain("--qk-sidebar-width");
     await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
@@ -458,13 +462,18 @@ describe("ThemeEditor", () => {
 
   it("does not open over unsaved changes", () => {
     setSavedUserThemes([neon()]);
+    flush();
     themeEditor.create("fjord");
+    flush();
     themeEditor.update({ css: ".a {}" }, true);
+    flush();
     expect(themeEditor.edit("user-neon")).toBe(false);
     expect(themeEditor.create("ember")).toBe(false);
+    flush();
     expect(toasts()).toContain("Save or discard the theme you are editing first.");
     expect(themeEditor.draft().base).toBe("fjord");
     themeEditor.discard();
+    flush();
     // Without changes the editor just moves on to the other theme.
     expect(themeEditor.edit("user-neon")).toBe(true);
     expect(themeEditor.draft().id).toBe("user-neon");

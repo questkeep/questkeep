@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen } from "../testing";
 import { describe, expect, it, vi } from "vitest";
 import { byTooltip, makeGame } from "../test-utils";
 import { GameTile } from "./GameTile";

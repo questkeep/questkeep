@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@solidjs/testing-library";
+import { render, screen, waitFor } from "../testing";
 import { describe, expect, it, vi } from "vitest";
 import { SCRIPT_VARIABLES } from "../test-utils";
 import { CodeEditor, type CodeEditorHandle } from "./CodeEditor";

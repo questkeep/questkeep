@@ -8,8 +8,8 @@ import {
   size,
   type VirtualElement,
 } from "@floating-ui/dom";
-import { createSignal, onCleanup, onMount, type JSX } from "solid-js";
-import { Portal } from "solid-js/web";
+import { createSignal, onCleanup, onSettled } from "solid-js";
+import { type JSX, Portal } from "@solidjs/web";
 
 /** Where a popover opens: under an element (aligned to its start or end), right below it like a
  *  combobox list (flipped above when there is no room), beside it, or at a point (context
@@ -78,7 +78,7 @@ export function Popover(props: PopoverProps) {
   const [position, setPosition] = createSignal({ left: -9999, top: -9999 });
   let panel: HTMLDivElement | undefined;
 
-  onMount(() => {
+  onSettled(() => {
     if (!panel) return;
     openPanels.push(panel);
     const element = panel;
@@ -102,7 +102,7 @@ export function Popover(props: PopoverProps) {
         ],
       }).then(({ x, y }) => setPosition({ left: x, top: y }));
     });
-    onCleanup(stop);
+    return stop;
   });
 
   function onPointerDown(event: PointerEvent) {

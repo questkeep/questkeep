@@ -1,4 +1,5 @@
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { createResource } from "../../lib/resource";
 import type { ActivityPart } from "../../bindings/ActivityPart";
 import type { ActivitySettings } from "../../bindings/ActivitySettings";
 import { translator } from "../../i18n";

@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 import { translator } from "../i18n";
 import { extensions } from "../i18n/extensions";
 import { errorMessage } from "../lib/errors";
@@ -19,7 +19,7 @@ export function ExtensionMount(props: {
   const [error, setError] = createSignal<string | null>(null);
   let container: HTMLDivElement | undefined;
 
-  onMount(() => {
+  onSettled(() => {
     if (!container) return;
     let cleanup: void | (() => void);
     try {
@@ -29,9 +29,9 @@ export function ExtensionMount(props: {
       setError(errorMessage(failure));
     }
     const { plugin } = props;
-    onCleanup(() => {
+    return () => {
       if (typeof cleanup === "function") guard(plugin, "render cleanup failed", cleanup);
-    });
+    };
   });
 
   return (

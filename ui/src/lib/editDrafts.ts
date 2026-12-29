@@ -159,6 +159,15 @@ export function profilesDraft(
   };
 }
 
+/** A launch as it is saved: without spaces around what was typed, empty parts left out. */
+export function cleanAction(action: PlayAction): PlayAction {
+  return {
+    ...action,
+    args: action.args?.trim() || null,
+    workingDir: action.workingDir?.trim() || null,
+  };
+}
+
 /** Whether two launches are the same (for "did the user change it"). */
 export function sameAction(a: PlayAction | null, b: PlayAction | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { store } from "../lib/store";
 
@@ -21,7 +21,13 @@ export function initialsFor(name: string): string {
 export function Cover(props: { game: GameListItem; showName?: boolean }) {
   const [failed, setFailed] = createSignal(false);
   const url = createMemo(() => store.coverUrl(props.game));
-  createEffect(on(url, () => setFailed(false), { defer: true }));
+  createEffect(
+    url,
+    () => {
+      setFailed(false);
+    },
+    { defer: true },
+  );
   const hue = createMemo(() => hueFor(props.game.name));
   const initials = createMemo(() => initialsFor(props.game.name));
 
@@ -44,7 +50,7 @@ export function Cover(props: { game: GameListItem; showName?: boolean }) {
           alt=""
           loading="lazy"
           decoding="async"
-          draggable={false}
+          draggable="false"
           onError={() => setFailed(true)}
         />
       )}

@@ -1,24 +1,25 @@
-import AppWindow from "lucide-solid/icons/app-window";
-import BookOpen from "lucide-solid/icons/book-open";
-import Combine from "lucide-solid/icons/combine";
-import Gamepad from "lucide-solid/icons/gamepad-2";
-import EyeOff from "lucide-solid/icons/eye-off";
-import Eye from "lucide-solid/icons/eye";
-import FolderOpen from "lucide-solid/icons/folder-open";
-import PackageMinus from "lucide-solid/icons/package-minus";
-import Clock from "lucide-solid/icons/clock";
-import ActivityIcon from "lucide-solid/icons/activity";
-import Pencil from "lucide-solid/icons/pencil";
-import Play from "lucide-solid/icons/play";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Star from "lucide-solid/icons/star";
-import Trash from "lucide-solid/icons/trash";
-import CircleCheck from "lucide-solid/icons/circle-check";
-import Download from "lucide-solid/icons/download";
-import ImageDown from "lucide-solid/icons/image-down";
-import SquareTerminal from "lucide-solid/icons/square-terminal";
-import Tag from "lucide-solid/icons/tag";
-import { createResource, createSignal, Show } from "solid-js";
+import AppWindow from "@lucide/solid/icons/app-window";
+import BookOpen from "@lucide/solid/icons/book-open";
+import Combine from "@lucide/solid/icons/combine";
+import Gamepad from "@lucide/solid/icons/gamepad-2";
+import EyeOff from "@lucide/solid/icons/eye-off";
+import Eye from "@lucide/solid/icons/eye";
+import FolderOpen from "@lucide/solid/icons/folder-open";
+import PackageMinus from "@lucide/solid/icons/package-minus";
+import Clock from "@lucide/solid/icons/clock";
+import ActivityIcon from "@lucide/solid/icons/activity";
+import Pencil from "@lucide/solid/icons/pencil";
+import Play from "@lucide/solid/icons/play";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import Star from "@lucide/solid/icons/star";
+import Trash from "@lucide/solid/icons/trash";
+import CircleCheck from "@lucide/solid/icons/circle-check";
+import Download from "@lucide/solid/icons/download";
+import ImageDown from "@lucide/solid/icons/image-down";
+import SquareTerminal from "@lucide/solid/icons/square-terminal";
+import Tag from "@lucide/solid/icons/tag";
+import { createSignal, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { GameListItem } from "../bindings/GameListItem";
 import {
   activateGame,
@@ -56,6 +57,7 @@ import { Menu, type MenuEntry } from "./Menu";
 import type { PopoverAnchor } from "./Popover";
 import { ScriptIcon } from "./ScriptIcon";
 import { SourceIcon, sourceName } from "./SourceIcon";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(shellMenus);
 const trCommon = translator(shellCommon);
@@ -325,7 +327,7 @@ export function GameContextMenu(props: {
     ) {
       void store.setGameCategories(game().id, categories);
     }
-    queueMicrotask(() => {
+    afterUpdate(() => {
       if (step() === "menu") props.onDone(returnFocus);
     });
   }

@@ -1,15 +1,6 @@
 import { translator } from "../i18n";
 import { libraryList } from "../i18n/libraryList";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { activateGame } from "../lib/actions";
 import { isNavKey } from "../lib/gridNav";
 import {
@@ -123,7 +114,7 @@ export function GameGrid(props: { docked?: boolean }) {
     return slot ? tileDomId(slotKey(slot)) : undefined;
   };
 
-  onMount(() => {
+  onSettled(() => {
     const element = scroller;
     if (!element) return;
     setMetrics(readMetrics(element));
@@ -147,50 +138,46 @@ export function GameGrid(props: { docked?: boolean }) {
       });
     };
     element.addEventListener("scroll", onScroll, { passive: true });
-    onCleanup(() => {
+    return () => {
       store.rememberLibraryScroll("grid", element.scrollTop);
       observer.disconnect();
       element.removeEventListener("scroll", onScroll);
       cancelAnimationFrame(frame);
-    });
+    };
   });
 
   // Keep the selected tile in view (keyboard navigation, selection after search).
   createEffect(
-    on(
-      place,
-      () => {
-        const current = layout();
-        const slot = current.slots[cursor()];
-        if (!slot || !scroller) return;
-        const target = scrollTopForRow(
-          current,
-          slot.row,
-          scroller.scrollTop,
-          height(),
-          metrics().padding,
-        );
-        if (target !== scroller.scrollTop) {
-          scroller.scrollTop = target;
-          setScrollTop(target);
-        }
-      },
-      { defer: true },
-    ),
+    place,
+    () => {
+      const current = layout();
+      const slot = current.slots[cursor()];
+      if (!slot || !scroller) return;
+      const target = scrollTopForRow(
+        current,
+        slot.row,
+        scroller.scrollTop,
+        height(),
+        metrics().padding,
+      );
+      if (target !== scroller.scrollTop) {
+        scroller.scrollTop = target;
+        setScrollTop(target);
+      }
+    },
+    { defer: true },
   );
 
   // A new result list starts at the top (unless the selection pulls the view elsewhere).
   createEffect(
-    on(
-      () => store.query(),
-      () => {
-        if (scroller && store.selectedIndex() < 0) {
-          scroller.scrollTop = 0;
-          setScrollTop(0);
-        }
-      },
-      { defer: true },
-    ),
+    () => store.query(),
+    () => {
+      if (scroller && store.selectedIndex() < 0) {
+        scroller.scrollTop = 0;
+        setScrollTop(0);
+      }
+    },
+    { defer: true },
   );
 
   function onKeyDown(event: KeyboardEvent) {
@@ -264,8 +251,7 @@ export function GameGrid(props: { docked?: boolean }) {
                 {(current) => (
                   <div
                     role="row"
-                    class="grid__row"
-                    classList={{ "grid__row--header": current().kind === "header" }}
+                    class={["grid__row", { "grid__row--header": current().kind === "header" }]}
                     aria-rowindex={index + 1}
                     style={{
                       transform: `translateY(${current().top}px)`,

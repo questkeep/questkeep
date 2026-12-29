@@ -1,5 +1,5 @@
-import ExternalLink from "lucide-solid/icons/external-link";
-import Wrench from "lucide-solid/icons/wrench";
+import ExternalLink from "@lucide/solid/icons/external-link";
+import Wrench from "@lucide/solid/icons/wrench";
 import type { GameCopy } from "../bindings/GameCopy";
 import { translator } from "../i18n";
 import { shellMenus } from "../i18n/shellMenus";

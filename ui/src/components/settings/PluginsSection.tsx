@@ -1,6 +1,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import ChevronRight from "lucide-solid/icons/chevron-right";
-import { createEffect, createSignal, For, type JSX, Show } from "solid-js";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
+import { createEffect, createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { PluginFolder } from "../../bindings/PluginFolder";
 import type { PluginInfo } from "../../bindings/PluginInfo";
 import type { PluginPreview } from "../../bindings/PluginPreview";
@@ -33,6 +34,7 @@ import { PluginIcon } from "./PluginIcon";
 import { PluginInstallDialog } from "./PluginInstallDialog";
 import { pickPluginFolder } from "./pluginFolderPicker";
 import { scanAfterInstall, scanPluginStores } from "./scanPluginStores";
+import { ariaBool } from "../../lib/ariaBool";
 
 const tr = translator(settingsPlugins);
 const trActivity = translator(activity);
@@ -91,11 +93,14 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
   const [browsing, setBrowsing] = createSignal(false);
   /** The plugin a bell entry asked the browser to open at. */
   const [browseTo, setBrowseTo] = createSignal<string | null>(null);
-  createEffect(() => {
-    if (store.pluginBrowserTarget() === null) return;
-    setBrowseTo(store.takePluginBrowserTarget());
-    setBrowsing(true);
-  });
+  createEffect(
+    () => store.pluginBrowserTarget(),
+    (target) => {
+      if (target === null) return;
+      setBrowseTo(store.takePluginBrowserTarget());
+      setBrowsing(true);
+    },
+  );
   /** Updating a registry plugin from its row: the same download, check and confirm as the browser. */
   const registryInstall = createRegistryInstall();
 
@@ -304,8 +309,7 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
               };
               return (
                 <div
-                  class="account plugin"
-                  classList={{ "plugin--failed": status() === "failed" }}
+                  class={["account plugin", { "plugin--failed": status() === "failed" }]}
                   role="group"
                   aria-label={plugin.name}
                 >
@@ -337,11 +341,13 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
                       <span class="account__badge">{trRegistry("pinned")}</span>
                     </Show>
                     <span
-                      class="account__badge"
-                      classList={{
-                        "account__badge--on": status() === "loaded",
-                        "account__badge--danger": status() === "failed",
-                      }}
+                      class={[
+                        "account__badge",
+                        {
+                          "account__badge--on": status() === "loaded",
+                          "account__badge--danger": status() === "failed",
+                        },
+                      ]}
                       role="status"
                     >
                       {tr(STATUS_LABEL[status()])}
@@ -382,13 +388,12 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
                     type="button"
                     class="link-btn account__disclosure"
                     aria-label={tr("detailsOf", { name: plugin.name })}
-                    aria-expanded={expanded()}
+                    aria-expanded={ariaBool(expanded())}
                     aria-controls={`plugin-${plugin.id}-details`}
                     onClick={() => toggleOpen(plugin.id)}
                   >
                     <ChevronRight
-                      class="icon account__chevron"
-                      classList={{ "account__chevron--open": expanded() }}
+                      class={`icon account__chevron ${expanded() ? "account__chevron--open" : ""}`}
                       aria-hidden="true"
                     />{" "}
                     {tr("details")}
@@ -495,9 +500,9 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
                           class="btn btn--primary"
                           data-plugin-update={plugin.id}
                           disabled={working() || registryInstall.busy()}
-                          aria-busy={
-                            registryInstall.preparing() === `${plugin.id}@${found().latestVersion}`
-                          }
+                          aria-busy={ariaBool(
+                            registryInstall.preparing() === `${plugin.id}@${found().latestVersion}`,
+                          )}
                           onClick={() =>
                             void registryInstall.begin(plugin.id, found().latestVersion)
                           }
@@ -509,8 +514,7 @@ export function PluginsSection(props: { updateCheck?: JSX.Element }) {
                       )}
                     </Show>
                     <label
-                      class="check check--switch"
-                      classList={{ "check--disabled": !plugin.sourceExists }}
+                      class={["check check--switch", { "check--disabled": !plugin.sourceExists }]}
                       data-tooltip={plugin.sourceExists ? tr("watchHint") : tr("watchGone")}
                     >
                       <input

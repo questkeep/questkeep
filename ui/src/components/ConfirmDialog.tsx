@@ -1,4 +1,5 @@
-import { type JSX, Show, createSignal, untrack } from "solid-js";
+import { createSignal, Show, untrack } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { translator } from "../i18n";
 import { shellCommon } from "../i18n/shellCommon";
 import { Modal } from "./Modal";

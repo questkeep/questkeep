@@ -24,8 +24,7 @@ export function PluginFolderRow(props: PluginFolderRowProps) {
   const state = () => folderState(props.folder);
   return (
     <div
-      class="plugin-folder"
-      classList={{ "plugin-folder--missing": folderMissing(props.folder) }}
+      class={["plugin-folder", { "plugin-folder--missing": folderMissing(props.folder) }]}
       role="group"
       aria-label={props.folder.label}
       data-plugin-folder={props.folder.key}

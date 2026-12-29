@@ -17,8 +17,6 @@ Short log of choices made while building. Newest at the bottom of each section.
 - **oxfmt 0.73 works** for TS/TSX/CSS/JSON with `--check`; no fallback needed. Generated
   bindings are excluded from formatting and linting.
 - **TypeScript 7 (native `tsc`)** is used for `tsc --noEmit` only; Vite/vitest transpile on their own.
-- **vite-plugin-solid HMR is disabled under vitest** (`hot: !process.env.VITEST`): solid-refresh
-  breaks module resolution in jsdom tests.
 - **`.gitattributes` forces LF** so rustfmt/oxfmt checks agree on Windows checkouts with
   `core.autocrlf=true`.
 - **MSVC toolchain on Windows** (Visual Studio Build Tools, VC workload). The machine had none;
@@ -222,6 +220,15 @@ Short log of choices made while building. Newest at the bottom of each section.
 
 - **Sidebar pages (Home, Statistics, plugin pages) are placed in `settings.sidebarPages`, not in the views tables**: a page is not a view, and plugin pages come and go, so a placement is `{ key, section, after }` (the view it follows) and survives a disabled plugin. The editor treats pages as pseudo-views (`page:<key>`) of the same sections, so dragging and Alt+Up/Down reuse the view code; `composeSidebar`/`splitSidebar` convert. The main section (id `main`, no title) is virtual: always first, pages only, never in `view_sections`. A page can be renamed in the sidebar (`name` in the placement; the page's own title is the default, and the name is not used outside the sidebar). A page whose section or view is gone falls back to main or the section's end.
 - **Plugins get the app's dropdown and cover** (`ui.mountSelect`, `ui.mountCover`): they render the Solid components into the plugin's element, so a plugin's controls match the theme without copying the app's CSS.
+- **Own `createResource` with Solid 2** (`ui/src/lib/resource.ts`). Solid 2 replaced resources with
+  async memos, which hold back everything that changes together with them: picking another game
+  would keep the old one on screen until its trailers and news are there. The small own version keeps
+  what the UI is built on (loading, error, refetch, change in place).
+- **State that plain code reads is a live signal** (`ui/src/lib/liveSignal.ts`): Solid 2 applies
+  changes at the end of the task, but a plugin that saves a setting and reads it back, or a theme
+  that is applied while it is changed, needs the new value at once.
+- **UI tests import from `ui/src/testing.ts`**, not from the testing library: its `render` and
+  `fireEvent` apply Solid's queued changes, so a test sees the page as the user does.
 
 ## Releases
 

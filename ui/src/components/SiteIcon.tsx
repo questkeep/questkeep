@@ -1,5 +1,5 @@
-import Globe from "lucide-solid/icons/globe";
-import { createEffect, createSignal, on, Show } from "solid-js";
+import Globe from "@lucide/solid/icons/globe";
+import { createEffect, createSignal, Show } from "solid-js";
 import { store } from "../lib/store";
 
 /**
@@ -10,7 +10,13 @@ export function SiteIcon(props: { url: string }) {
   const src = () => store.siteIconUrl(props.url);
   const [broken, setBroken] = createSignal(false);
   // A new icon (refreshed, or another site) gets a new chance.
-  createEffect(on(src, () => setBroken(false), { defer: true }));
+  createEffect(
+    src,
+    () => {
+      setBroken(false);
+    },
+    { defer: true },
+  );
   return (
     <Show when={!broken() && src()} fallback={<Globe class="icon" aria-hidden="true" />}>
       {(url) => (
@@ -19,7 +25,7 @@ export function SiteIcon(props: { url: string }) {
           src={url()}
           alt=""
           aria-hidden="true"
-          draggable={false}
+          draggable="false"
           onError={() => setBroken(true)}
         />
       )}

@@ -1,6 +1,6 @@
-import ArrowDown from "lucide-solid/icons/arrow-down";
-import ArrowUp from "lucide-solid/icons/arrow-up";
-import { Index, Show, createSignal } from "solid-js";
+import ArrowDown from "@lucide/solid/icons/arrow-down";
+import ArrowUp from "@lucide/solid/icons/arrow-up";
+import { createSignal, For, Show } from "solid-js";
 import type { SortField } from "../bindings/SortField";
 import {
   moveColumn,
@@ -158,16 +158,18 @@ export function TableHeader(props: { columns: ShownColumn[]; ref?: (el: HTMLDivE
             <SortArrow field="name" />
           </button>
         </div>
-        <Index each={props.columns}>
+        <For keyed={false} each={props.columns}>
           {(column) => (
             <div
-              class="list__th"
-              classList={{
-                "list__th--numeric": column().def.numeric === true,
-                "list__th--dragging": dragged() === column().def.id,
-              }}
+              class={[
+                "list__th",
+                {
+                  "list__th--numeric": column().def.numeric === true,
+                  "list__th--dragging": dragged() === column().def.id,
+                },
+              ]}
               aria-sort={ariaSort(column().def.sort)}
-              draggable={true}
+              draggable="true"
               onDragStart={(event) => {
                 setDragged(column().def.id);
                 event.dataTransfer?.setData("text/plain", column().def.id);
@@ -217,7 +219,7 @@ export function TableHeader(props: { columns: ShownColumn[]; ref?: (el: HTMLDivE
               />
             </div>
           )}
-        </Index>
+        </For>
       </div>
       <Show when={picker()}>
         {(anchor) => (

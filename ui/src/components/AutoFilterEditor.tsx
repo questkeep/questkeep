@@ -1,5 +1,5 @@
-import Check from "lucide-solid/icons/check";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import Check from "@lucide/solid/icons/check";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import type { GameQuery } from "../bindings/GameQuery";
 import { translator } from "../i18n";
@@ -35,22 +35,20 @@ export function AutoFilterEditor(props: {
   onCleanup(() => clearTimeout(timer));
 
   createEffect(
-    on(
-      () => props.query,
-      (current) => {
-        clearTimeout(timer);
-        const mine = ++seq;
-        timer = setTimeout(() => {
-          void Promise.resolve(api.listGames({ ...current, search: null }))
-            .then((games) => {
-              if (mine === seq) setMatches(games ?? []);
-            })
-            .catch((failure: unknown) => {
-              if (mine === seq) setError(errorMessage(failure));
-            });
-        }, PREVIEW_DELAY_MS);
-      },
-    ),
+    () => props.query,
+    (current) => {
+      clearTimeout(timer);
+      const mine = ++seq;
+      timer = setTimeout(() => {
+        void Promise.resolve(api.listGames({ ...current, search: null }))
+          .then((games) => {
+            if (mine === seq) setMatches(games ?? []);
+          })
+          .catch((failure: unknown) => {
+            if (mine === seq) setError(errorMessage(failure));
+          });
+      }, PREVIEW_DELAY_MS);
+    },
   );
 
   const empty = () => activeFilterCount(props.query) === 0;

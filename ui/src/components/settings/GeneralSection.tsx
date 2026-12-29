@@ -209,8 +209,10 @@ export function GeneralSection(props: { model: SettingsModel }) {
               <span>{tr("ignorePrefixes")}</span>
             </label>
             <div
-              class="settings-row settings-row--stacked"
-              classList={{ "check--disabled": !current().sortPrefixes.enabled }}
+              class={[
+                "settings-row settings-row--stacked",
+                { "check--disabled": !current().sortPrefixes.enabled },
+              ]}
             >
               <label for="sort-prefixes">{tr("wordsToIgnore")}</label>
               <ChipInput

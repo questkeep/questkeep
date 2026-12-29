@@ -1,6 +1,7 @@
-import GripVertical from "lucide-solid/icons/grip-vertical";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
+import GripVertical from "@lucide/solid/icons/grip-vertical";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createResource } from "../../lib/resource";
 import type { MetadataField } from "../../bindings/MetadataField";
 import type { MetadataPriority } from "../../bindings/MetadataPriority";
 import { translator } from "../../i18n";
@@ -18,6 +19,7 @@ import {
 } from "../../lib/metadataPriority";
 import { store } from "../../lib/store";
 import type { SettingsModel } from "./useSettings";
+import { afterUpdate } from "../../lib/afterUpdate";
 
 const tr = translator(settingsKeys);
 
@@ -36,7 +38,7 @@ function OrderList(props: {
   function move(id: string, by: number) {
     props.onChange(moveSource(props.order, id, by));
     // The row moved; keep the focus on the button or row that moved it.
-    queueMicrotask(() =>
+    afterUpdate(() =>
       list?.querySelector<HTMLElement>(`[data-source="${id}"]`)?.focus({ preventScroll: false }),
     );
   }
@@ -45,11 +47,10 @@ function OrderList(props: {
       <For each={props.order}>
         {(id, index) => (
           <li
-            class="source-order__row"
-            classList={{ "source-order__row--dragging": dragged() === id }}
+            class={["source-order__row", { "source-order__row--dragging": dragged() === id }]}
             data-source={id}
-            tabIndex={0}
-            draggable={true}
+            tabindex={0}
+            draggable="true"
             onDragStart={(event) => {
               setDragged(id);
               event.dataTransfer?.setData("text/plain", id);

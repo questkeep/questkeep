@@ -1,6 +1,6 @@
-import ChevronRight from "lucide-solid/icons/chevron-right";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { ActivityCursor } from "../bindings/ActivityCursor";
 import type { ActivityItem } from "../bindings/ActivityItem";
 import type { SystemEvent } from "../bindings/SystemEvent";
@@ -27,6 +27,7 @@ import { formatClockTime, formatDateTime } from "../lib/format";
 import { store } from "../lib/store";
 import { LibraryFilters, ScopePills, SystemFilters } from "./ActivityFilters";
 import { ActorChip, ItemRow, PagedLog } from "./ActivityItems";
+import { ariaBool } from "../lib/ariaBool";
 
 const tr = translator(dict);
 
@@ -45,14 +46,12 @@ export function ActivityPage() {
   const [manual, setManual] = createSignal(0);
 
   // A way in (menu, toast, plugin row, drawer) asks for a filter.
-  createEffect(
-    on(store.activityRequest, (request) => {
-      setTab(request.tab);
-      setLibrary({ ...DEFAULT_LIBRARY_FILTER, ...request.library });
-      setSystem({ ...DEFAULT_SYSTEM_FILTER, ...request.system });
-      setLabels({ game: request.gameName, batch: request.batchLabel });
-    }),
-  );
+  createEffect(store.activityRequest, (request) => {
+    setTab(request.tab);
+    setLibrary({ ...DEFAULT_LIBRARY_FILTER, ...request.library });
+    setSystem({ ...DEFAULT_SYSTEM_FILTER, ...request.system });
+    setLabels({ game: request.gameName, batch: request.batchLabel });
+  });
 
   const loadLibrary = createMemo(() => {
     const filter = library();
@@ -104,10 +103,9 @@ export function ActivityPage() {
               <button
                 type="button"
                 role="radio"
-                class="segmented__item"
-                classList={{ "segmented__item--on": tab() === value }}
-                aria-checked={tab() === value}
-                tabIndex={tab() === value ? 0 : -1}
+                class={["segmented__item", { "segmented__item--on": tab() === value }]}
+                aria-checked={ariaBool(tab() === value)}
+                tabindex={tab() === value ? 0 : -1}
                 onClick={() => setTab(value)}
                 onKeyDown={(event) => {
                   if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
@@ -190,7 +188,7 @@ function SystemRow(props: { event: SystemEvent }) {
   const message = () => systemMessage(props.event, store.activityNames);
   const details = () => systemDetails(props.event);
   return (
-    <li class="alog-row alog-row--system" classList={{ "alog-row--open": open() }}>
+    <li class={["alog-row alog-row--system", { "alog-row--open": open() }]}>
       <div
         class="alog-row__head"
         onClick={(event) => {
@@ -201,7 +199,7 @@ function SystemRow(props: { event: SystemEvent }) {
           type="button"
           class="alog-row__toggle"
           data-activity-row
-          aria-expanded={open()}
+          aria-expanded={ariaBool(open())}
           aria-label={`${levelLabel(props.event.level)} · ${message()}`}
           onClick={() => setOpen(!open())}
         >

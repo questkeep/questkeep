@@ -1,4 +1,4 @@
-import { batch, createMemo, createSignal, type Accessor, type Setter } from "solid-js";
+import { type Accessor, createMemo, createSignal, type Setter } from "solid-js";
 import type { GameListItem } from "../../bindings/GameListItem";
 import type { GameQuery } from "../../bindings/GameQuery";
 import type { GroupBy } from "../../bindings/GroupBy";
@@ -92,13 +92,9 @@ export function createViews(deps: ViewsDeps) {
       ? effectiveState(view, drafts())
       : { query: defaultQuery(), layout: "grid", group: "none", groupList: false, columns: [] };
   });
-  const query = createMemo(
-    (): GameQuery => ({ ...viewState().query, search: keyword() }),
-    undefined,
-    {
-      equals: sameListing,
-    },
-  );
+  const query = createMemo((): GameQuery => ({ ...viewState().query, search: keyword() }), {
+    equals: sameListing,
+  });
   const viewMode = createMemo<ViewMode>(() => viewState().layout);
   const groupBy = createMemo<GroupBy>(() => viewState().group);
   /** The open view lists its groups beside the games. */
@@ -115,16 +111,14 @@ export function createViews(deps: ViewsDeps) {
     try {
       const list = await api.listGames(query());
       if (seq !== requestSeq) return; // a newer request superseded this one
-      batch(() => {
-        setGames(list);
-        setSeenSources((prev) => {
-          const next = new Set(prev);
-          for (const game of list) next.add(game.source);
-          return next.size === prev.size ? prev : next;
-        });
-        setLoading(false);
-        setViewLoading(false);
+      setGames(list);
+      setSeenSources((prev) => {
+        const next = new Set(prev);
+        for (const game of list) next.add(game.source);
+        return next.size === prev.size ? prev : next;
       });
+      setLoading(false);
+      setViewLoading(false);
       void refreshCounts();
     } catch (error) {
       if (seq !== requestSeq) return;
@@ -212,19 +206,18 @@ export function createViews(deps: ViewsDeps) {
     changeView((state) => ({ ...state, query: { ...state.query, ...patch } }));
   }
 
-  function selectView(id: string) {
-    batch(() => {
-      setPage("library");
-      // Coming back from another page to the open view keeps its keyword filter.
-      if (id !== activeViewId()) {
-        setViewLoading(true);
-        setKeyword(null);
-        setDetailsOpen(false);
-        setMulti(new Set<string>());
-      }
-      setActiveViewId(id);
-      setPinnedGame(null);
-    });
+  /** Opens a view; `fresh` also when it is the open one already (a new Explore). */
+  function selectView(id: string, fresh = false) {
+    setPage("library");
+    // Coming back from another page to the open view keeps its keyword filter.
+    if (fresh || id !== activeViewId()) {
+      setViewLoading(true);
+      setKeyword(null);
+      setDetailsOpen(false);
+      setMulti(new Set<string>());
+    }
+    setActiveViewId(id);
+    setPinnedGame(null);
     scheduleRefresh(0);
   }
 
@@ -238,23 +231,18 @@ export function createViews(deps: ViewsDeps) {
       await api.updateView(all.id, { layout: legacy }).catch(() => undefined);
       list = await api.listViews();
     }
-    batch(() => {
-      setSections(list);
-      const ids = new Set([...allViews(list).map((v) => v.id), EXPLORE_ID]);
-      setDrafts((current) =>
-        Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(id))),
-      );
-      if (!ids.has(activeViewId() ?? "")) setActiveViewId(allViews(list)[0]?.id ?? null);
-    });
+    setSections(list);
+    const ids = new Set([...allViews(list).map((v) => v.id), EXPLORE_ID]);
+    setDrafts((current) =>
+      Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(id))),
+    );
+    if (!ids.has(activeViewId() ?? "")) setActiveViewId(allViews(list)[0]?.id ?? null);
   }
 
   /** Opens Explore fresh (nothing kept from before), optionally preset with filters. */
   function openExplore(preset: Partial<GameQuery> = {}) {
-    batch(() => {
-      resetExplore(preset);
-      setActiveViewId(null);
-      selectView(EXPLORE_ID);
-    });
+    resetExplore(preset);
+    selectView(EXPLORE_ID, true);
   }
 
   /** Explore with `preset` on top of the default filters, without the user's changes. */
@@ -444,7 +432,7 @@ export function createViews(deps: ViewsDeps) {
       viewCounts,
       editingViews,
       setEditingViews,
-      selectView,
+      selectView: (id: string) => selectView(id),
       openExplore,
       isExplore: () => activeViewId() === EXPLORE_ID,
       /** Whether the open view filters differently from how it was saved (Explore always does). */

@@ -1,5 +1,6 @@
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { App } from "./App";
+import { LoadBoundary } from "./components/LoadError";
 import { ThemeEditorWindow } from "./ThemeEditorWindow";
 import { installFocusRing } from "./lib/focusRing";
 import { isEditorWindow } from "./lib/themeEditorWindow";
@@ -13,5 +14,14 @@ installFocusRing();
 
 const root = document.getElementById("root");
 if (root) {
-  render(() => (isEditorWindow() ? <ThemeEditorWindow /> : <App />), root);
+  // An error that no boundary takes stops every update of the page for good; pages and dialogs
+  // have their own, this one is for the frame around them. Retry loads the page again.
+  render(
+    () => (
+      <LoadBoundary name="Questkeep" onRetry={() => window.location.reload()}>
+        {isEditorWindow() ? <ThemeEditorWindow /> : <App />}
+      </LoadBoundary>
+    ),
+    root,
+  );
 }

@@ -1,10 +1,11 @@
-import Check from "lucide-solid/icons/check";
-import ChevronLeft from "lucide-solid/icons/chevron-left";
-import ChevronRight from "lucide-solid/icons/chevron-right";
-import Pencil from "lucide-solid/icons/pencil";
-import Trash from "lucide-solid/icons/trash";
-import X from "lucide-solid/icons/x";
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import Check from "@lucide/solid/icons/check";
+import ChevronLeft from "@lucide/solid/icons/chevron-left";
+import ChevronRight from "@lucide/solid/icons/chevron-right";
+import Pencil from "@lucide/solid/icons/pencil";
+import Trash from "@lucide/solid/icons/trash";
+import X from "@lucide/solid/icons/x";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { createResource } from "../lib/resource";
 import type { GameListItem } from "../bindings/GameListItem";
 import type { GameSession } from "../bindings/GameSession";
 import { intlLocale, translator } from "../i18n";
@@ -46,7 +47,7 @@ export function SessionsDialog(props: { game: GameListItem; onClose: () => void 
   const [newStart, setNewStart] = createSignal(toLocalInput(new Date().toISOString()));
   const [newMinutes, setNewMinutes] = createSignal("60");
 
-  const all = () => sessions.latest ?? [];
+  const all = () => sessions() ?? [];
   const pages = createMemo(() => pageCount(all().length, PAGE_SIZE));
   // After removing the last row of the last page the page number is too high.
   const current = () => Math.min(page(), pages() - 1);

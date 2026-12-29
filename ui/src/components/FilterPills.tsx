@@ -1,4 +1,4 @@
-import X from "lucide-solid/icons/x";
+import X from "@lucide/solid/icons/x";
 import { createEffect, For, Show } from "solid-js";
 import type { GameQuery } from "../bindings/GameQuery";
 import type { ListField } from "../bindings/ListField";
@@ -125,19 +125,22 @@ const tree = () => treePills(store.query().filter, store.valueName);
  */
 export function FilterPills() {
   // Names of list values come from the loaded value lists.
-  createEffect(() => {
-    const fields = new Set<ListField>();
-    const walk = (items: GameQuery["filter"]["items"]) => {
-      for (const node of items) {
-        if (node.kind === "group") walk(node.items);
-        else if (node.kind === "list" && node.values.length > 0) fields.add(node.field);
-      }
-    };
-    walk(store.query().filter.items);
-    for (const field of fields) {
-      if (store.valueLists()[field] === undefined) void store.loadValues(field);
-    }
-  });
+  createEffect(
+    () => {
+      const fields = new Set<ListField>();
+      const walk = (items: GameQuery["filter"]["items"]) => {
+        for (const node of items) {
+          if (node.kind === "group") walk(node.items);
+          else if (node.kind === "list" && node.values.length > 0) fields.add(node.field);
+        }
+      };
+      walk(store.query().filter.items);
+      return [...fields].filter((field) => store.valueLists()[field] === undefined);
+    },
+    (missing) => {
+      for (const field of missing) void store.loadValues(field);
+    },
+  );
 
   return (
     <Show when={store.filtersChanged() && quick().length + tree().length > 0}>

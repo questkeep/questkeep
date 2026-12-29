@@ -1,11 +1,11 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
-  plugins: [solid({ hot: !process.env.VITEST })],
+  plugins: [solid()],
   clearScreen: false,
   server: {
     port: 1420,

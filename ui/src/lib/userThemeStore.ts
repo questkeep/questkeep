@@ -2,8 +2,8 @@
  * The user's own themes (made in the theme editor) as loaded from the core, and their place in
  * the theme registry. The editor (lib/themeEditor.ts) builds on this.
  */
-import { createSignal } from "solid-js";
 import type { UserTheme } from "../bindings/UserTheme";
+import { createLiveSignal } from "./liveSignal";
 import * as api from "./api";
 import {
   DEFAULT_THEME_ID,
@@ -14,7 +14,7 @@ import {
 } from "./themes";
 import { userThemeDef } from "./userThemes";
 
-const [userThemes, setUserThemes] = createSignal<UserTheme[]>([]);
+const [userThemes, setUserThemes] = createLiveSignal<UserTheme[]>([]);
 
 /** The saved user themes, by name. */
 export { userThemes };

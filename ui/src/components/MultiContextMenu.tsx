@@ -1,15 +1,15 @@
-import AppWindow from "lucide-solid/icons/app-window";
-import CircleCheck from "lucide-solid/icons/circle-check";
-import Combine from "lucide-solid/icons/combine";
-import Tag from "lucide-solid/icons/tag";
-import Gamepad from "lucide-solid/icons/gamepad-2";
-import Download from "lucide-solid/icons/download";
-import EyeOff from "lucide-solid/icons/eye-off";
-import Eye from "lucide-solid/icons/eye";
-import Pencil from "lucide-solid/icons/pencil";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Star from "lucide-solid/icons/star";
-import Trash from "lucide-solid/icons/trash";
+import AppWindow from "@lucide/solid/icons/app-window";
+import CircleCheck from "@lucide/solid/icons/circle-check";
+import Combine from "@lucide/solid/icons/combine";
+import Tag from "@lucide/solid/icons/tag";
+import Gamepad from "@lucide/solid/icons/gamepad-2";
+import Download from "@lucide/solid/icons/download";
+import EyeOff from "@lucide/solid/icons/eye-off";
+import Eye from "@lucide/solid/icons/eye";
+import Pencil from "@lucide/solid/icons/pencil";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import Star from "@lucide/solid/icons/star";
+import Trash from "@lucide/solid/icons/trash";
 import { createSignal, Show } from "solid-js";
 import type { GameListItem } from "../bindings/GameListItem";
 import { translator } from "../i18n";
@@ -25,6 +25,7 @@ import { Menu, type MenuEntry } from "./Menu";
 import { shortcutMenuEntry } from "./shortcutMenu";
 import { manageEntry } from "./gameMenuParts";
 import type { PopoverAnchor } from "./Popover";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(shellMenus);
 const trCommon = translator(shellCommon);
@@ -151,7 +152,7 @@ export function MultiContextMenu(props: {
   ];
 
   function menuClosed(returnFocus: boolean) {
-    queueMicrotask(() => {
+    afterUpdate(() => {
       if (!removing()) props.onDone(returnFocus);
     });
   }

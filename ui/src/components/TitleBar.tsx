@@ -1,18 +1,19 @@
-import ArrowLeft from "lucide-solid/icons/arrow-left";
-import ArrowRight from "lucide-solid/icons/arrow-right";
-import ChevronDown from "lucide-solid/icons/chevron-down";
-import Search from "lucide-solid/icons/search";
-import Combine from "lucide-solid/icons/combine";
-import LayoutGrid from "lucide-solid/icons/layout-grid";
-import Pencil from "lucide-solid/icons/pencil";
-import Plus from "lucide-solid/icons/plus";
-import Power from "lucide-solid/icons/power";
-import RefreshCw from "lucide-solid/icons/refresh-cw";
-import Rocket from "lucide-solid/icons/rocket";
-import Settings from "lucide-solid/icons/settings";
-import ActivityIcon from "lucide-solid/icons/activity";
-import Download from "lucide-solid/icons/download";
-import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
+import ArrowLeft from "@lucide/solid/icons/arrow-left";
+import ArrowRight from "@lucide/solid/icons/arrow-right";
+import ChevronDown from "@lucide/solid/icons/chevron-down";
+import Search from "@lucide/solid/icons/search";
+import Combine from "@lucide/solid/icons/combine";
+import LayoutGrid from "@lucide/solid/icons/layout-grid";
+import Pencil from "@lucide/solid/icons/pencil";
+import Plus from "@lucide/solid/icons/plus";
+import Power from "@lucide/solid/icons/power";
+import RefreshCw from "@lucide/solid/icons/refresh-cw";
+import Rocket from "@lucide/solid/icons/rocket";
+import Settings from "@lucide/solid/icons/settings";
+import ActivityIcon from "@lucide/solid/icons/activity";
+import Download from "@lucide/solid/icons/download";
+import { createSignal, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import * as api from "../lib/api";
 import { quickItems, type AddMenuItem } from "../lib/addMenu";
 import { translator } from "../i18n";
@@ -42,6 +43,8 @@ import type { PopoverAnchor } from "./Popover";
 import { sourceName, SourceIcon } from "./SourceIcon";
 import { openLink } from "./settings/openLink";
 import { syncAll, SyncPanel, syncStore } from "./SyncPanel";
+import { ariaBool } from "../lib/ariaBool";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(shellTitleBar);
 const trCommand = translator(shellCommandBar);
@@ -195,15 +198,16 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
       }
       setFloating(true);
       // The popup's bar exists once it is shown.
-      if (text !== undefined) queueMicrotask(() => floatingBar?.focus(text));
+      if (text !== undefined) afterUpdate(() => floatingBar?.focus(text));
     },
   });
 
-  onMount(() => {
+  onSettled(() => {
+    let observer: ResizeObserver | undefined;
     if (center) {
       const element = center;
       const min = readCssPx(element, "--qk-command-min-width", 200);
-      const observer = new ResizeObserver(() => {
+      observer = new ResizeObserver(() => {
         // Zero: not laid out (yet), e.g. in tests.
         const width = element.clientWidth;
         const narrow = width > 0 && width < min;
@@ -211,26 +215,23 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
         if (!narrow) setFloating(false);
       });
       observer.observe(element);
-      onCleanup(() => observer.disconnect());
     }
 
     window.addEventListener("mouseup", onMouseUp);
     window.addEventListener("mousedown", onMouseDown);
     window.addEventListener("keydown", onKeyDown);
-    onCleanup(() => {
+    const unlisteners = [api.onWindowFocusChanged((value) => setFocused(value))];
+    return () => {
+      observer?.disconnect();
       window.removeEventListener("mouseup", onMouseUp);
       window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("keydown", onKeyDown);
-    });
-
-    const unlisteners = [api.onWindowFocusChanged((value) => setFocused(value))];
-    onCleanup(() => {
       for (const unlisten of unlisteners) {
         void Promise.resolve(unlisten)
           .then((fn) => fn?.())
           .catch(() => {});
       }
-    });
+    };
   });
 
   function toggle(which: Exclude<Open, null>) {
@@ -315,12 +316,11 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
     <button
       ref={(el) => (buttons[which] = el)}
       type="button"
-      class="titlebar__tool"
-      classList={{ "titlebar__tool--open": open() === which }}
+      class={["titlebar__tool", { "titlebar__tool--open": open() === which }]}
       aria-label={label}
       data-tooltip={tooltip}
       aria-haspopup={which === "sync" || which === "apps" ? "dialog" : "menu"}
-      aria-expanded={open() === which}
+      aria-expanded={ariaBool(open() === which)}
       onClick={() => toggle(which)}
     >
       {icon()}
@@ -328,22 +328,17 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
   );
 
   return (
-    <header
-      class="titlebar"
-      classList={{ "titlebar--inactive": !focused() }}
-      data-tauri-drag-region
-    >
+    <header class={["titlebar", { "titlebar--inactive": !focused() }]} data-tauri-drag-region>
       <div class="titlebar__start" data-tauri-drag-region>
         <div class="titlebar__lead" data-tauri-drag-region>
           <button
             ref={(el) => (buttons.app = el)}
             type="button"
-            class="titlebar__brand"
-            classList={{ "titlebar__brand--open": open() === "app" }}
+            class={["titlebar__brand", { "titlebar__brand--open": open() === "app" }]}
             aria-label={tr("questkeepMenu")}
             data-tooltip={tr("questkeepMenu")}
             aria-haspopup="menu"
-            aria-expanded={open() === "app"}
+            aria-expanded={ariaBool(open() === "app")}
             onClick={() => toggle("app")}
           >
             <Logo class="logo titlebar__logo" />
@@ -384,8 +379,7 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
         <span class="titlebar__sync">
           {toolButton("sync", syncButtonLabel(), syncButtonLabel(), () => (
             <RefreshCw
-              class="icon"
-              classList={{ "icon--spin": store.syncBusy() || downloading() }}
+              class={`icon ${store.syncBusy() || downloading() ? "icon--spin" : ""}`}
               aria-hidden="true"
             />
           ))}
@@ -405,11 +399,10 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
           <button
             ref={(el) => (searchButton = el)}
             type="button"
-            class="titlebar__tool"
-            classList={{ "titlebar__tool--open": floating() }}
+            class={["titlebar__tool", { "titlebar__tool--open": floating() }]}
             aria-label={trCommand("findGame")}
             data-tooltip={`${trCommand("findGame")} (Ctrl+K)`}
-            aria-expanded={floating()}
+            aria-expanded={ariaBool(floating())}
             onPointerDown={(event) => {
               // The open popup would close on this press and the click reopen it.
               if (floating()) event.stopPropagation();
@@ -450,8 +443,7 @@ export function TitleBar(props: { onAdd: () => void; commandRef?: (h: CommandBar
         <ExtensionTitleBarButtons />
         <button
           type="button"
-          class="titlebar__tool"
-          classList={{ "titlebar__tool--open": store.page() === "settings" }}
+          class={["titlebar__tool", { "titlebar__tool--open": store.page() === "settings" }]}
           aria-label={tr("settings")}
           data-tooltip={tr("settings")}
           aria-current={store.page() === "settings" ? "page" : undefined}

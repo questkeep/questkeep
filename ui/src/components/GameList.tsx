@@ -1,15 +1,6 @@
 import { translator } from "../i18n";
 import { libraryList } from "../i18n/libraryList";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { activateGame } from "../lib/actions";
 import { isNavKey } from "../lib/gridNav";
 import {
@@ -33,6 +24,7 @@ import { StickyGroupHeader } from "./StickyGroupHeader";
 import { TableHeader } from "./TableHeader";
 import { columnsMinWidth, columnTemplate, shownColumns } from "../lib/columns";
 import { Logo } from "./Logo";
+import { afterUpdate } from "../lib/afterUpdate";
 
 const tr = translator(libraryList);
 
@@ -102,7 +94,7 @@ export function GameList(props: { compact?: boolean; docked?: boolean }) {
     return slot ? scrollTopForRow(layout(), slot.row, from, height(), padding()) : from;
   }
 
-  onMount(() => {
+  onSettled(() => {
     const element = scroller;
     if (!element) return;
     setRowHeight(
@@ -130,47 +122,46 @@ export function GameList(props: { compact?: boolean; docked?: boolean }) {
     element.addEventListener("scroll", onScroll, { passive: true });
     // Coming from the grid view or another page: restore the scroll position, then bring the
     // selected game into view.
-    const target = scrollToCursor(store.libraryScroll(mode()));
-    if (target > 0) {
-      element.scrollTop = target;
-      setScrollTop(target);
-    }
-    onCleanup(() => {
+    // Once the row heights read above are applied.
+    afterUpdate(() => {
+      const target = scrollToCursor(store.libraryScroll(mode()));
+      if (target > 0) {
+        element.scrollTop = target;
+        setScrollTop(target);
+      }
+    });
+    return () => {
       store.rememberLibraryScroll(mode(), element.scrollTop);
       observer.disconnect();
       element.removeEventListener("scroll", onScroll);
       cancelAnimationFrame(frame);
-    });
+    };
   });
 
   // Keep the selected row in view (keyboard navigation, selection after search).
   createEffect(
-    on(
-      place,
-      () => {
-        if (!scroller) return;
-        const target = scrollToCursor(scroller.scrollTop);
-        if (target !== scroller.scrollTop) {
-          scroller.scrollTop = target;
-          setScrollTop(target);
-        }
-      },
-      { defer: true },
-    ),
+    place,
+    () => {
+      if (!scroller) return;
+      const target = scrollToCursor(scroller.scrollTop);
+      if (target !== scroller.scrollTop) {
+        scroller.scrollTop = target;
+        setScrollTop(target);
+      }
+    },
+    { defer: true },
   );
 
   // A new result list starts at the top (unless the selection pulls the view elsewhere).
   createEffect(
-    on(
-      () => store.query(),
-      () => {
-        if (scroller && store.selectedIndex() < 0) {
-          scroller.scrollTop = 0;
-          setScrollTop(0);
-        }
-      },
-      { defer: true },
-    ),
+    () => store.query(),
+    () => {
+      if (scroller && store.selectedIndex() < 0) {
+        scroller.scrollTop = 0;
+        setScrollTop(0);
+      }
+    },
+    { defer: true },
   );
 
   function onKeyDown(event: KeyboardEvent) {
@@ -225,8 +216,7 @@ export function GameList(props: { compact?: boolean; docked?: boolean }) {
 
   return (
     <div
-      class="list"
-      classList={{ "list--compact": props.compact === true }}
+      class={["list", { "list--compact": props.compact === true }]}
       style={
         props.compact
           ? undefined
